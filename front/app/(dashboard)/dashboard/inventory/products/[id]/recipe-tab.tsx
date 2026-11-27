@@ -1,4 +1,6 @@
 'use client';
+import { money, sumMoney } from '@/lib/money';
+import { qty } from '@/lib/quantity';
 
 import { unitSymbol } from '@/lib/units-of-measure';
 import { apiErrorMessage } from '@/lib/api/api-error';
@@ -113,10 +115,9 @@ export function RecipeTab({ productId, unitCode }: { productId: string; unitCode
 
   // Costo de fabricar una unidad, sumando lo que cuesta cada componente. Es
   // una referencia: los componentes sin costo cargado no suman.
-  const unitCost = recipe.reduce(
-    (sum, r) => sum + Number(r.quantity) * Number(r.component.costPrice ?? 0),
-    0,
-  );
+  const unitCost = sumMoney(
+    recipe.map((r) => money(r.component.costPrice ?? 0).mul(qty(r.quantity))),
+  ).toNumber();
   const missingCost = recipe.some((r) => r.component.costPrice == null);
 
   if (isLoading) {
@@ -203,7 +204,7 @@ export function RecipeTab({ productId, unitCode }: { productId: string; unitCode
                           <Pencil size={10} className="opacity-0 transition-opacity group-hover:opacity-60" />
                         </Button>
                         {r.component.costPrice != null && (
-                          <>· {fmtGs(current * Number(r.component.costPrice))}</>
+                          <>· {fmtGs(money(r.component.costPrice).mul(current).toNumber())}</>
                         )}
                       </p>
                     )}

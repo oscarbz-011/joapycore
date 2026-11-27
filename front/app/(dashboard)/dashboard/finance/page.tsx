@@ -9,7 +9,7 @@ import { ChevronDown, ChevronRight, AlertCircle, AlertTriangle } from 'lucide-re
 import { financeApi, Loan, Installment } from '../../../../lib/api/finance';
 import { openPdf } from '../../../../lib/open-pdf';
 import { daysOverdue } from '../../../../lib/overdue';
-import { chargesTotalOf } from '../../../../lib/finance-distribute';
+import { chargesTotalOf, outstandingOf } from '../../../../lib/finance-distribute';
 import { formatDatePY, todayISODate } from '../../../../lib/date';
 import { ContractCard } from '../../../../components/contract-card';
 import { NumericInput } from '../../../../components/numeric-input';
@@ -97,12 +97,8 @@ function PayInstallmentForm({
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
-  // Math.ceil sobre capital + recargos vigentes, igual que el backend
-  // (Math.ceil(principalOutstanding + chargesOutstanding)) — así el pago
-  // sugerido por defecto cubre también la mora/gastos, no solo la cuota.
-  const remaining = Math.ceil(
-    Number(installment.amount) - Number(installment.paidAmount) + chargesTotalOf(installment),
-  );
+  // Capital + recargos vigentes: el pago sugerido cubre también la mora.
+  const remaining = outstandingOf(installment);
   const [amount, setAmount] = useState<number>(remaining);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
   const [paymentDate, setPaymentDate] = useState(() => todayISODate());
@@ -244,7 +240,7 @@ function InstallmentRow({ inst }: { inst: Installment }) {
           <div className="flex justify-between gap-3 border-t border-destructive/20 pt-0.5 text-xs font-semibold text-destructive">
             <span>Total a pagar (cuota + recargos)</span>
             <span className="shrink-0">
-              {formatPrice(Number(inst.amount) - Number(inst.paidAmount) + chargesTotal)}
+              {formatPrice(outstandingOf(inst))}
             </span>
           </div>
         </div>
@@ -376,7 +372,7 @@ export default function FinancePage() {
               return (
                 <p key={inst.id} className="text-xs text-destructive">
                   {inst.loan.customer.firstName} {inst.loan.customer.lastName} — cuota {inst.number}, vence {formatDatePY(inst.dueDate, 'utc')}
-                  {' · '}{days} {days === 1 ? 'día' : 'días'} de mora ({formatPrice(Math.ceil(Number(inst.amount) - Number(inst.paidAmount) + chargesTotalOf(inst)))} pendiente, incl. recargos)
+                  {' · '}{days} {days === 1 ? 'día' : 'días'} de mora ({formatPrice(outstandingOf(inst))} pendiente, incl. recargos)
                 </p>
               );
             })}

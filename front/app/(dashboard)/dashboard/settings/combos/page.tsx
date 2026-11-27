@@ -58,10 +58,12 @@ function ComboForm({
     initial?.items.map((i) => ({ productId: i.productId, quantity: qty(i.quantity).toNumber() })) ?? [],
   );
 
-  const listTotal = items.reduce((sum, it) => {
-    const product = products.find((p) => p.id === it.productId);
-    return sum + (product ? Number(product.salePrice) * it.quantity : 0);
-  }, 0);
+  const listTotal = sumMoney(
+    items.map((it) => {
+      const product = products.find((p) => p.id === it.productId);
+      return product ? money(product.salePrice).mul(it.quantity) : 0;
+    }),
+  ).toNumber();
 
   const canSave =
     name.trim() &&
