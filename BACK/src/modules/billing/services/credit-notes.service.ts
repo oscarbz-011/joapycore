@@ -256,6 +256,7 @@ export class CreditNotesService {
         const { applied, excess } = splitAgainstBalance(
           noteTotal,
           balance.outstanding,
+          balance.paid,
         );
         const customer = customerOf(invoice);
         this.assertSettlement(excess, dto.excess, customer?.id ?? null);
@@ -457,16 +458,16 @@ export class CreditNotesService {
           'Una factura de intereses se corrige con una nota de crédito',
         );
       }
-      if (Number(invoice.creditedTotal) > 0) {
+      if (exact(invoice.creditedTotal).gt(0)) {
         throw new UnprocessableEntityException(
           'La factura ya tiene notas de crédito: acreditá lo que queda en vez de anularla',
         );
       }
 
-      const total = Number(invoice.total);
       let paid = 0;
       if (invoice.status === 'PAID') {
-        paid = total;
+        // Lo cobrado: el redondeo del efectivo no se pagó.
+        paid = exact(invoice.total).minus(exact(invoice.rounding)).toNumber();
       } else if (await this.hasCollected(tx, tenantId, invoice)) {
         throw new UnprocessableEntityException(
           'La factura ya tiene cobros: emití una nota de crédito por el total en vez de anularla',
@@ -614,7 +615,11 @@ export class CreditNotesService {
     invoice: InvoiceForCredit,
     remaining: number,
   ): Promise<{ outstanding: number; paid: number }> {
-    if (invoice.status === 'PAID') return { outstanding: 0, paid: remaining };
+    if (invoice.status === 'PAID') {
+      // Lo cobrado: el redondeo del efectivo no se pagó.
+      const paid = exact(remaining).minus(exact(invoice.rounding));
+      return { outstanding: 0, paid: paid.isNegative() ? 0 : paid.toNumber() };
+    }
     const ar = await this.receivables.balance(tx, tenantId, invoice.id);
     if (ar) return { outstanding: ar.outstanding, paid: ar.paid };
     return { outstanding: remaining, paid: 0 };
@@ -625,7 +630,7 @@ export class CreditNotesService {
     tenantId: string,
     invoice: InvoiceForCredit,
   ): Promise<boolean> {
-    if (Number(invoice.saleOrder?.downPayment?.amount ?? 0) > 0) return true;
+    if (exact(invoice.saleOrder?.downPayment?.amount ?? 0).gt(0)) return true;
     const ar = await this.receivables.balance(tx, tenantId, invoice.id);
     if (ar && ar.paid > 0) return true;
     if (invoice.saleOrder?.saleType === 'CREDIT' && invoice.saleOrderId) {

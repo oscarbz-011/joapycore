@@ -412,6 +412,7 @@ export class InvoicesRepository implements InvoicePdf {
         status: true,
         invoiceType: true,
         total: true,
+        rounding: true,
         creditedTotal: true,
         anonymousBuyer: true,
         invoicePrefix: true,
