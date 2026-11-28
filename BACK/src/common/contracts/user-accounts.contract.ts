@@ -16,22 +16,35 @@ export interface NewUserAccount {
 }
 
 export interface UserAccounts {
-  /** Crea la cuenta con una clave temporal. Rechaza un correo ya usado. */
+  /**
+   * Crea la cuenta con una clave temporal. Rechaza un correo ya usado. Si
+   * quien la crea no puede otorgar el rol, la cuenta queda sin él
+   * (`rolePending`): quien ve la clave no llega a más de lo que ya tiene.
+   */
   createWithTempPassword(
     tx: Prisma.TransactionClient,
     tenantId: string,
+    actorId: string,
     account: NewUserAccount,
-  ): Promise<{ userId: string; tempPassword: string }>;
+  ): Promise<{ userId: string; tempPassword: string; rolePending: boolean }>;
   /** Nueva clave temporal; cierra las sesiones abiertas. */
   resetTempPassword(
     tenantId: string,
+    actorId: string,
     userId: string,
   ): Promise<{ tempPassword: string }>;
   /** Desactiva la cuenta y cierra sus sesiones. */
   deactivate(
     tx: Prisma.TransactionClient,
     tenantId: string,
+    actorId: string,
     userId: string,
+  ): Promise<void>;
+  /** Rechaza si quien lo pide no tiene todos los permisos de ese rol. */
+  assertCanGrantRole(
+    tenantId: string,
+    actorId: string,
+    roleId: string,
   ): Promise<void>;
   setBranch(
     tenantId: string,

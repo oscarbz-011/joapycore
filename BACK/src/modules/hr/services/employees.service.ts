@@ -44,7 +44,7 @@ export class EmployeesService {
     return employee;
   }
 
-  async create(tenantId: string, dto: CreateEmployeeDto) {
+  async create(tenantId: string, actorId: string, dto: CreateEmployeeDto) {
     const holder = await this.employeesRepository.findByDocument(
       tenantId,
       dto.documentType,
@@ -70,6 +70,7 @@ export class EmployeesService {
     return this.prisma.$transaction(async (tx) => {
       let userId: string | undefined;
       let tempPassword: string | undefined;
+      let rolePending = false;
 
       if (dto.email) {
         const roleId = dto.positionId
@@ -82,6 +83,7 @@ export class EmployeesService {
         const account = await this.accounts.createWithTempPassword(
           tx,
           tenantId,
+          actorId,
           {
             email: dto.email,
             firstName,
@@ -92,6 +94,7 @@ export class EmployeesService {
         );
         userId = account.userId;
         tempPassword = account.tempPassword;
+        rolePending = account.rolePending;
       }
 
       const employee = await this.employeesRepository.create(
@@ -135,13 +138,14 @@ export class EmployeesService {
 
       this.eventEmitter.emit('audit.log', {
         tenantId,
+        userId: actorId,
         module: 'hr',
         action: 'employee.created',
         resourceId: employee.id,
         after: { employeeNumber, email: dto.email },
       });
 
-      return { employee, tempPassword };
+      return { employee, tempPassword, rolePending };
     });
   }
 
@@ -168,7 +172,12 @@ export class EmployeesService {
     return updated;
   }
 
-  async terminate(tenantId: string, id: string, terminationDate?: string) {
+  async terminate(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    terminationDate?: string,
+  ) {
     const employee = await this.getById(tenantId, id);
 
     if (employee.terminationDate) {
@@ -181,7 +190,7 @@ export class EmployeesService {
       await this.employeesRepository.terminate(tenantId, id, date, tx);
 
       if (employee.userId) {
-        await this.accounts.deactivate(tx, tenantId, employee.userId);
+        await this.accounts.deactivate(tx, tenantId, actorId, employee.userId);
       }
     });
     if (employee.userId) {
@@ -192,6 +201,7 @@ export class EmployeesService {
 
     this.eventEmitter.emit('audit.log', {
       tenantId,
+      userId: actorId,
       module: 'hr',
       action: 'employee.terminated',
       resourceId: id,
@@ -203,6 +213,7 @@ export class EmployeesService {
 
   async resetUserPassword(
     tenantId: string,
+    actorId: string,
     id: string,
   ): Promise<{ tempPassword: string }> {
     const employee = await this.getById(tenantId, id);
@@ -214,11 +225,19 @@ export class EmployeesService {
 
     const { tempPassword } = await this.accounts.resetTempPassword(
       tenantId,
+      actorId,
       employee.userId,
     );
     this.eventEmitter.emit(SESSION_INVALIDATE_EVENT, {
       userId: employee.userId,
     } satisfies SessionInvalidateEvent);
+    this.eventEmitter.emit('audit.log', {
+      tenantId,
+      userId: actorId,
+      module: 'users',
+      action: 'user.password_reset',
+      resourceId: employee.userId,
+    });
 
     return { tempPassword };
   }
@@ -227,10 +246,9 @@ export class EmployeesService {
     await this.getById(tenantId, id);
 
     const existing = await this.accounts.findByEmail(email);
-    if (!existing)
+    // Una cuenta de otra empresa responde igual que una que no existe.
+    if (!existing || existing.tenantId !== tenantId)
       throw new NotFoundException('Usuario no encontrado con ese email');
-    if (existing.tenantId !== tenantId)
-      throw new ConflictException('El usuario no pertenece a este tenant');
 
     const alreadyLinked = await this.employeesRepository.findByUserId(
       existing.id,

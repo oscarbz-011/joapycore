@@ -8,8 +8,10 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Permissions } from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
+import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
 import { CreateEmployeeDto } from '../dto/create-employee.dto';
 import { UpdateEmployeeDto } from '../dto/update-employee.dto';
 import { EmployeesService } from '../services/employees.service';
@@ -40,8 +42,12 @@ export class EmployeesController {
   @ApiOperation({
     summary: 'Create employee (optionally creates linked user account)',
   })
-  create(@CurrentTenant() tenantId: string, @Body() dto: CreateEmployeeDto) {
-    return this.employeesService.create(tenantId, dto);
+  create(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: CreateEmployeeDto,
+  ) {
+    return this.employeesService.create(tenantId, user.sub, dto);
   }
 
   @Patch(':id')
@@ -77,10 +83,16 @@ export class EmployeesController {
   @ApiResponse({ status: 422, description: 'El empleado ya fue dado de baja' })
   terminate(
     @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() body: { terminationDate?: string },
   ) {
-    return this.employeesService.terminate(tenantId, id, body.terminationDate);
+    return this.employeesService.terminate(
+      tenantId,
+      user.sub,
+      id,
+      body.terminationDate,
+    );
   }
 
   @Post(':id/reset-password')
@@ -97,8 +109,12 @@ export class EmployeesController {
     status: 422,
     description: 'El empleado no tiene usuario vinculado',
   })
-  resetPassword(@CurrentTenant() tenantId: string, @Param('id') id: string) {
-    return this.employeesService.resetUserPassword(tenantId, id);
+  resetPassword(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+  ) {
+    return this.employeesService.resetUserPassword(tenantId, user.sub, id);
   }
 
   @Post(':id/link-user')

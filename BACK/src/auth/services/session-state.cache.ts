@@ -7,7 +7,7 @@ import {
 } from '../../common/events/session-invalidate.event';
 import { TenantsRepository } from '../../tenants/repositories/tenants.repository';
 import { UsersRepository } from '../../users/repositories/users.repository';
-import { PermissionsResolver } from './permissions.resolver';
+import { PermissionsResolver } from '../../users/services/permissions.resolver';
 
 // Mismo criterio que TenantModulesCache: la invalidación por evento cubre un
 // proceso; el TTL acota lo viejo que puede quedar con varias instancias.

@@ -79,6 +79,7 @@ describe('EmployeesService', () => {
     };
   };
   let eventEmitter: { emit: jest.Mock };
+  const canGrantRole = jest.fn();
 
   beforeEach(() => {
     prisma = {
@@ -123,12 +124,18 @@ describe('EmployeesService', () => {
       linkUser: jest.fn(),
     };
     eventEmitter = { emit: jest.fn() };
+    canGrantRole.mockResolvedValue(true);
 
     service = new EmployeesService(
       employeesRepository as any,
       prisma as any,
       eventEmitter as any,
-      new UserAccountsService(new UsersRepository(prisma as any)),
+      new UserAccountsService(new UsersRepository(prisma as any), {
+        canGrantRole,
+        assertCanManage: jest.fn(),
+        assertNotSelf: jest.fn(),
+        assertNotOwner: jest.fn(),
+      } as any),
       new PositionsRepository(prisma as any),
       new HrSourcesRepository(prisma as any),
     );
@@ -185,7 +192,7 @@ describe('EmployeesService', () => {
       prisma.employee.create.mockResolvedValue(created);
       employeesRepository.nextEmployeeNumber.mockResolvedValue(1);
 
-      const result = await service.create('tenant-1', baseDto);
+      const result = await service.create('tenant-1', 'actor-1', baseDto);
 
       expect(prisma.user.create).not.toHaveBeenCalled();
       expect(prisma.employee.create).toHaveBeenCalledWith(
@@ -212,7 +219,7 @@ describe('EmployeesService', () => {
       prisma.user.create.mockResolvedValue(createdUser);
       prisma.employee.create.mockResolvedValue(created);
 
-      const result = await service.create('tenant-1', {
+      const result = await service.create('tenant-1', 'actor-1', {
         ...baseDto,
         email: 'ana@company.com',
       });
@@ -237,7 +244,7 @@ describe('EmployeesService', () => {
         makeEmployee({ userId: 'user-new' }),
       );
 
-      await service.create('tenant-1', {
+      await service.create('tenant-1', 'actor-1', {
         ...baseDto,
         email: 'ana@company.com',
         positionId: 'pos-1',
@@ -256,11 +263,34 @@ describe('EmployeesService', () => {
       });
     });
 
+    it('says the role is pending when the actor cannot grant it', async () => {
+      canGrantRole.mockResolvedValue(false);
+      prisma.user.findUnique.mockResolvedValue(null);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
+      prisma.user.create.mockResolvedValue({ id: 'user-new' });
+      prisma.position.findFirst.mockResolvedValue({ roleId: 'role-manager' });
+      prisma.employee.create.mockResolvedValue(
+        makeEmployee({ userId: 'user-new' }),
+      );
+
+      const result = await service.create('tenant-1', 'actor-1', {
+        ...baseDto,
+        email: 'ana@company.com',
+        positionId: 'pos-1',
+      });
+
+      expect(result.rolePending).toBe(true);
+      expect(prisma.userRole.create).not.toHaveBeenCalled();
+    });
+
     it('throws ConflictException if email is already taken', async () => {
       prisma.user.findUnique.mockResolvedValue({ id: 'existing-user' });
 
       await expect(
-        service.create('tenant-1', { ...baseDto, email: 'taken@company.com' }),
+        service.create('tenant-1', 'actor-1', {
+          ...baseDto,
+          email: 'taken@company.com',
+        }),
       ).rejects.toBeInstanceOf(ConflictException);
 
       expect(prisma.employee.create).not.toHaveBeenCalled();
@@ -273,7 +303,10 @@ describe('EmployeesService', () => {
       });
 
       await expect(
-        service.create('tenant-1', { ...baseDto, email: 'new@company.com' }),
+        service.create('tenant-1', 'actor-1', {
+          ...baseDto,
+          email: 'new@company.com',
+        }),
       ).rejects.toThrow(
         new ConflictException(
           'Ya hay un empleado con el documento CI 1234567: Ana Huber',
@@ -294,7 +327,10 @@ describe('EmployeesService', () => {
         makeEmployee({ branchId: 'branch-1' }),
       );
 
-      await service.create('tenant-1', { ...baseDto, branchId: 'branch-1' });
+      await service.create('tenant-1', 'actor-1', {
+        ...baseDto,
+        branchId: 'branch-1',
+      });
 
       expect(prisma.employee.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -314,7 +350,7 @@ describe('EmployeesService', () => {
         makeEmployee({ userId: 'user-new', branchId: 'branch-1' }),
       );
 
-      await service.create('tenant-1', {
+      await service.create('tenant-1', 'actor-1', {
         ...baseDto,
         email: 'ana@company.com',
         branchId: 'branch-1',
@@ -403,7 +439,7 @@ describe('EmployeesService', () => {
           makeEmployee({ terminationDate: new Date(), isActive: false }),
         ); // final getById
 
-      await service.terminate('tenant-1', 'emp-1');
+      await service.terminate('tenant-1', 'actor-1', 'emp-1');
 
       expect(prisma.employee.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -420,7 +456,7 @@ describe('EmployeesService', () => {
           makeEmployee({ isActive: false, terminationDate: new Date() }),
         );
 
-      await service.terminate('tenant-1', 'emp-1');
+      await service.terminate('tenant-1', 'actor-1', 'emp-1');
 
       expect(prisma.user.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -442,7 +478,7 @@ describe('EmployeesService', () => {
       );
 
       await expect(
-        service.terminate('tenant-1', 'emp-1'),
+        service.terminate('tenant-1', 'actor-1', 'emp-1'),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
     });
   });
@@ -456,7 +492,11 @@ describe('EmployeesService', () => {
       );
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
 
-      const result = await service.resetUserPassword('tenant-1', 'emp-1');
+      const result = await service.resetUserPassword(
+        'tenant-1',
+        'actor-1',
+        'emp-1',
+      );
 
       expect(result.tempPassword).toBeDefined();
       expect(prisma.user.updateMany).toHaveBeenCalledWith(
@@ -476,7 +516,7 @@ describe('EmployeesService', () => {
       );
 
       await expect(
-        service.resetUserPassword('tenant-1', 'emp-1'),
+        service.resetUserPassword('tenant-1', 'actor-1', 'emp-1'),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
     });
   });
@@ -513,7 +553,7 @@ describe('EmployeesService', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('throws ConflictException if user belongs to a different tenant', async () => {
+    it('answers the same for a user of another company as for a missing one', async () => {
       employeesRepository.findById.mockResolvedValue(makeEmployee());
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-1',
@@ -522,7 +562,7 @@ describe('EmployeesService', () => {
 
       await expect(
         service.linkUser('tenant-1', 'emp-1', 'foreign@example.com'),
-      ).rejects.toBeInstanceOf(ConflictException);
+      ).rejects.toThrow('Usuario no encontrado con ese email');
     });
 
     it('throws ConflictException if user is already linked to another employee', async () => {

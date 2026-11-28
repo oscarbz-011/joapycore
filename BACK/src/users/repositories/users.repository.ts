@@ -159,12 +159,12 @@ export class UsersRepository {
   }
 
   async setRoles(tenantId: string, userId: string, roleIds: string[]) {
-    await this.prisma.userRole.deleteMany({ where: { userId } });
-    if (roleIds.length > 0) {
-      await this.prisma.userRole.createMany({
+    await this.prisma.$transaction([
+      this.prisma.userRole.deleteMany({ where: { tenantId, userId } }),
+      this.prisma.userRole.createMany({
         data: roleIds.map((roleId) => ({ tenantId, userId, roleId })),
-      });
-    }
+      }),
+    ]);
   }
 
   async setPermissions(
@@ -172,15 +172,15 @@ export class UsersRepository {
     userId: string,
     permissionIds: string[],
   ) {
-    await this.prisma.userPermission.deleteMany({ where: { userId } });
-    if (permissionIds.length > 0) {
-      await this.prisma.userPermission.createMany({
+    await this.prisma.$transaction([
+      this.prisma.userPermission.deleteMany({ where: { tenantId, userId } }),
+      this.prisma.userPermission.createMany({
         data: permissionIds.map((permissionId) => ({
           tenantId,
           userId,
           permissionId,
         })),
-      });
-    }
+      }),
+    ]);
   }
 }

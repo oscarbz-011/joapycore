@@ -9,7 +9,9 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentTenant } from '../../common/decorators/current-tenant.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
+import type { JwtPayload } from '../../common/types/jwt-payload.interface';
 import { AssignPermissionsDto } from '../dto/assign-permissions.dto';
 import { CreateRoleDto } from '../dto/create-role.dto';
 import { UpdateRoleDto } from '../dto/update-role.dto';
@@ -38,8 +40,12 @@ export class RolesController {
   @Post()
   @Permissions('roles:manage')
   @ApiOperation({ summary: 'Create a custom role' })
-  create(@CurrentTenant() tenantId: string, @Body() dto: CreateRoleDto) {
-    return this.rolesService.create(tenantId, dto);
+  create(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: CreateRoleDto,
+  ) {
+    return this.rolesService.create(tenantId, user.sub, dto);
   }
 
   @Patch(':id')
@@ -47,17 +53,22 @@ export class RolesController {
   @ApiOperation({ summary: 'Rename a role' })
   update(
     @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: UpdateRoleDto,
   ) {
-    return this.rolesService.update(tenantId, id, dto);
+    return this.rolesService.update(tenantId, user.sub, id, dto);
   }
 
   @Delete(':id')
   @Permissions('roles:manage')
   @ApiOperation({ summary: 'Delete a custom role' })
-  delete(@CurrentTenant() tenantId: string, @Param('id') id: string) {
-    return this.rolesService.delete(tenantId, id);
+  delete(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+  ) {
+    return this.rolesService.delete(tenantId, user.sub, id);
   }
 
   @Post(':id/permissions')
@@ -65,10 +76,11 @@ export class RolesController {
   @ApiOperation({ summary: 'Replace the permission set of a role' })
   assignPermissions(
     @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: AssignPermissionsDto,
   ) {
-    return this.rolesService.assignPermissions(tenantId, id, dto);
+    return this.rolesService.assignPermissions(tenantId, user.sub, id, dto);
   }
 
   @Get('meta/permissions')

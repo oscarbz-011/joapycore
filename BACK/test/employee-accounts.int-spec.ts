@@ -15,8 +15,23 @@ import { HrSourcesRepository } from '../src/modules/hr/repositories/hr-sources.r
 import { PositionsRepository } from '../src/modules/hr/repositories/positions.repository';
 import { EmployeesService } from '../src/modules/hr/services/employees.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { RolesRepository } from '../src/users/repositories/roles.repository';
 import { UsersRepository } from '../src/users/repositories/users.repository';
+import { AccountPolicy } from '../src/users/services/account-policy';
+import { PermissionsResolver } from '../src/users/services/permissions.resolver';
 import { UserAccountsService } from '../src/users/services/user-accounts.service';
+
+function makeAccounts(prisma: PrismaService) {
+  const users = new UsersRepository(prisma);
+  return new UserAccountsService(
+    users,
+    new AccountPolicy(
+      new PermissionsResolver(users),
+      users,
+      new RolesRepository(prisma),
+    ),
+  );
+}
 
 describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
   let prisma: PrismaService;
@@ -24,6 +39,7 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
   let tenantId: string;
   let roleId: string;
   let positionId: string;
+  let actorId: string;
 
   const dto = (documentNumber: string, email?: string) => ({
     firstName: 'ana',
@@ -36,6 +52,23 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
     positionId,
     ...(email && { email }),
   });
+
+  const createActor = async (actorRoleId: string) => {
+    const user = await prisma.user.create({
+      data: {
+        tenantId,
+        email: `actor-${randomUUID()}@company.test`,
+        passwordHash: 'unchanged',
+        firstName: 'Quien',
+        lastName: 'Carga',
+      },
+      select: { id: true },
+    });
+    await prisma.userRole.create({
+      data: { tenantId, userId: user.id, roleId: actorRoleId },
+    });
+    return user.id;
+  };
 
   beforeAll(async () => {
     prisma = new PrismaService(new ConfigService(process.env));
@@ -57,11 +90,16 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
         select: { id: true },
       })
     ).id;
+    const owner = await prisma.role.create({
+      data: { tenantId, name: 'Owner', isSystem: true },
+      select: { id: true },
+    });
+    actorId = await createActor(owner.id);
     service = new EmployeesService(
       new EmployeesRepository(prisma),
       prisma,
       new EventBus(new EventEmitter2()),
-      new UserAccountsService(new UsersRepository(prisma)),
+      makeAccounts(prisma),
       new PositionsRepository(prisma),
       new HrSourcesRepository(prisma),
     );
@@ -74,6 +112,7 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
       await prisma.employee.deleteMany({ where: { tenantId } });
       await prisma.user.deleteMany({ where: { tenantId } });
       await prisma.position.deleteMany({ where: { tenantId } });
+      await prisma.rolePermission.deleteMany({ where: { tenantId } });
       await prisma.role.deleteMany({ where: { tenantId } });
       await prisma.tenant.deleteMany({ where: { id: tenantId } });
     }
@@ -85,6 +124,7 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
 
     const { employee, tempPassword } = await service.create(
       tenantId,
+      actorId,
       dto(randomUUID(), email),
     );
 
@@ -105,11 +145,11 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
 
   it('leaves no account behind when the employee insert fails', async () => {
     const documentNumber = randomUUID();
-    await service.create(tenantId, dto(documentNumber));
+    await service.create(tenantId, actorId, dto(documentNumber));
     const email = `dup-${randomUUID()}@company.test`;
 
     await expect(
-      service.create(tenantId, dto(documentNumber, email)),
+      service.create(tenantId, actorId, dto(documentNumber, email)),
     ).rejects.toThrow();
 
     expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
@@ -117,10 +157,10 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
 
   it('rejects an email that is already in use', async () => {
     const email = `taken-${randomUUID()}@company.test`;
-    await service.create(tenantId, dto(randomUUID(), email));
+    await service.create(tenantId, actorId, dto(randomUUID(), email));
 
     await expect(
-      service.create(tenantId, dto(randomUUID(), email)),
+      service.create(tenantId, actorId, dto(randomUUID(), email)),
     ).rejects.toThrow('El email ya está en uso');
   });
 
@@ -129,7 +169,7 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
       data: { name: `TEST other company ${randomUUID()}` },
       select: { id: true },
     });
-    const accounts = new UserAccountsService(new UsersRepository(prisma));
+    const accounts = makeAccounts(prisma);
     try {
       const outsider = await prisma.user.create({
         data: {
@@ -142,9 +182,11 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
       });
 
       await accounts.setBranch(tenantId, outsider.id, null);
-      await accounts.resetTempPassword(tenantId, outsider.id);
+      await expect(
+        accounts.resetTempPassword(tenantId, actorId, outsider.id),
+      ).rejects.toThrow('User not found');
       await prisma.$transaction((tx) =>
-        accounts.deactivate(tx, tenantId, outsider.id),
+        accounts.deactivate(tx, tenantId, actorId, outsider.id),
       );
 
       const after = await prisma.user.findUniqueOrThrow({
@@ -162,14 +204,74 @@ describe('EmployeesService + USER_ACCOUNTS (PostgreSQL)', () => {
     }
   });
 
+  it('does not hand out a position role the actor does not hold', async () => {
+    const permission = await prisma.permission.upsert({
+      where: { key: 'sales:read' },
+      create: { key: 'sales:read' },
+      update: {},
+    });
+    const managerRole = await prisma.role.create({
+      data: { tenantId, name: `Gerente ${randomUUID()}` },
+    });
+    await prisma.rolePermission.create({
+      data: { tenantId, roleId: managerRole.id, permissionId: permission.id },
+    });
+    const manager = await prisma.position.create({
+      data: {
+        tenantId,
+        name: `GERENTE ${randomUUID()}`,
+        roleId: managerRole.id,
+      },
+    });
+    const clerk = await createActor(roleId);
+    const email = `gerente-${randomUUID()}@company.test`;
+
+    const result = await service.create(tenantId, clerk, {
+      ...dto(randomUUID(), email),
+      positionId: manager.id,
+    });
+
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { email },
+      include: { userRoles: true },
+    });
+    expect(result.rolePending).toBe(true);
+    expect(user.userRoles).toEqual([]);
+  });
+
+  it('does not deactivate the Owner by terminating their employee record', async () => {
+    const { employee } = await service.create(
+      tenantId,
+      actorId,
+      dto(randomUUID()),
+    );
+    await prisma.employee.update({
+      where: { id: employee.id },
+      data: { userId: actorId },
+    });
+    const clerk = await createActor(roleId);
+
+    await expect(
+      service.terminate(tenantId, clerk, employee.id),
+    ).rejects.toThrow('La cuenta del Owner no se puede desactivar');
+
+    const after = await prisma.employee.findUniqueOrThrow({
+      where: { id: employee.id },
+      include: { user: true },
+    });
+    expect(after.terminationDate).toBeNull();
+    expect(after.user?.status).toBe('ACTIVE');
+  });
+
   it('deactivates the account when the employee is terminated', async () => {
     const email = `term-${randomUUID()}@company.test`;
     const { employee } = await service.create(
       tenantId,
+      actorId,
       dto(randomUUID(), email),
     );
 
-    await service.terminate(tenantId, employee.id);
+    await service.terminate(tenantId, actorId, employee.id);
 
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
     expect(user.status).toBe('INACTIVE');

@@ -38,7 +38,7 @@ export class UsersController {
     @CurrentTenant() tenantId: string,
     @Body() dto: UpdateUserDto,
   ) {
-    return this.usersService.update(tenantId, user.sub, dto);
+    return this.usersService.update(tenantId, user.sub, user.sub, dto);
   }
 
   @Post('me/change-email')
@@ -86,7 +86,7 @@ export class UsersController {
     @CurrentUser() user: JwtPayload,
     @Body() dto: CreateUserDto,
   ) {
-    return this.usersService.create(tenantId, dto, user.sub);
+    return this.usersService.create(tenantId, user.sub, dto);
   }
 
   @Patch(':id')
@@ -94,10 +94,11 @@ export class UsersController {
   @ApiOperation({ summary: 'Update a user' })
   update(
     @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: UpdateUserDto,
   ) {
-    return this.usersService.update(tenantId, id, dto);
+    return this.usersService.update(tenantId, user.sub, id, dto);
   }
 
   @Patch(':id/deactivate')
@@ -108,7 +109,7 @@ export class UsersController {
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
   ) {
-    return this.usersService.deactivate(tenantId, id, user.sub);
+    return this.usersService.deactivate(tenantId, user.sub, id);
   }
 
   @Patch(':id/reactivate')
@@ -119,7 +120,7 @@ export class UsersController {
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
   ) {
-    return this.usersService.reactivate(tenantId, id, user.sub);
+    return this.usersService.reactivate(tenantId, user.sub, id);
   }
 
   @Post(':id/reset-password')
@@ -132,7 +133,7 @@ export class UsersController {
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
   ) {
-    return this.usersService.resetPassword(tenantId, id, user.sub);
+    return this.usersService.resetPassword(tenantId, user.sub, id);
   }
 
   @Patch(':id/roles')
@@ -140,10 +141,11 @@ export class UsersController {
   @ApiOperation({ summary: 'Assign roles to a user' })
   assignRoles(
     @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: AssignUserRolesDto,
   ) {
-    return this.usersService.assignRoles(tenantId, id, dto);
+    return this.usersService.assignRoles(tenantId, user.sub, id, dto);
   }
 
   @Put(':id/permissions')
@@ -153,9 +155,15 @@ export class UsersController {
   })
   setExtraPermissions(
     @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: AssignPermissionsDto,
   ) {
-    return this.usersService.setExtraPermissions(tenantId, id, dto.permissions);
+    return this.usersService.setExtraPermissions(
+      tenantId,
+      user.sub,
+      id,
+      dto.permissions,
+    );
   }
 }

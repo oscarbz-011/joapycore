@@ -15,21 +15,31 @@ import {
   resolveUsername,
 } from '../../common/utils/username.util';
 import { UsersRepository } from '../repositories/users.repository';
+import { AccountPolicy } from './account-policy';
 
 const SALT_ROUNDS = 10;
 
 @Injectable()
 export class UserAccountsService implements UserAccounts {
-  constructor(private readonly usersRepository: UsersRepository) {}
+  constructor(
+    private readonly usersRepository: UsersRepository,
+    private readonly policy: AccountPolicy,
+  ) {}
 
   async createWithTempPassword(
     tx: Prisma.TransactionClient,
     tenantId: string,
+    actorId: string,
     account: NewUserAccount,
   ) {
     if (await this.usersRepository.findByEmail(account.email, tx)) {
       throw new ConflictException('El email ya está en uso');
     }
+    const roleId =
+      account.roleId &&
+      (await this.policy.canGrantRole(tenantId, actorId, account.roleId))
+        ? account.roleId
+        : null;
     const base = buildUsernameBase(account.firstName, account.lastName);
     const taken = await this.usersRepository.findUsernamesStartingWith(base);
     const temp = await this.newTempPassword();
@@ -46,18 +56,23 @@ export class UserAccountsService implements UserAccounts {
       },
       tx,
     );
-    if (account.roleId) {
-      await this.usersRepository.attachRole(
-        tenantId,
-        user.id,
-        account.roleId,
-        tx,
-      );
+    if (roleId) {
+      await this.usersRepository.attachRole(tenantId, user.id, roleId, tx);
     }
-    return { userId: user.id, tempPassword: temp.plain };
+    return {
+      userId: user.id,
+      tempPassword: temp.plain,
+      rolePending: Boolean(account.roleId) && !roleId,
+    };
   }
 
-  async resetTempPassword(tenantId: string, userId: string) {
+  async resetTempPassword(tenantId: string, actorId: string, userId: string) {
+    this.policy.assertNotSelf(
+      actorId,
+      userId,
+      'Cambiá tu propia contraseña desde tu perfil',
+    );
+    await this.policy.assertCanManage(tenantId, actorId, userId);
     const temp = await this.newTempPassword();
     await this.usersRepository.update(tenantId, userId, {
       ...temp.fields,
@@ -70,14 +85,28 @@ export class UserAccountsService implements UserAccounts {
   async deactivate(
     tx: Prisma.TransactionClient,
     tenantId: string,
+    actorId: string,
     userId: string,
   ) {
+    this.policy.assertNotSelf(
+      actorId,
+      userId,
+      'No podés desactivar tu propia cuenta',
+    );
+    await this.policy.assertNotOwner(
+      userId,
+      'La cuenta del Owner no se puede desactivar',
+    );
     await this.usersRepository.update(
       tenantId,
       userId,
       { status: 'INACTIVE', sessionsValidAfter: new Date() },
       tx,
     );
+  }
+
+  assertCanGrantRole(tenantId: string, actorId: string, roleId: string) {
+    return this.policy.assertCanGrantRole(tenantId, actorId, roleId);
   }
 
   async setBranch(tenantId: string, userId: string, branchId: string | null) {

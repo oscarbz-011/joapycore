@@ -9,8 +9,23 @@ import { PositionsRepository } from '../src/modules/hr/repositories/positions.re
 import { EmployeesService } from '../src/modules/hr/services/employees.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { TenantContext } from '../src/prisma/tenant-context';
+import { RolesRepository } from '../src/users/repositories/roles.repository';
 import { UsersRepository } from '../src/users/repositories/users.repository';
+import { AccountPolicy } from '../src/users/services/account-policy';
+import { PermissionsResolver } from '../src/users/services/permissions.resolver';
 import { UserAccountsService } from '../src/users/services/user-accounts.service';
+
+function makeAccounts(prisma: PrismaService) {
+  const users = new UsersRepository(prisma);
+  return new UserAccountsService(
+    users,
+    new AccountPolicy(
+      new PermissionsResolver(users),
+      users,
+      new RolesRepository(prisma),
+    ),
+  );
+}
 
 // Una empresa nunca ve ni deduce los usuarios de otra. El nombre de usuario es
 // único en toda la plataforma, así que se elige uno libre sin decir de quién es
@@ -32,7 +47,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     new EmployeesRepository(prisma),
     prisma,
     new EventBus(new EventEmitter2()),
-    new UserAccountsService(new UsersRepository(prisma)),
+    makeAccounts(prisma),
     new PositionsRepository(prisma),
     new HrSourcesRepository(prisma),
   );
@@ -47,6 +62,8 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     baseSalary: 2_500_000,
     email,
   });
+  // Sin cargo no hay rol que otorgar: alcanza con un id.
+  const actorId = randomUUID();
   let emailOfB: string;
 
   beforeAll(async () => {
@@ -84,7 +101,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     const email = `luis-${randomUUID()}@company.test`;
 
     const { employee } = await asA(() =>
-      service.create(tenantA, dto(randomUUID(), email)),
+      service.create(tenantA, actorId, dto(randomUUID(), email)),
     );
 
     const user = await prisma.user.findUniqueOrThrow({
@@ -95,7 +112,10 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
 
   it('does not reveal that another company uses the email', async () => {
     const { employee } = await asA(() =>
-      service.create(tenantA, { ...dto(randomUUID(), ''), email: undefined }),
+      service.create(tenantA, actorId, {
+        ...dto(randomUUID(), ''),
+        email: undefined,
+      }),
     );
 
     await expect(
@@ -103,7 +123,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     ).rejects.toThrow('Usuario no encontrado con ese email');
     // Lo frena la restricción única y responde el mensaje genérico del filtro.
     await expect(
-      asA(() => service.create(tenantA, dto(randomUUID(), emailOfB))),
+      asA(() => service.create(tenantA, actorId, dto(randomUUID(), emailOfB))),
     ).rejects.toMatchObject({ code: 'P2002' });
   });
 
@@ -112,6 +132,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     await asA(() =>
       service.create(
         tenantA,
+        actorId,
         dto(documentNumber, `first-${randomUUID()}@company.test`),
       ),
     );
@@ -120,6 +141,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
       asA(() =>
         service.create(
           tenantA,
+          actorId,
           dto(documentNumber, `second-${randomUUID()}@company.test`),
         ),
       ),

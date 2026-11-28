@@ -32,9 +32,9 @@ import {
   decryptTempPassword,
   buildTempPasswordExpiry,
 } from '../../common/utils/temp-password.util';
+import { AccountPolicy, rolePermissionKeys } from './account-policy';
 
 const SALT_ROUNDS = 10;
-const OWNER_ROLE_NAME = 'Owner';
 
 @Injectable()
 export class UsersService {
@@ -42,6 +42,7 @@ export class UsersService {
     private readonly usersRepository: UsersRepository,
     private readonly rolesRepository: RolesRepository,
     private readonly eventEmitter: EventBus,
+    private readonly policy: AccountPolicy,
   ) {}
 
   async list(tenantId: string) {
@@ -59,8 +60,8 @@ export class UsersService {
 
   async create(
     tenantId: string,
+    actorId: string,
     dto: CreateUserDto,
-    actorId?: string,
   ): Promise<SafeUserWithRoles & { tempPassword: string }> {
     const existing = await this.usersRepository.findByEmail(dto.email);
     if (existing) throw new ConflictException('Email already in use');
@@ -99,7 +100,13 @@ export class UsersService {
     return { ...toSafeUserWithRoles(fullUser), tempPassword: tempPwd };
   }
 
-  async update(tenantId: string, id: string, dto: UpdateUserDto) {
+  async update(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    dto: UpdateUserDto,
+  ) {
+    await this.policy.assertCanManage(tenantId, actorId, id);
     try {
       const count = await this.usersRepository.update(tenantId, id, dto);
       if (count === 0) throw new NotFoundException('User not found');
@@ -112,10 +119,28 @@ export class UsersService {
       }
       throw e;
     }
+    // Solo qué se cambió: el registro no guarda datos personales.
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'user.updated',
+      resourceId: id,
+      after: { fields: Object.keys(dto) },
+    });
     return this.getById(tenantId, id);
   }
 
-  async deactivate(tenantId: string, id: string, actorId?: string) {
+  async deactivate(tenantId: string, actorId: string, id: string) {
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'No podés desactivar tu propia cuenta',
+    );
+    await this.policy.assertCanManage(tenantId, actorId, id);
+    await this.policy.assertNotOwner(
+      id,
+      'La cuenta del Owner no se puede desactivar',
+    );
     const count = await this.usersRepository.update(tenantId, id, {
       status: UserStatus.INACTIVE,
       sessionsValidAfter: new Date(),
@@ -132,7 +157,8 @@ export class UsersService {
     return this.getById(tenantId, id);
   }
 
-  async reactivate(tenantId: string, id: string, actorId?: string) {
+  async reactivate(tenantId: string, actorId: string, id: string) {
+    await this.policy.assertCanManage(tenantId, actorId, id);
     const count = await this.usersRepository.update(tenantId, id, {
       status: UserStatus.ACTIVE,
     });
@@ -150,11 +176,17 @@ export class UsersService {
 
   async resetPassword(
     tenantId: string,
+    actorId: string,
     id: string,
-    actorId?: string,
   ): Promise<{ tempPassword: string }> {
-    const user = await this.usersRepository.findById(tenantId, id);
-    if (!user) throw new NotFoundException('User not found');
+    // Con una sesión ajena alcanzaría para quedarse con la cuenta: la propia
+    // clave se cambia desde el perfil, que pide la actual.
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'Cambiá tu propia contraseña desde tu perfil',
+    );
+    await this.policy.assertCanManage(tenantId, actorId, id);
 
     const tempPwd = generateTempPassword();
     const passwordHash = await bcrypt.hash(tempPwd, SALT_ROUNDS);
@@ -181,8 +213,22 @@ export class UsersService {
     return { tempPassword: tempPwd };
   }
 
-  async assignRoles(tenantId: string, id: string, dto: AssignUserRolesDto) {
-    await this.getById(tenantId, id);
+  async assignRoles(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    dto: AssignUserRolesDto,
+  ) {
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'No podés cambiar tus propios roles',
+    );
+    const target = await this.policy.assertCanManage(tenantId, actorId, id);
+    await this.policy.assertNotOwner(
+      id,
+      'Los roles del Owner no se pueden cambiar',
+    );
 
     const roles = await this.rolesRepository.findManyByIds(
       tenantId,
@@ -194,17 +240,29 @@ export class UsersService {
       );
     }
 
-    const ownerRole = roles.find(
-      (r) => r.name === OWNER_ROLE_NAME && r.isSystem,
-    );
-    if (ownerRole) {
+    if (roles.some((role) => role.isSystem)) {
       throw new ForbiddenException(
         'Cannot assign the Owner role to a regular user',
       );
     }
 
+    const current = target.userRoles.map((ur) => ur.role);
+    const added = roles.filter((r) => !current.some((c) => c.id === r.id));
+    await this.policy.assertCanGrant(
+      actorId,
+      added.flatMap(rolePermissionKeys),
+    );
+
     await this.usersRepository.setRoles(tenantId, id, dto.roleIds);
     this.invalidateSession({ userId: id });
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'user.roles_changed',
+      resourceId: id,
+      before: { roles: current.map((r) => r.name) },
+      after: { roles: roles.map((r) => r.name) },
+    });
     this.eventEmitter.emit('auth.permissions.changed', {
       tenantId,
       userId: id,
@@ -292,16 +350,38 @@ export class UsersService {
     return { ...profile, tempPassword: null };
   }
 
+  private audit(event: Omit<AuditLogEvent, 'module'>) {
+    this.eventEmitter.emit('audit.log', {
+      module: 'users',
+      ...event,
+    } satisfies AuditLogEvent);
+  }
+
   private invalidateSession(event: SessionInvalidateEvent) {
     this.eventEmitter.emit(SESSION_INVALIDATE_EVENT, event);
   }
 
   async setExtraPermissions(
     tenantId: string,
+    actorId: string,
     id: string,
     permissionKeys: string[],
   ) {
-    await this.getById(tenantId, id);
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'No podés cambiar tus propios permisos',
+    );
+    const target = await this.policy.assertCanManage(tenantId, actorId, id);
+    await this.policy.assertNotOwner(
+      id,
+      'El Owner ya tiene todos los permisos',
+    );
+    const current = target.userPermissions.map((up) => up.permission.key);
+    await this.policy.assertCanGrant(
+      actorId,
+      permissionKeys.filter((key) => !current.includes(key)),
+    );
 
     const permissions =
       await this.rolesRepository.findPermissionsByKeys(permissionKeys);
@@ -315,6 +395,14 @@ export class UsersService {
       permissions.map((p) => p.id),
     );
     this.invalidateSession({ userId: id });
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'user.permissions_changed',
+      resourceId: id,
+      before: { permissions: current },
+      after: { permissions: permissionKeys },
+    });
     this.eventEmitter.emit('auth.permissions.changed', {
       tenantId,
       userId: id,

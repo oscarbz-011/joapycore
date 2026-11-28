@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { UserAccountsService } from './user-accounts.service';
 
@@ -13,6 +13,12 @@ describe('UserAccountsService', () => {
     attachRole: jest.Mock;
     update: jest.Mock;
   };
+  let policy: {
+    canGrantRole: jest.Mock;
+    assertCanManage: jest.Mock;
+    assertNotSelf: jest.Mock;
+    assertNotOwner: jest.Mock;
+  };
   let service: UserAccountsService;
 
   beforeEach(() => {
@@ -24,7 +30,13 @@ describe('UserAccountsService', () => {
       attachRole: jest.fn(),
       update: jest.fn().mockResolvedValue(1),
     };
-    service = new UserAccountsService(users as never);
+    policy = {
+      canGrantRole: jest.fn().mockResolvedValue(true),
+      assertCanManage: jest.fn(),
+      assertNotSelf: jest.fn(),
+      assertNotOwner: jest.fn(),
+    };
+    service = new UserAccountsService(users as never, policy as never);
   });
 
   describe('createWithTempPassword', () => {
@@ -39,6 +51,7 @@ describe('UserAccountsService', () => {
       const result = await service.createWithTempPassword(
         tx,
         'tenant-1',
+        'actor-1',
         account,
       );
 
@@ -58,6 +71,7 @@ describe('UserAccountsService', () => {
       expect(result).toEqual({
         userId: 'user-1',
         tempPassword: expect.any(String),
+        rolePending: false,
       });
       expect(users.attachRole).not.toHaveBeenCalled();
     });
@@ -68,7 +82,7 @@ describe('UserAccountsService', () => {
         'ana.lopez2',
       ]);
 
-      await service.createWithTempPassword(tx, 'tenant-1', account);
+      await service.createWithTempPassword(tx, 'tenant-1', 'actor-1', account);
 
       expect(users.create).toHaveBeenCalledWith(
         'tenant-1',
@@ -78,7 +92,7 @@ describe('UserAccountsService', () => {
     });
 
     it('attaches the role when one is given', async () => {
-      await service.createWithTempPassword(tx, 'tenant-1', {
+      await service.createWithTempPassword(tx, 'tenant-1', 'actor-1', {
         ...account,
         roleId: 'role-1',
       });
@@ -91,18 +105,37 @@ describe('UserAccountsService', () => {
       );
     });
 
+    it('creates the account without a role the actor cannot grant', async () => {
+      policy.canGrantRole.mockResolvedValue(false);
+
+      const result = await service.createWithTempPassword(
+        tx,
+        'tenant-1',
+        'actor-1',
+        { ...account, roleId: 'role-1' },
+      );
+
+      expect(policy.canGrantRole).toHaveBeenCalledWith(
+        'tenant-1',
+        'actor-1',
+        'role-1',
+      );
+      expect(result.rolePending).toBe(true);
+      expect(users.attachRole).not.toHaveBeenCalled();
+    });
+
     it('rejects an email that is already used', async () => {
       users.findByEmail.mockResolvedValue({ id: 'other' });
 
       await expect(
-        service.createWithTempPassword(tx, 'tenant-1', account),
+        service.createWithTempPassword(tx, 'tenant-1', 'actor-1', account),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(users.create).not.toHaveBeenCalled();
     });
   });
 
   it('deactivates within the tenant and the caller transaction', async () => {
-    await service.deactivate(tx, 'tenant-1', 'user-1');
+    await service.deactivate(tx, 'tenant-1', 'actor-1', 'user-1');
 
     expect(users.update).toHaveBeenCalledWith(
       'tenant-1',
@@ -113,7 +146,11 @@ describe('UserAccountsService', () => {
   });
 
   it('resets the temp password and closes open sessions', async () => {
-    const result = await service.resetTempPassword('tenant-1', 'user-1');
+    const result = await service.resetTempPassword(
+      'tenant-1',
+      'actor-1',
+      'user-1',
+    );
 
     expect(result.tempPassword).toEqual(expect.any(String));
     expect(users.update).toHaveBeenCalledWith(
@@ -125,6 +162,19 @@ describe('UserAccountsService', () => {
         sessionsValidAfter: expect.any(Date),
       }),
     );
+  });
+
+  it('does not reset or deactivate an account the policy protects', async () => {
+    policy.assertCanManage.mockRejectedValue(new ForbiddenException());
+    policy.assertNotOwner.mockRejectedValue(new ForbiddenException());
+
+    await expect(
+      service.resetTempPassword('tenant-1', 'actor-1', 'user-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.deactivate(tx, 'tenant-1', 'actor-1', 'user-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(users.update).not.toHaveBeenCalled();
   });
 
   it('moves the user to another branch or none', async () => {

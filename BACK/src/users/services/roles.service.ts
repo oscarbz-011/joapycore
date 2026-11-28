@@ -1,10 +1,10 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { AuditLogEvent } from '../../audit/audit-log.event';
 import { RolesRepository } from '../repositories/roles.repository';
 import { AssignPermissionsDto } from '../dto/assign-permissions.dto';
 import { CreateRoleDto } from '../dto/create-role.dto';
@@ -14,12 +14,14 @@ import {
   SESSION_INVALIDATE_EVENT,
   type SessionInvalidateEvent,
 } from '../../common/events/session-invalidate.event';
+import { AccountPolicy, rolePermissionKeys } from './account-policy';
 
 @Injectable()
 export class RolesService {
   constructor(
     private readonly rolesRepository: RolesRepository,
     private readonly eventEmitter: EventBus,
+    private readonly policy: AccountPolicy,
   ) {}
 
   // Cambiar un rol afecta a todos los usuarios que lo tienen: se descarta el
@@ -29,6 +31,13 @@ export class RolesService {
       tenantId,
     } satisfies SessionInvalidateEvent);
     this.eventEmitter.emit('auth.permissions.changed', { tenantId });
+  }
+
+  private audit(event: Omit<AuditLogEvent, 'module'>) {
+    this.eventEmitter.emit('audit.log', {
+      module: 'users',
+      ...event,
+    } satisfies AuditLogEvent);
   }
 
   list(tenantId: string) {
@@ -43,7 +52,7 @@ export class RolesService {
     return role;
   }
 
-  async create(tenantId: string, dto: CreateRoleDto) {
+  async create(tenantId: string, actorId: string, dto: CreateRoleDto) {
     const existing = await this.rolesRepository.findByTenantAndName(
       tenantId,
       dto.name,
@@ -51,27 +60,51 @@ export class RolesService {
     if (existing) {
       throw new ConflictException('A role with this name already exists');
     }
-    return this.rolesRepository.create(tenantId, dto.name);
+    const role = await this.rolesRepository.create(tenantId, dto.name);
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'role.created',
+      resourceId: role.id,
+      after: { name: role.name },
+    });
+    return role;
   }
 
-  async update(tenantId: string, id: string, dto: UpdateRoleDto) {
+  async update(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    dto: UpdateRoleDto,
+  ) {
     const role = await this.getById(tenantId, id);
-    if (role.isSystem) {
-      throw new ForbiddenException('Cannot modify a system role');
-    }
+    await this.policy.assertCanEditRole(actorId, role);
     const count = await this.rolesRepository.update(tenantId, id, dto);
     if (count === 0) {
       throw new NotFoundException('Role not found');
     }
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'role.renamed',
+      resourceId: id,
+      before: { name: role.name },
+      after: { name: dto.name ?? role.name },
+    });
     return this.getById(tenantId, id);
   }
 
-  async delete(tenantId: string, id: string) {
+  async delete(tenantId: string, actorId: string, id: string) {
     const role = await this.getById(tenantId, id);
-    if (role.isSystem) {
-      throw new ForbiddenException('Cannot delete a system role');
-    }
+    await this.policy.assertCanEditRole(actorId, role);
     await this.rolesRepository.delete(tenantId, id);
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'role.deleted',
+      resourceId: id,
+      before: { name: role.name, permissions: rolePermissionKeys(role) },
+    });
     this.invalidateTenantSessions(tenantId);
   }
 
@@ -81,13 +114,17 @@ export class RolesService {
 
   async assignPermissions(
     tenantId: string,
+    actorId: string,
     id: string,
     dto: AssignPermissionsDto,
   ) {
     const role = await this.getById(tenantId, id);
-    if (role.isSystem) {
-      throw new ForbiddenException('Cannot modify a system role');
-    }
+    await this.policy.assertCanEditRole(actorId, role);
+    const current = rolePermissionKeys(role);
+    await this.policy.assertCanGrant(
+      actorId,
+      dto.permissions.filter((key) => !current.includes(key)),
+    );
 
     const permissions = await this.rolesRepository.findPermissionsByKeys(
       dto.permissions,
@@ -101,6 +138,14 @@ export class RolesService {
       id,
       permissions.map((p) => p.id),
     );
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'role.permissions_changed',
+      resourceId: id,
+      before: { permissions: current },
+      after: { permissions: dto.permissions },
+    });
     this.invalidateTenantSessions(tenantId);
     return this.getById(tenantId, id);
   }
