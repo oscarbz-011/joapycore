@@ -30,6 +30,7 @@ function makeAccounts(prisma: PrismaService) {
       users,
       new RolesRepository(prisma),
     ),
+    { sendTempPassword: () => Promise.resolve('SENT') } as never,
   );
 }
 

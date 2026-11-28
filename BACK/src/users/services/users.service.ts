@@ -26,15 +26,17 @@ import {
   toSafeUserWithRoles,
   type SafeUserWithRoles,
 } from '../entities/user.entity';
-import {
-  generateTempPassword,
-  encryptTempPassword,
-  decryptTempPassword,
-  buildTempPasswordExpiry,
-} from '../../common/utils/temp-password.util';
+import type { TempPasswordDelivery } from '../../common/contracts/user-accounts.contract';
+import { AccountMailer } from './account-mailer';
 import { AccountPolicy, rolePermissionKeys } from './account-policy';
+import { newTempPassword } from './temp-password';
 
 const SALT_ROUNDS = 10;
+
+export interface IssuedTempPassword {
+  tempPassword: string;
+  emailDelivery: TempPasswordDelivery;
+}
 
 @Injectable()
 export class UsersService {
@@ -43,6 +45,7 @@ export class UsersService {
     private readonly rolesRepository: RolesRepository,
     private readonly eventEmitter: EventBus,
     private readonly policy: AccountPolicy,
+    private readonly mailer: AccountMailer,
   ) {}
 
   async list(tenantId: string) {
@@ -53,16 +56,14 @@ export class UsersService {
   async getById(tenantId: string, id: string): Promise<SafeUserWithRoles> {
     const user = await this.usersRepository.findById(tenantId, id);
     if (!user) throw new NotFoundException('User not found');
-    const safe = toSafeUserWithRoles(user);
-    safe.tempPassword = this.resolveTempPassword(user);
-    return safe;
+    return toSafeUserWithRoles(user);
   }
 
   async create(
     tenantId: string,
     actorId: string,
     dto: CreateUserDto,
-  ): Promise<SafeUserWithRoles & { tempPassword: string }> {
+  ): Promise<SafeUserWithRoles & IssuedTempPassword> {
     const existing = await this.usersRepository.findByEmail(dto.email);
     if (existing) throw new ConflictException('Email already in use');
 
@@ -71,20 +72,13 @@ export class UsersService {
       dto.lastName,
     );
 
-    const tempPwd = generateTempPassword();
-    const passwordHash = await bcrypt.hash(tempPwd, SALT_ROUNDS);
-    const tempPasswordEncrypted = encryptTempPassword(tempPwd);
-    const tempPasswordExpiresAt = buildTempPasswordExpiry();
-
+    const temp = await newTempPassword();
     const user = await this.usersRepository.create(tenantId, {
       email: dto.email,
-      passwordHash,
       firstName: dto.firstName,
       lastName: dto.lastName,
       username,
-      mustChangePassword: true,
-      tempPasswordEncrypted,
-      tempPasswordExpiresAt,
+      ...temp.fields,
     });
 
     this.eventEmitter.emit('audit.log', {
@@ -97,7 +91,17 @@ export class UsersService {
 
     const fullUser = await this.usersRepository.findById(tenantId, user.id);
     if (!fullUser) throw new NotFoundException('User not found');
-    return { ...toSafeUserWithRoles(fullUser), tempPassword: tempPwd };
+    const emailDelivery = await this.mailer.sendTempPassword(
+      tenantId,
+      fullUser,
+      temp.plain,
+      'created',
+    );
+    return {
+      ...toSafeUserWithRoles(fullUser),
+      tempPassword: temp.plain,
+      emailDelivery,
+    };
   }
 
   async update(
@@ -178,7 +182,7 @@ export class UsersService {
     tenantId: string,
     actorId: string,
     id: string,
-  ): Promise<{ tempPassword: string }> {
+  ): Promise<IssuedTempPassword> {
     // Con una sesión ajena alcanzaría para quedarse con la cuenta: la propia
     // clave se cambia desde el perfil, que pide la actual.
     this.policy.assertNotSelf(
@@ -186,18 +190,11 @@ export class UsersService {
       id,
       'Cambiá tu propia contraseña desde tu perfil',
     );
-    await this.policy.assertCanManage(tenantId, actorId, id);
+    const user = await this.policy.assertCanManage(tenantId, actorId, id);
 
-    const tempPwd = generateTempPassword();
-    const passwordHash = await bcrypt.hash(tempPwd, SALT_ROUNDS);
-    const tempPasswordEncrypted = encryptTempPassword(tempPwd);
-    const tempPasswordExpiresAt = buildTempPasswordExpiry();
-
+    const temp = await newTempPassword();
     await this.usersRepository.update(tenantId, id, {
-      passwordHash,
-      mustChangePassword: true,
-      tempPasswordEncrypted,
-      tempPasswordExpiresAt,
+      ...temp.fields,
       sessionsValidAfter: new Date(),
     });
     this.invalidateSession({ userId: id });
@@ -210,7 +207,13 @@ export class UsersService {
       resourceId: id,
     } satisfies AuditLogEvent);
 
-    return { tempPassword: tempPwd };
+    const emailDelivery = await this.mailer.sendTempPassword(
+      tenantId,
+      user,
+      temp.plain,
+      'reset',
+    );
+    return { tempPassword: temp.plain, emailDelivery };
   }
 
   async assignRoles(
@@ -287,7 +290,6 @@ export class UsersService {
     await this.usersRepository.update(user.tenantId, userId, {
       passwordHash: newHash,
       mustChangePassword: false,
-      tempPasswordEncrypted: null,
       tempPasswordExpiresAt: null,
       sessionsValidAfter: new Date(),
     });
@@ -310,7 +312,7 @@ export class UsersService {
 
     const email = dto.email.trim().toLowerCase();
     if (email === user.email.toLowerCase()) {
-      return this.getSessionSafeProfile(tenantId, userId);
+      return this.getById(tenantId, userId);
     }
 
     const existing = await this.usersRepository.findByEmailInsensitive(email);
@@ -342,12 +344,7 @@ export class UsersService {
       after: { email },
     } satisfies AuditLogEvent);
 
-    return this.getSessionSafeProfile(tenantId, userId);
-  }
-
-  private async getSessionSafeProfile(tenantId: string, userId: string) {
-    const profile = await this.getById(tenantId, userId);
-    return { ...profile, tempPassword: null };
+    return this.getById(tenantId, userId);
   }
 
   private audit(event: Omit<AuditLogEvent, 'module'>) {
@@ -408,25 +405,5 @@ export class UsersService {
       userId: id,
     });
     return this.getById(tenantId, id);
-  }
-
-  private resolveTempPassword(user: {
-    mustChangePassword: boolean;
-    tempPasswordEncrypted: string | null;
-    tempPasswordExpiresAt: Date | null;
-  }): string | null {
-    if (
-      user.mustChangePassword &&
-      user.tempPasswordEncrypted &&
-      user.tempPasswordExpiresAt &&
-      user.tempPasswordExpiresAt > new Date()
-    ) {
-      try {
-        return decryptTempPassword(user.tempPasswordEncrypted);
-      } catch {
-        return null; // Decryption failed (e.g. secret rotated) — treat as expired
-      }
-    }
-    return null;
   }
 }

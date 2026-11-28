@@ -7,7 +7,6 @@ import {
 } from '@nestjs/common';
 import { Prisma, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { encryptTempPassword } from '../common/utils/temp-password.util';
 import { UsersService } from './services/users.service';
 
 jest.mock('bcryptjs');
@@ -61,6 +60,7 @@ describe('UsersService', () => {
     findManyByIds: jest.Mock;
     findPermissionsByKeys: jest.Mock;
   };
+  let mailer: { sendTempPassword: jest.Mock };
   let policy: {
     assertCanManage: jest.Mock;
     assertNotSelf: jest.Mock;
@@ -86,6 +86,7 @@ describe('UsersService', () => {
       findPermissionsByKeys: jest.fn(),
     };
 
+    mailer = { sendTempPassword: jest.fn().mockResolvedValue('SENT') };
     policy = {
       assertCanManage: jest.fn(
         async (tenantId: string, _: string, id: string) => {
@@ -106,6 +107,7 @@ describe('UsersService', () => {
       rolesRepository as any,
       eventEmitter as any,
       policy as any,
+      mailer as any,
     );
   });
 
@@ -138,35 +140,20 @@ describe('UsersService', () => {
       expect(result).not.toHaveProperty('tempPasswordEncrypted');
     });
 
-    it('exposes tempPassword when mustChangePassword and not expired', async () => {
-      const expiresAt = new Date(Date.now() + 60_000);
-      // We encrypt a known value but bypass real decryption in the test by
-      // using a plaintext flag — in integration this would actually decrypt.
-      // Here we just assert tempPassword is non-null when conditions are met.
-      const user = makeUser({
-        mustChangePassword: true,
-        tempPasswordEncrypted: 'will-fail-decrypt-gracefully',
-        tempPasswordExpiresAt: expiresAt,
-      });
-      usersRepository.findById.mockResolvedValue(user);
+    it('never returns the temporary password, not even a pending one', async () => {
+      usersRepository.findById.mockResolvedValue(
+        makeUser({
+          mustChangePassword: true,
+          tempPasswordEncrypted: 'left-over',
+          tempPasswordExpiresAt: new Date(Date.now() + 60_000),
+        }),
+      );
 
       const result = await service.getById('tenant-1', 'user-1');
 
-      // Decryption of a fake blob fails gracefully → tempPassword is null
-      expect(result.tempPassword).toBeNull();
-    });
-
-    it('returns null tempPassword when expiresAt is in the past', async () => {
-      const user = makeUser({
-        mustChangePassword: true,
-        tempPasswordEncrypted: 'some-blob',
-        tempPasswordExpiresAt: new Date(Date.now() - 1000),
-      });
-      usersRepository.findById.mockResolvedValue(user);
-
-      const result = await service.getById('tenant-1', 'user-1');
-
-      expect(result.tempPassword).toBeNull();
+      expect(result).not.toHaveProperty('tempPassword');
+      expect(result).not.toHaveProperty('tempPasswordEncrypted');
+      expect(result.mustChangePassword).toBe(true);
     });
 
     it('throws NotFoundException when user does not exist', async () => {
@@ -200,11 +187,23 @@ describe('UsersService', () => {
           email: 'new@example.com',
           passwordHash: 'hashed-pw',
           mustChangePassword: true,
-          tempPasswordEncrypted: expect.any(String),
           tempPasswordExpiresAt: expect.any(Date),
         }),
       );
       expect(result.id).toBe('user-2');
+      expect(mailer.sendTempPassword).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ id: 'user-2' }),
+        result.tempPassword,
+        'created',
+      );
+      expect(result.emailDelivery).toBe('SENT');
+      expect(JSON.stringify(usersRepository.create.mock.calls)).not.toContain(
+        result.tempPassword,
+      );
+      expect(JSON.stringify(eventEmitter.emit.mock.calls)).not.toContain(
+        result.tempPassword,
+      );
       expect(result.tempPassword).toEqual(expect.any(String));
       expect(result.tempPassword.length).toBeGreaterThanOrEqual(8);
     });
@@ -232,7 +231,7 @@ describe('UsersService', () => {
         makeUser({
           email: 'new@example.com',
           mustChangePassword: true,
-          tempPasswordEncrypted: encryptTempPassword('temporary-secret'),
+          tempPasswordEncrypted: 'left-over',
           tempPasswordExpiresAt: new Date(Date.now() + 60_000),
         }),
       );
@@ -252,7 +251,7 @@ describe('UsersService', () => {
       expect(result).not.toHaveProperty('passwordHash');
       expect(result).not.toHaveProperty('tempPasswordEncrypted');
       expect(result).not.toHaveProperty('sessionsValidAfter');
-      expect(result.tempPassword).toBeNull();
+      expect(result).not.toHaveProperty('tempPassword');
       expect(eventEmitter.emit).toHaveBeenCalledWith('audit.log', {
         tenantId: 'tenant-1',
         userId: 'user-1',
@@ -303,7 +302,7 @@ describe('UsersService', () => {
       usersRepository.findById.mockResolvedValue(
         makeUser({
           mustChangePassword: true,
-          tempPasswordEncrypted: encryptTempPassword('temporary-secret'),
+          tempPasswordEncrypted: 'left-over',
           tempPasswordExpiresAt: new Date(Date.now() + 60_000),
         }),
       );
@@ -316,7 +315,7 @@ describe('UsersService', () => {
 
       expect(result.email).toBe('user@example.com');
       expect(result).not.toHaveProperty('passwordHash');
-      expect(result.tempPassword).toBeNull();
+      expect(result).not.toHaveProperty('tempPassword');
       expect(usersRepository.findByEmailInsensitive).not.toHaveBeenCalled();
       expect(usersRepository.update).not.toHaveBeenCalled();
       expect(eventEmitter.emit).not.toHaveBeenCalled();
@@ -457,7 +456,7 @@ describe('UsersService', () => {
   // ── resetPassword ──────────────────────────────────────────────────────────
 
   describe('resetPassword', () => {
-    it('returns a temp password and stores encrypted temp fields', async () => {
+    it('returns a temp password, sends it and does not store it', async () => {
       usersRepository.findById.mockResolvedValue(makeUser());
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
 
@@ -468,13 +467,21 @@ describe('UsersService', () => {
       );
 
       expect(result.tempPassword).toBeDefined();
+      expect(mailer.sendTempPassword).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ id: 'user-1' }),
+        result.tempPassword,
+        'reset',
+      );
+      expect(JSON.stringify(usersRepository.update.mock.calls)).not.toContain(
+        result.tempPassword,
+      );
       expect(result.tempPassword.length).toBeGreaterThanOrEqual(8);
       expect(usersRepository.update).toHaveBeenCalledWith(
         'tenant-1',
         'user-1',
         expect.objectContaining({
           mustChangePassword: true,
-          tempPasswordEncrypted: expect.any(String),
           tempPasswordExpiresAt: expect.any(Date),
         }),
       );
@@ -508,7 +515,6 @@ describe('UsersService', () => {
         expect.objectContaining({
           passwordHash: 'new-hash',
           mustChangePassword: false,
-          tempPasswordEncrypted: null,
           tempPasswordExpiresAt: null,
         }),
       );
@@ -639,6 +645,7 @@ describe('UsersService', () => {
       expect(usersRepository.update).not.toHaveBeenCalled();
       expect(usersRepository.setRoles).not.toHaveBeenCalled();
       expect(usersRepository.setPermissions).not.toHaveBeenCalled();
+      expect(mailer.sendTempPassword).not.toHaveBeenCalled();
       expect(eventEmitter.emit).not.toHaveBeenCalled();
     };
 

@@ -1,29 +1,25 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
 import type {
   NewUserAccount,
+  TempPasswordDelivery,
   UserAccounts,
 } from '../../common/contracts/user-accounts.contract';
-import {
-  buildTempPasswordExpiry,
-  encryptTempPassword,
-  generateTempPassword,
-} from '../../common/utils/temp-password.util';
 import {
   buildUsernameBase,
   resolveUsername,
 } from '../../common/utils/username.util';
 import { UsersRepository } from '../repositories/users.repository';
+import { AccountMailer } from './account-mailer';
 import { AccountPolicy } from './account-policy';
-
-const SALT_ROUNDS = 10;
+import { newTempPassword } from './temp-password';
 
 @Injectable()
 export class UserAccountsService implements UserAccounts {
   constructor(
     private readonly usersRepository: UsersRepository,
     private readonly policy: AccountPolicy,
+    private readonly mailer: AccountMailer,
   ) {}
 
   async createWithTempPassword(
@@ -42,7 +38,7 @@ export class UserAccountsService implements UserAccounts {
         : null;
     const base = buildUsernameBase(account.firstName, account.lastName);
     const taken = await this.usersRepository.findUsernamesStartingWith(base);
-    const temp = await this.newTempPassword();
+    const temp = await newTempPassword();
     const user = await this.usersRepository.create(
       tenantId,
       {
@@ -51,7 +47,6 @@ export class UserAccountsService implements UserAccounts {
         firstName: account.firstName,
         lastName: account.lastName,
         branchId: account.branchId ?? undefined,
-        mustChangePassword: true,
         ...temp.fields,
       },
       tx,
@@ -73,13 +68,23 @@ export class UserAccountsService implements UserAccounts {
       'Cambiá tu propia contraseña desde tu perfil',
     );
     await this.policy.assertCanManage(tenantId, actorId, userId);
-    const temp = await this.newTempPassword();
+    const temp = await newTempPassword();
     await this.usersRepository.update(tenantId, userId, {
       ...temp.fields,
-      mustChangePassword: true,
       sessionsValidAfter: new Date(),
     });
     return { tempPassword: temp.plain };
+  }
+
+  async sendTempPassword(
+    tenantId: string,
+    userId: string,
+    tempPassword: string,
+    reason: 'created' | 'reset',
+  ): Promise<TempPasswordDelivery> {
+    const user = await this.usersRepository.findById(tenantId, userId);
+    if (!user) return 'FAILED';
+    return this.mailer.sendTempPassword(tenantId, user, tempPassword, reason);
   }
 
   async deactivate(
@@ -116,17 +121,5 @@ export class UserAccountsService implements UserAccounts {
   async findByEmail(email: string) {
     const user = await this.usersRepository.findByEmail(email);
     return user ? { id: user.id, tenantId: user.tenantId } : null;
-  }
-
-  private async newTempPassword() {
-    const plain = generateTempPassword();
-    return {
-      plain,
-      fields: {
-        passwordHash: await bcrypt.hash(plain, SALT_ROUNDS),
-        tempPasswordEncrypted: encryptTempPassword(plain),
-        tempPasswordExpiresAt: buildTempPasswordExpiry(),
-      },
-    };
   }
 }

@@ -59,6 +59,7 @@ describe('EmployeesService', () => {
     $transaction: jest.Mock;
     user: {
       findUnique: jest.Mock;
+      findFirst: jest.Mock;
       findMany: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
@@ -80,6 +81,7 @@ describe('EmployeesService', () => {
   };
   let eventEmitter: { emit: jest.Mock };
   const canGrantRole = jest.fn();
+  const sendTempPassword = jest.fn();
 
   beforeEach(() => {
     prisma = {
@@ -88,6 +90,7 @@ describe('EmployeesService', () => {
       ),
       user: {
         findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue({ id: 'user-new' }),
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
@@ -125,17 +128,22 @@ describe('EmployeesService', () => {
     };
     eventEmitter = { emit: jest.fn() };
     canGrantRole.mockResolvedValue(true);
+    sendTempPassword.mockReset().mockResolvedValue('SENT');
 
     service = new EmployeesService(
       employeesRepository as any,
       prisma as any,
       eventEmitter as any,
-      new UserAccountsService(new UsersRepository(prisma as any), {
-        canGrantRole,
-        assertCanManage: jest.fn(),
-        assertNotSelf: jest.fn(),
-        assertNotOwner: jest.fn(),
-      } as any),
+      new UserAccountsService(
+        new UsersRepository(prisma as any),
+        {
+          canGrantRole,
+          assertCanManage: jest.fn().mockResolvedValue({ id: 'user-1' }),
+          assertNotSelf: jest.fn(),
+          assertNotOwner: jest.fn(),
+        } as any,
+        { sendTempPassword } as any,
+      ),
       new PositionsRepository(prisma as any),
       new HrSourcesRepository(prisma as any),
     );
@@ -261,6 +269,44 @@ describe('EmployeesService', () => {
           roleId: 'role-seller',
         },
       });
+    });
+
+    it('emails the password only once the employee is saved', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
+      prisma.user.create.mockResolvedValue({ id: 'user-new' });
+      prisma.employee.create.mockImplementation(() => {
+        expect(sendTempPassword).not.toHaveBeenCalled();
+        return Promise.resolve(makeEmployee({ userId: 'user-new' }));
+      });
+
+      const result = await service.create('tenant-1', 'actor-1', {
+        ...baseDto,
+        email: 'ana@company.com',
+      });
+
+      expect(result.emailDelivery).toBe('SENT');
+      expect(sendTempPassword).toHaveBeenCalledWith(
+        'tenant-1',
+        { id: 'user-new' },
+        result.tempPassword,
+        'created',
+      );
+    });
+
+    it('does not email anything when the employee could not be saved', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
+      prisma.user.create.mockResolvedValue({ id: 'user-new' });
+      prisma.employee.create.mockRejectedValue(new Error('db'));
+
+      await expect(
+        service.create('tenant-1', 'actor-1', {
+          ...baseDto,
+          email: 'ana@company.com',
+        }),
+      ).rejects.toThrow('db');
+      expect(sendTempPassword).not.toHaveBeenCalled();
     });
 
     it('says the role is pending when the actor cannot grant it', async () => {
@@ -508,6 +554,41 @@ describe('EmployeesService', () => {
           }),
         }),
       );
+    });
+
+    it('closes the open sessions before emailing the new password', async () => {
+      employeesRepository.findById.mockResolvedValue(
+        makeEmployee({ userId: 'user-1' }),
+      );
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
+      sendTempPassword.mockImplementation(() => {
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          'auth.session.invalidate',
+          { userId: 'user-1' },
+        );
+        return Promise.resolve('FAILED');
+      });
+
+      const result = await service.resetUserPassword(
+        'tenant-1',
+        'actor-1',
+        'emp-1',
+      );
+
+      expect(result.emailDelivery).toBe('FAILED');
+      expect(sendTempPassword).toHaveBeenCalledWith(
+        'tenant-1',
+        { id: 'user-new' },
+        result.tempPassword,
+        'reset',
+      );
+      expect(eventEmitter.emit).toHaveBeenCalledWith('audit.log', {
+        tenantId: 'tenant-1',
+        userId: 'actor-1',
+        module: 'users',
+        action: 'user.password_reset',
+        resourceId: 'user-1',
+      });
     });
 
     it('throws UnprocessableEntityException if employee has no linked user', async () => {

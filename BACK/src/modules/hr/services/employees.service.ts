@@ -8,6 +8,7 @@ import {
 import { EventBus } from '../../../common/events/event-bus';
 import {
   USER_ACCOUNTS,
+  type TempPasswordDelivery,
   type UserAccounts,
 } from '../../../common/contracts/user-accounts.contract';
 import { EmployeesRepository } from '../repositories/employees.repository';
@@ -67,7 +68,7 @@ export class EmployeesService {
     const firstName = toTitleCase(dto.firstName);
     const lastName = toTitleCase(dto.lastName);
 
-    return this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx) => {
       let userId: string | undefined;
       let tempPassword: string | undefined;
       let rolePending = false;
@@ -145,8 +146,21 @@ export class EmployeesService {
         after: { employeeNumber, email: dto.email },
       });
 
-      return { employee, tempPassword, rolePending };
+      return { employee, userId, tempPassword, rolePending };
     });
+
+    // Recién con el alta confirmada: un correo no se puede deshacer.
+    const { employee, userId, tempPassword, rolePending } = created;
+    const emailDelivery =
+      userId && tempPassword
+        ? await this.accounts.sendTempPassword(
+            tenantId,
+            userId,
+            tempPassword,
+            'created',
+          )
+        : undefined;
+    return { employee, tempPassword, rolePending, emailDelivery };
   }
 
   async update(tenantId: string, id: string, dto: UpdateEmployeeDto) {
@@ -215,7 +229,7 @@ export class EmployeesService {
     tenantId: string,
     actorId: string,
     id: string,
-  ): Promise<{ tempPassword: string }> {
+  ): Promise<{ tempPassword: string; emailDelivery: TempPasswordDelivery }> {
     const employee = await this.getById(tenantId, id);
     if (!employee.userId) {
       throw new UnprocessableEntityException(
@@ -239,7 +253,13 @@ export class EmployeesService {
       resourceId: employee.userId,
     });
 
-    return { tempPassword };
+    const emailDelivery = await this.accounts.sendTempPassword(
+      tenantId,
+      employee.userId,
+      tempPassword,
+      'reset',
+    );
+    return { tempPassword, emailDelivery };
   }
 
   async linkUser(tenantId: string, id: string, email: string) {

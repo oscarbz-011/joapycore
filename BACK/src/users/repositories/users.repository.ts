@@ -12,7 +12,6 @@ interface CreateUserData {
   username?: string;
   branchId?: string;
   mustChangePassword?: boolean;
-  tempPasswordEncrypted?: string;
   tempPasswordExpiresAt?: Date;
 }
 

@@ -60,7 +60,6 @@ describe('validateEnv (production)', () => {
   const base = {
     DATABASE_URL: 'postgresql://x',
     JWT_ACCESS_SECRET: 'j'.repeat(32),
-    TEMP_PASSWORD_KEY: 't'.repeat(32),
   };
 
   it('requires CORS_ORIGINS in production', () => {

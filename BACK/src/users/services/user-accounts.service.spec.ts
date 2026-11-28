@@ -11,6 +11,7 @@ describe('UserAccountsService', () => {
     findUsernamesStartingWith: jest.Mock;
     create: jest.Mock;
     attachRole: jest.Mock;
+    findById: jest.Mock;
     update: jest.Mock;
   };
   let policy: {
@@ -19,6 +20,7 @@ describe('UserAccountsService', () => {
     assertNotSelf: jest.Mock;
     assertNotOwner: jest.Mock;
   };
+  let mailer: { sendTempPassword: jest.Mock };
   let service: UserAccountsService;
 
   beforeEach(() => {
@@ -28,15 +30,21 @@ describe('UserAccountsService', () => {
       findUsernamesStartingWith: jest.fn().mockResolvedValue([]),
       create: jest.fn().mockResolvedValue({ id: 'user-1' }),
       attachRole: jest.fn(),
+      findById: jest.fn().mockResolvedValue({ id: 'user-1' }),
       update: jest.fn().mockResolvedValue(1),
     };
     policy = {
       canGrantRole: jest.fn().mockResolvedValue(true),
-      assertCanManage: jest.fn(),
+      assertCanManage: jest.fn().mockResolvedValue({ id: 'user-1' }),
       assertNotSelf: jest.fn(),
       assertNotOwner: jest.fn(),
     };
-    service = new UserAccountsService(users as never, policy as never);
+    mailer = { sendTempPassword: jest.fn().mockResolvedValue('SENT') };
+    service = new UserAccountsService(
+      users as never,
+      policy as never,
+      mailer as never,
+    );
   });
 
   describe('createWithTempPassword', () => {
@@ -153,6 +161,7 @@ describe('UserAccountsService', () => {
     );
 
     expect(result.tempPassword).toEqual(expect.any(String));
+    expect(mailer.sendTempPassword).not.toHaveBeenCalled();
     expect(users.update).toHaveBeenCalledWith(
       'tenant-1',
       'user-1',
@@ -162,6 +171,35 @@ describe('UserAccountsService', () => {
         sessionsValidAfter: expect.any(Date),
       }),
     );
+  });
+
+  it('sends the first password only when asked, after the transaction', async () => {
+    const { tempPassword } = await service.createWithTempPassword(
+      tx,
+      'tenant-1',
+      'actor-1',
+      { email: 'ana@company.com', firstName: 'Ana', lastName: 'López' },
+    );
+    expect(mailer.sendTempPassword).not.toHaveBeenCalled();
+
+    await expect(
+      service.sendTempPassword('tenant-1', 'user-1', tempPassword, 'created'),
+    ).resolves.toBe('SENT');
+    expect(mailer.sendTempPassword).toHaveBeenCalledWith(
+      'tenant-1',
+      { id: 'user-1' },
+      tempPassword,
+      'created',
+    );
+  });
+
+  it('does not send to a user of another company', async () => {
+    users.findById.mockResolvedValue(null);
+
+    await expect(
+      service.sendTempPassword('tenant-2', 'user-1', 'secret', 'reset'),
+    ).resolves.toBe('FAILED');
+    expect(mailer.sendTempPassword).not.toHaveBeenCalled();
   });
 
   it('does not reset or deactivate an account the policy protects', async () => {

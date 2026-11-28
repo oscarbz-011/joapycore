@@ -13,6 +13,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { PlatformEmailService } from '../src/platform-email/platform-email.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 interface Tokens {
@@ -28,11 +29,22 @@ describe('JoapyCore API (e2e)', () => {
   let prisma: PrismaService;
   const email = `e2e-${randomUUID()}@joapycore.test`;
   let tenantId: string | undefined;
+  const emails: { tenantId: string; to: string; text: string }[] = [];
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      // Nunca sale un correo real, aunque el .env tenga un remitente.
+      .overrideProvider(PlatformEmailService)
+      .useValue({
+        isConfigured: () => true,
+        sendForTenant: (sent: (typeof emails)[number]) => {
+          emails.push(sent);
+          return Promise.resolve({ messageId: 'e2e', from: 'e2e@joapy.test' });
+        },
+      })
+      .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     configureApp(app);
     await app.init();
@@ -199,6 +211,150 @@ describe('JoapyCore API (e2e)', () => {
       .post(`/processes/failed/${randomUUID()}/retry`)
       .set('Authorization', auth)
       .send({ consumer: 'payments.receivable-from-invoice' })
+      .expect(404);
+  });
+
+  it('shows a temporary password once and emails it to the new user', async () => {
+    const auth = `Bearer ${tokens.accessToken}`;
+    const to = `e2e-user-${randomUUID()}@joapycore.test`;
+
+    const res = await request(http)
+      .post('/users')
+      .set('Authorization', auth)
+      .send({ firstName: 'Ana', lastName: 'López', email: to })
+      .expect(201);
+    const created = res.body as {
+      id: string;
+      tempPassword: string;
+      emailDelivery: string;
+    };
+    expect(created.emailDelivery).toBe('SENT');
+    expect(emails.at(-1)).toMatchObject({ tenantId, to });
+    expect(emails.at(-1)?.text).toContain(created.tempPassword);
+
+    const detail = await request(http)
+      .get(`/users/${created.id}`)
+      .set('Authorization', auth)
+      .expect(200);
+    expect(JSON.stringify(detail.body)).not.toContain(created.tempPassword);
+    const stored = await prisma.user.findUniqueOrThrow({
+      where: { id: created.id },
+    });
+    expect(JSON.stringify(stored)).not.toContain(created.tempPassword);
+    expect(stored.tempPasswordEncrypted).toBeNull();
+  });
+
+  it('does not let a user administrator reach more than they have', async () => {
+    const owner = `Bearer ${tokens.accessToken}`;
+    const ownerId = (
+      (await request(http).get('/users/me').set('Authorization', owner))
+        .body as { id: string }
+    ).id;
+    const roleIds: string[] = [];
+    for (const [name, permissions] of [
+      ['Administra usuarios', ['users:read', 'users:update', 'roles:manage']],
+      ['Reportes', ['reports:read']],
+    ] as const) {
+      const role = await request(http)
+        .post('/roles')
+        .set('Authorization', owner)
+        .send({ name })
+        .expect(201);
+      const { id } = role.body as { id: string };
+      await request(http)
+        .post(`/roles/${id}/permissions`)
+        .set('Authorization', owner)
+        .send({ permissions })
+        .expect(201);
+      roleIds.push(id);
+    }
+    const [adminRole, reportsRole] = roleIds;
+    const created = await request(http)
+      .post('/users')
+      .set('Authorization', owner)
+      .send({
+        firstName: 'Leo',
+        lastName: 'Báez',
+        email: `e2e-admin-${randomUUID()}@joapycore.test`,
+      })
+      .expect(201);
+    const { id, email, tempPassword } = created.body as {
+      id: string;
+      email: string;
+      tempPassword: string;
+    };
+    await request(http)
+      .patch(`/users/${id}/roles`)
+      .set('Authorization', owner)
+      .send({ roleIds: [adminRole] })
+      .expect(200);
+    const session = await request(http)
+      .post('/auth/login')
+      .send({ emailOrUsername: email, password: tempPassword })
+      .expect(200);
+    const admin = `Bearer ${(session.body as Tokens).accessToken}`;
+
+    await request(http).get('/users').set('Authorization', admin).expect(200);
+    await request(http)
+      .post(`/users/${ownerId}/reset-password`)
+      .set('Authorization', admin)
+      .expect(403);
+    await request(http)
+      .patch(`/users/${id}/roles`)
+      .set('Authorization', admin)
+      .send({ roleIds })
+      .expect(403);
+    await request(http)
+      .put(`/users/${id}/permissions`)
+      .set('Authorization', admin)
+      .send({ permissions: ['reports:read'] })
+      .expect(403);
+    await request(http)
+      .post(`/roles/${adminRole}/permissions`)
+      .set('Authorization', admin)
+      .send({ permissions: ['users:read', 'reports:read'] })
+      .expect(403);
+    await request(http)
+      .delete(`/roles/${reportsRole}`)
+      .set('Authorization', admin)
+      .expect(403);
+    await request(http)
+      .patch('/users/me')
+      .set('Authorization', admin)
+      .send({ phone: '+595 981 000 000' })
+      .expect(200);
+  });
+
+  it('validates what it receives when editing areas and positions', async () => {
+    const auth = `Bearer ${tokens.accessToken}`;
+    await request(http)
+      .patch('/tenants/me/modules/hr')
+      .set('Authorization', auth)
+      .send({ active: true })
+      .expect(200);
+    const position = await request(http)
+      .post('/hr/positions')
+      .set('Authorization', auth)
+      .send({ name: 'Cajero' })
+      .expect(201);
+    const { id } = position.body as { id: string };
+    const other = randomUUID();
+
+    const res = await request(http)
+      .patch(`/hr/positions/${id}`)
+      .set('Authorization', auth)
+      .send({ tenantId: other, roleId: null, isActive: false })
+      .expect(200);
+    expect(res.body).toMatchObject({ id, tenantId, isActive: false });
+    await request(http)
+      .patch(`/hr/positions/${id}`)
+      .set('Authorization', auth)
+      .send({ isActive: 'no' })
+      .expect(400);
+    await request(http)
+      .patch(`/hr/positions/${randomUUID()}`)
+      .set('Authorization', auth)
+      .send({ name: 'Otro' })
       .expect(404);
   });
 

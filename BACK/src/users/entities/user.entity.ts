@@ -9,7 +9,6 @@ export type SafeUser = Omit<
 export type SafeUserWithRoles = SafeUser & {
   roles: Array<{ id: string; name: string }>;
   extraPermissions: string[];
-  tempPassword: string | null;
 };
 
 export function toSafeUser(user: User): SafeUser {
@@ -40,6 +39,5 @@ export function toSafeUserWithRoles(
     ...safe,
     roles: userRoles.map((ur) => ur.role),
     extraPermissions: userPermissions.map((up) => up.permission.key),
-    tempPassword: null, // service sets this after decrypting when applicable
   };
 }

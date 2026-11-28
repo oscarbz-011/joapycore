@@ -3,10 +3,25 @@ import { validateEnv } from './env.validation';
 const base = {
   DATABASE_URL: 'postgresql://localhost/joapycore',
   JWT_ACCESS_SECRET: 'a'.repeat(32),
-  TEMP_PASSWORD_KEY: 'b'.repeat(32),
 };
 
 describe('validateEnv', () => {
+  it('accepts a complete configuration', () => {
+    expect(validateEnv(base)).toBe(base);
+  });
+
+  it('fails listing every missing variable', () => {
+    expect(() => validateEnv({})).toThrow(
+      /DATABASE_URL[\s\S]*JWT_ACCESS_SECRET/,
+    );
+  });
+
+  it('rejects secrets shorter than 32 characters', () => {
+    expect(() => validateEnv({ ...base, JWT_ACCESS_SECRET: 'corta' })).toThrow(
+      /JWT_ACCESS_SECRET debe tener al menos 32/,
+    );
+  });
+
   it('accepts a configuration without the platform sender', () => {
     expect(() => validateEnv(base)).not.toThrow();
   });

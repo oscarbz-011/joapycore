@@ -7,6 +7,10 @@ import type { Prisma } from '@prisma/client';
  */
 export const USER_ACCOUNTS = Symbol('USER_ACCOUNTS');
 
+/** Qué pasó con el correo que lleva la clave temporal. */
+export type TempPasswordDelivery =
+  'SENT' | 'UNKNOWN' | 'FAILED' | 'NOT_CONFIGURED';
+
 export interface NewUserAccount {
   email: string;
   firstName: string;
@@ -33,6 +37,16 @@ export interface UserAccounts {
     actorId: string,
     userId: string,
   ): Promise<{ tempPassword: string }>;
+  /**
+   * Envía la clave al correo de la cuenta. Se llama al final, con todo ya
+   * guardado: un correo no se puede deshacer. Nunca lanza.
+   */
+  sendTempPassword(
+    tenantId: string,
+    userId: string,
+    tempPassword: string,
+    reason: 'created' | 'reset',
+  ): Promise<TempPasswordDelivery>;
   /** Desactiva la cuenta y cierra sus sesiones. */
   deactivate(
     tx: Prisma.TransactionClient,

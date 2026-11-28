@@ -192,6 +192,7 @@ model User {
   phone                 String?    @map("phone")
   status                UserStatus @default(ACTIVE)
   mustChangePassword    Boolean    @default(false) @map("must_change_password")
+  // En desuso: la clave temporal ya no se guarda. Se borra en otra entrega.
   tempPasswordEncrypted String?    @map("temp_password_encrypted")
   tempPasswordExpiresAt DateTime?  @map("temp_password_expires_at")
   lastLoginAt           DateTime?  @map("last_login_at")
