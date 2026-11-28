@@ -31,7 +31,6 @@ const user: UserResponse = {
   phone: '',
   status: 'ACTIVE',
   mustChangePassword: false,
-  tempPassword: null,
   tempPasswordExpiresAt: null,
   tenantId: 'tenant-1',
   roles: [],

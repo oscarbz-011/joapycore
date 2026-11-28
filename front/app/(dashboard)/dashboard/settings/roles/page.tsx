@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Shield, ShieldCheck, Trash2, ChevronDown, ChevronRight, CheckCircle2, AlertCircle } from 'lucide-react';
 import { rolesApi, type RoleResponse } from '../../../../../lib/api/roles';
-import { PERMISSION_GROUPS, getPermissionLabel } from '../../../../../lib/permissions';
+import { PERMISSION_GROUPS, getPermissionLabel, useHeldPermissions } from '@/lib/permissions';
+import { canGrant } from '@/lib/account-policy';
 import { pendingChangesLabel, permissionChanges } from '../../../../../lib/permissions-refresh';
 import { Button } from '@/components/ui/button';
 import { TablePagination } from '@/components/table-pagination';
@@ -70,6 +71,10 @@ function RolePermissionsPanel({
 }) {
   const queryClient = useQueryClient();
   const currentKeys = role.rolePermissions.map((rp) => rp.permission.key);
+  const held = useHeldPermissions();
+  // Un rol con algún permiso que uno no tiene no se edita ni se borra.
+  const outOfReach = !role.isSystem && !canGrant(held, currentKeys);
+  const readOnly = role.isSystem || outOfReach;
   const [selected, setSelected] = useState<Set<string>>(new Set(currentKeys));
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(PERMISSION_GROUPS.map(g => g.module)));
 
@@ -146,7 +151,7 @@ function RolePermissionsPanel({
             )}
           </div>
           <div className="flex items-center gap-2">
-            {!role.isSystem && (
+            {!readOnly && (
               <button
                 type="button"
                 onClick={() => {
@@ -171,7 +176,9 @@ function RolePermissionsPanel({
           <p className="mb-3 text-xs text-muted-foreground">
             {role.isSystem
               ? 'Los permisos del rol de sistema no pueden modificarse.'
-              : 'Seleccioná los permisos que tendrá este rol.'}
+              : outOfReach
+                ? 'Este rol tiene permisos que vos no tenés, así que no podés modificarlo.'
+                : 'Seleccioná los permisos que tendrá este rol. Solo podés agregar los que vos tenés.'}
           </p>
           {PERMISSION_GROUPS.map((group) => {
             const isOpen = openGroups.has(group.module);
@@ -200,15 +207,16 @@ function RolePermissionsPanel({
                     {group.permissions.map((perm) => {
                       const changed =
                         changes.added.includes(perm.key) || changes.removed.includes(perm.key);
+                      const blocked = !currentKeys.includes(perm.key) && !canGrant(held, [perm.key]);
                       return (
                         <label
                           key={perm.key}
-                          className={`flex items-center gap-2.5 ${role.isSystem ? 'cursor-default opacity-70' : 'cursor-pointer'}`}
+                          className={`flex items-center gap-2.5 ${readOnly || blocked ? 'cursor-default opacity-70' : 'cursor-pointer'}`}
                         >
                           <input
                             type="checkbox"
                             checked={selected.has(perm.key)}
-                            disabled={role.isSystem || saveMutation.isPending}
+                            disabled={readOnly || blocked || saveMutation.isPending}
                             onChange={() => toggleAndClearNotice(perm.key)}
                             className="h-4 w-4 rounded border-border accent-primary"
                           />
@@ -232,10 +240,15 @@ function RolePermissionsPanel({
           })}
         </div>
 
-        {!role.isSystem && (
+        {!readOnly && (
           <div className="space-y-3 border-t border-border px-6 py-4">
             <div aria-live="polite">
-              {saveMutation.isError ? (
+              {deleteMutation.isError ? (
+                <p className="flex items-start gap-2 text-sm text-destructive">
+                  <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                  {apiErrorMessage(deleteMutation.error, 'No se pudo eliminar el rol')}
+                </p>
+              ) : saveMutation.isError ? (
                 <p className="flex items-start gap-2 text-sm text-destructive">
                   <AlertCircle size={16} className="mt-0.5 shrink-0" />
                   {apiErrorMessage(saveMutation.error, 'No se pudieron guardar los permisos')}

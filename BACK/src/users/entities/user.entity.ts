@@ -7,7 +7,7 @@ export type SafeUser = Omit<
 >;
 
 export type SafeUserWithRoles = SafeUser & {
-  roles: Array<{ id: string; name: string }>;
+  roles: Array<{ id: string; name: string; isSystem: boolean }>;
   extraPermissions: string[];
 };
 
@@ -23,7 +23,9 @@ export function toSafeUser(user: User): SafeUser {
 
 export function toSafeUserWithRoles(
   user: User & {
-    userRoles: Array<{ role: { id: string; name: string } }>;
+    userRoles: Array<{
+      role: { id: string; name: string; isSystem: boolean };
+    }>;
     userPermissions: Array<{ permission: { key: string } }>;
   },
 ): SafeUserWithRoles {

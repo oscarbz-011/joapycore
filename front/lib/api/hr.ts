@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { IssuedTempPassword, TempPasswordDelivery } from './users';
 
 // ── Enums ──────────────────────────────────────────────────────────────────────
 export type DocumentType = 'CI' | 'RUC' | 'PASSPORT';
@@ -164,6 +165,15 @@ export interface PayrollRecordItem {
 }
 
 // ── API ────────────────────────────────────────────────────────────────────────
+export interface CreatedEmployee {
+  employee: Employee;
+  /** Solo si se creó una cuenta de usuario. */
+  tempPassword?: string;
+  emailDelivery?: TempPasswordDelivery;
+  /** La cuenta quedó sin el rol del cargo: quien la creó no puede otorgarlo. */
+  rolePending: boolean;
+}
+
 export const hrApi = {
   // Employees
   listEmployees: (): Promise<Employee[]> =>
@@ -172,7 +182,7 @@ export const hrApi = {
   getEmployee: (id: string): Promise<Employee> =>
     apiClient.get(`/hr/employees/${id}`).then((r) => r.data),
 
-  createEmployee: (dto: CreateEmployeePayload): Promise<{ employee: Employee; tempPassword?: string }> =>
+  createEmployee: (dto: CreateEmployeePayload): Promise<CreatedEmployee> =>
     apiClient.post('/hr/employees', dto).then((r) => r.data),
 
   updateEmployee: (id: string, dto: Partial<CreateEmployeePayload>): Promise<Employee> =>
@@ -181,7 +191,7 @@ export const hrApi = {
   terminateEmployee: (id: string, terminationDate?: string): Promise<Employee> =>
     apiClient.post(`/hr/employees/${id}/terminate`, { terminationDate }).then((r) => r.data),
 
-  resetEmployeePassword: (id: string): Promise<{ tempPassword: string }> =>
+  resetEmployeePassword: (id: string): Promise<IssuedTempPassword> =>
     apiClient.post(`/hr/employees/${id}/reset-password`).then((r) => r.data),
 
   linkUser: (id: string, email: string): Promise<Employee> =>

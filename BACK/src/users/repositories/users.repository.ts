@@ -16,7 +16,9 @@ interface CreateUserData {
 }
 
 const WITH_ROLES_AND_PERMISSIONS = {
-  userRoles: { include: { role: { select: { id: true, name: true } } } },
+  userRoles: {
+    include: { role: { select: { id: true, name: true, isSystem: true } } },
+  },
   userPermissions: {
     include: { permission: { select: { id: true, key: true } } },
   },

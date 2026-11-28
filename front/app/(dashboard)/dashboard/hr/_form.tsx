@@ -6,9 +6,9 @@ import { apiErrorMessage } from '@/lib/api/api-error';
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy } from 'lucide-react';
 import {
   hrApi,
+  type CreatedEmployee,
   type CreateEmployeePayload,
   type DocumentType,
   type Employee,
@@ -17,6 +17,8 @@ import { branchesApi } from '../../../../lib/api/branches';
 import { NumericInput } from '../../../../components/numeric-input';
 import { money } from '@/lib/money';
 import { Button } from '@/components/ui/button';
+import { TempPasswordNotice } from '@/components/temp-password-notice';
+import { ROLE_PENDING_WARNING } from '@/lib/account-policy';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -83,34 +85,25 @@ function buildUsernamePreview(firstName: string, lastName: string): string {
 
 // ── Temp password panel ──────────────────────────────────────────────────────
 
-function TempPasswordPanel({ password, onContinue }: { password: string; onContinue: () => void }) {
-  const [copied, setCopied] = useState(false);
-
-  function copy() {
-    void navigator.clipboard.writeText(password);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
-
+function TempPasswordPanel({
+  created,
+  email,
+  onContinue,
+}: {
+  created: CreatedEmployee;
+  email: string;
+  onContinue: () => void;
+}) {
   return (
-    <div className="rounded-xl border border-border bg-card p-6">
-      <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800 dark:bg-amber-950">
-        <div className="flex-1">
-          <p className="text-sm font-medium text-amber-800 dark:text-amber-200">
-            Empleado creado con contraseña temporal
-          </p>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="font-mono text-sm text-amber-900 dark:text-amber-100">{password}</span>
-            <button type="button" onClick={copy} className="rounded p-1 text-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900">
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-            </button>
-          </div>
-          <p className="mt-1 text-xs text-amber-700/80 dark:text-amber-300/70">
-            Guardala ahora — no se va a volver a mostrar. El empleado deberá cambiarla al iniciar sesión.
-          </p>
-        </div>
-      </div>
-      <Button className="mt-4" onClick={onContinue}>Ir a empleados</Button>
+    <div className="space-y-4 rounded-xl border border-border bg-card p-6">
+      <p className="text-sm font-semibold text-foreground">Empleado creado con su cuenta de usuario</p>
+      <TempPasswordNotice
+        password={created.tempPassword ?? ''}
+        email={email}
+        delivery={created.emailDelivery}
+        warning={created.rolePending ? ROLE_PENDING_WARNING : undefined}
+      />
+      <Button onClick={onContinue}>Ir a empleados</Button>
     </div>
   );
 }
@@ -129,7 +122,7 @@ export function EmployeeForm({ initial, onDone }: Props) {
   const [error, setError] = useState('');
   const [confirmTerminate, setConfirmTerminate] = useState(false);
   const [terminationDate, setTerminationDate] = useState('');
-  const [tempPassword, setTempPassword] = useState<string | null>(null);
+  const [created, setCreated] = useState<CreatedEmployee | null>(null);
 
   const { data: areas = [] } = useQuery({ queryKey: ['hr-areas'], queryFn: hrApi.listAreas });
   const { data: positions = [] } = useQuery({ queryKey: ['hr-positions'], queryFn: hrApi.listPositions });
@@ -151,7 +144,7 @@ export function EmployeeForm({ initial, onDone }: Props) {
 
   const canTerminate = usePermission('hr:employees:terminate');
 
-  const saveMutation = useMutation<Employee | { employee: Employee; tempPassword?: string }, Error, void>({
+  const saveMutation = useMutation<Employee | CreatedEmployee, Error, void>({
     mutationFn: () => {
       const payload: CreateEmployeePayload = {
         ...form,
@@ -174,7 +167,7 @@ export function EmployeeForm({ initial, onDone }: Props) {
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ['hr-employees'] });
       if (!initial && 'tempPassword' in data && data.tempPassword) {
-        setTempPassword(data.tempPassword);
+        setCreated(data);
         return;
       }
       onDone();
@@ -195,8 +188,8 @@ export function EmployeeForm({ initial, onDone }: Props) {
     },
   });
 
-  if (tempPassword) {
-    return <TempPasswordPanel password={tempPassword} onContinue={onDone} />;
+  if (created) {
+    return <TempPasswordPanel created={created} email={form.email?.trim() ?? ''} onContinue={onDone} />;
   }
 
   return (

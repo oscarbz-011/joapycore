@@ -306,6 +306,12 @@ export function usePermission(key: string): boolean {
   return jwtPayload?.permissions.includes(key) ?? false;
 }
 
+/** Los permisos de quien está conectado. */
+export function useHeldPermissions(): string[] {
+  const { jwtPayload } = useAuth();
+  return jwtPayload?.permissions ?? [];
+}
+
 export function useAnyPermission(keys: string[]): boolean {
   const { jwtPayload } = useAuth();
   if (!jwtPayload) return false;

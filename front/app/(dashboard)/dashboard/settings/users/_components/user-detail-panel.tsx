@@ -2,10 +2,13 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, ChevronDown, ChevronRight, Copy, Check } from 'lucide-react';
+import { AlertCircle, X, ChevronDown, ChevronRight } from 'lucide-react';
 import { usersApi, type UserResponse } from '../../../../../../lib/api/users';
 import { rolesApi } from '../../../../../../lib/api/roles';
-import { PERMISSION_GROUPS } from '../../../../../../lib/permissions';
+import { PERMISSION_GROUPS, useHeldPermissions, usePermission } from '@/lib/permissions';
+import { canGrant, offeredRoles, roleKeys } from '@/lib/account-policy';
+import { apiErrorMessage } from '@/lib/api/api-error';
+import { TempPasswordNotice } from '@/components/temp-password-notice';
 import { UserStatusBadge } from './user-status-badge';
 
 interface Props {
@@ -17,11 +20,13 @@ interface Props {
 function PermissionsAccordion({
   rolePermissions,
   extraPermissions,
+  held,
   onSave,
   saving,
 }: {
   rolePermissions: string[];
   extraPermissions: string[];
+  held: string[];
   onSave: (keys: string[]) => void;
   saving: boolean;
 }) {
@@ -77,21 +82,26 @@ function PermissionsAccordion({
                 {group.permissions.map((perm) => {
                   const fromRole = rolePermissions.includes(perm.key);
                   const isExtra = selected.has(perm.key);
+                  const blocked =
+                    !fromRole && !extraPermissions.includes(perm.key) && !canGrant(held, [perm.key]);
                   return (
                     <label
                       key={perm.key}
-                      className={`flex items-center gap-2.5 ${fromRole ? 'opacity-60' : 'cursor-pointer'}`}
+                      className={`flex items-center gap-2.5 ${fromRole || blocked ? 'opacity-60' : 'cursor-pointer'}`}
                     >
                       <input
                         type="checkbox"
                         checked={fromRole || isExtra}
-                        disabled={fromRole}
-                        onChange={() => !fromRole && toggle(perm.key)}
+                        disabled={fromRole || blocked}
+                        onChange={() => toggle(perm.key)}
                         className="h-4 w-4 rounded border-border accent-primary"
                       />
                       <span className="flex-1 text-sm text-muted-foreground">{perm.label}</span>
                       {fromRole && (
                         <span className="text-xs text-muted-foreground/60">via rol</span>
+                      )}
+                      {blocked && (
+                        <span className="text-xs text-muted-foreground/60">no lo tenés</span>
                       )}
                       {!fromRole && isExtra && (
                         <span className="text-xs text-emerald-600 dark:text-emerald-400">extra</span>
@@ -117,49 +127,15 @@ function PermissionsAccordion({
   );
 }
 
-function TempPasswordDisplay({ password, expiresAt }: { password: string; expiresAt?: string | null }) {
-  const [copied, setCopied] = useState(false);
-
-  const copy = () => {
-    void navigator.clipboard.writeText(password);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const expiryLabel = expiresAt
-    ? new Date(expiresAt).toLocaleString('es-PY', {
-        day: '2-digit',
-        month: '2-digit',
-        year: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : null;
-
-  return (
-    <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-800/30 dark:bg-amber-950/30">
-      <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 mb-1.5">Contraseña temporal activa</p>
-      <div className="flex items-center gap-2">
-        <span className="flex-1 font-mono text-sm font-semibold text-amber-900 dark:text-amber-200">{password}</span>
-        <button
-          type="button"
-          onClick={copy}
-          className="rounded p-1 text-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900/30"
-          title="Copiar"
-        >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-        </button>
-      </div>
-      {expiryLabel && (
-        <p className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400">Vence: {expiryLabel}</p>
-      )}
-    </div>
-  );
-}
-
 export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
   const queryClient = useQueryClient();
+  const [openedAt] = useState(() => new Date());
   const isSelf = user.id === currentUserId;
+  const isOwner = user.roles.some((r) => r.isSystem);
+  const held = useHeldPermissions();
+  const canUpdate = usePermission('users:update');
+  const canDeactivate = usePermission('users:deactivate');
+  const canManageRoles = usePermission('roles:manage');
 
   const { data: userDetail } = useQuery({
     queryKey: ['users', user.id],
@@ -171,16 +147,30 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
   const { data: roles = [] } = useQuery({
     queryKey: ['roles'],
     queryFn: rolesApi.list,
+    enabled: canManageRoles,
   });
 
-  const assignableRoles = roles.filter((r) => !r.isSystem);
+  const currentRoleIds = effectiveUser.roles.map((r) => r.id);
+  const assignableRoles = offeredRoles(roles, held, currentRoleIds).filter((r) => !r.isSystem);
   const [selectedRoleIds, setSelectedRoleIds] = useState<Set<string>>(
     () => new Set(user.roles.map((r) => r.id)),
   );
 
   const rolePermissions = roles
     .filter((r) => selectedRoleIds.has(r.id))
-    .flatMap((r) => r.rolePermissions.map((rp) => rp.permission.key));
+    .flatMap(roleKeys);
+
+  // Con algún permiso que uno no tiene, la cuenta queda fuera de su alcance.
+  const targetKeys = [
+    ...roles.filter((r) => currentRoleIds.includes(r.id)).flatMap(roleKeys),
+    ...effectiveUser.extraPermissions,
+  ];
+  const outOfReach = !isSelf && (isOwner || !canGrant(held, targetKeys));
+  const editable = !isSelf && !outOfReach;
+
+  const tempPasswordExpired =
+    !!effectiveUser.tempPasswordExpiresAt &&
+    new Date(effectiveUser.tempPasswordExpiresAt) < openedAt;
 
   const rolesChanged =
     JSON.stringify([...selectedRoleIds].sort()) !==
@@ -207,6 +197,8 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
     onSuccess: invalidate,
   });
 
+  const issued = resetPasswordMutation.data;
+
   const assignRolesMutation = useMutation({
     mutationFn: (roleIds: string[]) => usersApi.assignRoles(user.id, roleIds),
     onSuccess: invalidate,
@@ -217,6 +209,14 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
       usersApi.setExtraPermissions(user.id, permissions),
     onSuccess: invalidate,
   });
+
+  const failure = [
+    deactivateMutation,
+    reactivateMutation,
+    resetPasswordMutation,
+    assignRolesMutation,
+    setPermissionsMutation,
+  ].find((mutation) => mutation.isError)?.error;
 
   const toggleRole = (id: string) =>
     setSelectedRoleIds((prev) => {
@@ -257,6 +257,22 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
         </div>
 
         <div className="flex-1 overflow-y-auto">
+          {failure && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 border-b border-border bg-destructive/10 px-6 py-3 text-sm text-destructive"
+            >
+              <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
+              {apiErrorMessage(failure, 'No se pudo guardar el cambio')}
+            </p>
+          )}
+          {outOfReach && (
+            <p className="border-b border-border bg-muted/30 px-6 py-3 text-xs text-muted-foreground">
+              {isOwner
+                ? 'La cuenta del Owner solo la modifica el Owner, desde su perfil.'
+                : 'Este usuario tiene permisos que vos no tenés, así que no podés modificar su cuenta.'}
+            </p>
+          )}
           {/* Estado */}
           <div className="border-b border-border px-6 py-4">
             <div className="flex items-center justify-between">
@@ -266,7 +282,7 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
                   <UserStatusBadge status={user.status} />
                 </div>
               </div>
-              {!isSelf && (
+              {editable && canDeactivate && (
                 <div className="flex flex-col items-end gap-2">
                   {user.status === 'ACTIVE' ? (
                     <button
@@ -293,20 +309,29 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
           </div>
 
           {/* Contraseña */}
-          {!isSelf && (
+          {editable && canUpdate && (
             <div className="border-b border-border px-6 py-4">
               <p className="text-sm font-semibold text-foreground">Contraseña</p>
 
-              {effectiveUser.mustChangePassword && effectiveUser.tempPassword ? (
-                <TempPasswordDisplay
-                  password={effectiveUser.tempPassword}
-                  expiresAt={effectiveUser.tempPasswordExpiresAt}
-                />
-              ) : effectiveUser.mustChangePassword && !effectiveUser.tempPassword ? (
+              {issued ? (
+                <div className="mt-2">
+                  <TempPasswordNotice
+                    password={issued.tempPassword}
+                    email={user.email}
+                    delivery={issued.emailDelivery}
+                  />
+                </div>
+              ) : effectiveUser.mustChangePassword ? (
                 <div className="mt-2 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
-                  <p className="text-xs font-medium text-muted-foreground">Contraseña temporal expirada</p>
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {tempPasswordExpired
+                      ? 'Contraseña temporal vencida'
+                      : 'Todavía no cambió su contraseña temporal'}
+                  </p>
                   <p className="mt-0.5 text-[11px] text-muted-foreground/60">
-                    Generá una nueva para que el usuario pueda acceder.
+                    {tempPasswordExpired
+                      ? 'Generá una nueva para que el usuario pueda acceder.'
+                      : 'Se mostró una sola vez, al generarla.'}
                   </p>
                 </div>
               ) : null}
@@ -314,7 +339,8 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
               <p className="mt-3 text-xs text-muted-foreground">
                 {effectiveUser.mustChangePassword
                   ? 'Podés generar una contraseña nueva si el usuario perdió el acceso.'
-                  : 'Genera una contraseña temporal que el usuario deberá cambiar al ingresar. Válida por 24 horas.'}
+                  : 'Genera una contraseña temporal que el usuario deberá cambiar al ingresar. Válida por 24 horas.'}{' '}
+                Se muestra una vez y se envía a {user.email}.
               </p>
               <button
                 type="button"
@@ -328,10 +354,11 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
           )}
 
           {/* Roles */}
+          {editable && canUpdate && canManageRoles && (
           <div className="border-b border-border px-6 py-4">
             <p className="mb-3 text-sm font-semibold text-foreground">Roles</p>
             {assignableRoles.length === 0 ? (
-              <p className="text-sm text-muted-foreground/60">No hay roles creados aún</p>
+              <p className="text-sm text-muted-foreground/60">No hay roles que puedas asignar</p>
             ) : (
               <div className="space-y-1.5">
                 {assignableRoles.map((role) => (
@@ -359,7 +386,10 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
             )}
           </div>
 
+          )}
+
           {/* Permisos adicionales */}
+          {editable && canManageRoles && (
           <div className="px-6 py-4">
             <p className="mb-1 text-sm font-semibold text-foreground">Permisos adicionales</p>
             <p className="mb-3 text-xs text-muted-foreground">
@@ -368,10 +398,12 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
             <PermissionsAccordion
               rolePermissions={rolePermissions}
               extraPermissions={effectiveUser.extraPermissions}
+              held={held}
               onSave={(keys) => setPermissionsMutation.mutate(keys)}
               saving={setPermissionsMutation.isPending}
             />
           </div>
+          )}
         </div>
       </aside>
     </div>

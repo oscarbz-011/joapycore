@@ -8,7 +8,10 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Check, X } from 'lucide-react';
 import { hrApi, type Area, type Position } from '../../../../../lib/api/hr';
-import { usersApi } from '../../../../../lib/api/users';
+import { usersApi, type Role } from '../../../../../lib/api/users';
+import { offeredRoles } from '@/lib/account-policy';
+import { apiErrorMessage } from '@/lib/api/api-error';
+import { useHeldPermissions } from '@/lib/permissions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -110,7 +113,7 @@ function PositionRow({
 }: {
   pos: Position;
   areas: Area[];
-  roles: Array<{ id: string; name: string }>;
+  roles: Role[];
   onToggle: () => void;
   onUpdate: (data: { areaId: string | null; roleId: string | null }) => void;
 }) {
@@ -174,13 +177,16 @@ function PositionRow({
               </Select>
               <Select value={roleId || 'none'} onValueChange={(v) => setRoleId(v && v !== 'none' ? v : '')}>
                 <SelectTrigger className="h-8 flex-1 rounded-2xl">
-                  <span className="flex-1 text-left text-sm truncate">{(roles as Array<{ id: string; name: string }>).find((r) => r.id === roleId)?.name ?? '— Sin rol —'}</span>
+                  <span className="flex-1 text-left text-sm truncate">{[...roles, ...(pos.role ? [pos.role] : [])].find((r) => r.id === roleId)?.name ?? '— Sin rol —'}</span>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">— Sin rol —</SelectItem>
                   {roles.map((r) => (
                     <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
                   ))}
+                  {pos.role && !roles.some((r) => r.id === pos.role?.id) && (
+                    <SelectItem value={pos.role.id}>{pos.role.name}</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
               <button type="button" onClick={commit} className="text-emerald-600 hover:text-emerald-700"><Check size={14} /></button>
@@ -217,7 +223,14 @@ function PositionsPanel() {
 
   const { data: positions = [] } = useQuery({ queryKey: ['hr-positions'], queryFn: hrApi.listPositions });
   const { data: areas = [] } = useQuery({ queryKey: ['hr-areas'], queryFn: hrApi.listAreas });
-  const { data: roles = [] } = useQuery({ queryKey: ['roles'], queryFn: usersApi.listRoles });
+  const held = useHeldPermissions();
+  // Elegir el rol de un cargo es otorgarlo: se ofrecen los que uno puede dar.
+  const { data: allRoles = [] } = useQuery({
+    queryKey: ['roles'],
+    queryFn: usersApi.listRoles,
+    enabled: held.includes('roles:manage'),
+  });
+  const roles = offeredRoles(allRoles, held);
 
   const createMutation = useMutation({
     mutationFn: () => hrApi.createPosition({
@@ -232,8 +245,8 @@ function PositionsPanel() {
       setError('');
       void queryClient.invalidateQueries({ queryKey: ['hr-positions'] });
     },
-    onError: (err: Error & { message?: string }) => {
-      setError(err?.message ?? 'Error al crear cargo');
+    onError: (err: Error) => {
+      setError(apiErrorMessage(err, 'Error al crear cargo'));
     },
   });
 
@@ -245,7 +258,13 @@ function PositionsPanel() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: { areaId: string | null; roleId: string | null } }) =>
       hrApi.updatePosition(id, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['hr-positions'] }),
+    onSuccess: () => {
+      setError('');
+      return queryClient.invalidateQueries({ queryKey: ['hr-positions'] });
+    },
+    onError: (err: Error) => {
+      setError(apiErrorMessage(err, 'Error al guardar el cargo'));
+    },
   });
 
   const activeAreas = (areas as Area[]).filter((a) => a.isActive);
@@ -274,11 +293,11 @@ function PositionsPanel() {
           </Select>
           <Select value={roleId || 'none'} onValueChange={(v) => setRoleId(v && v !== 'none' ? v : '')}>
             <SelectTrigger className="h-8 flex-1 rounded-2xl">
-              <span className="flex-1 text-left text-sm truncate">{(roles as Array<{ id: string; name: string }>).find((r) => r.id === roleId)?.name ?? '— Rol del sistema —'}</span>
+              <span className="flex-1 text-left text-sm truncate">{roles.find((r) => r.id === roleId)?.name ?? '— Rol del sistema —'}</span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="none">— Rol del sistema —</SelectItem>
-              {(roles as Array<{ id: string; name: string }>).map((r) => (
+              {roles.map((r) => (
                 <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
               ))}
             </SelectContent>
@@ -307,7 +326,7 @@ function PositionsPanel() {
               key={pos.id}
               pos={pos}
               areas={areas as Area[]}
-              roles={roles as Array<{ id: string; name: string }>}
+              roles={roles}
               onToggle={() => toggleMutation.mutate(pos)}
               onUpdate={(data) => updateMutation.mutate({ id: pos.id, data })}
             />

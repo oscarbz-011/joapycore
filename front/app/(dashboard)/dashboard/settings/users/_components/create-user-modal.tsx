@@ -5,11 +5,15 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Copy, Check } from 'lucide-react';
-import { usersApi, type CreateUserPayload } from '../../../../../../lib/api/users';
+import { X } from 'lucide-react';
+import { usersApi, type CreateUserPayload, type IssuedTempPassword } from '../../../../../../lib/api/users';
 import { hrApi, type CreateEmployeePayload } from '../../../../../../lib/api/hr';
 import { NumericInput } from '../../../../../../components/numeric-input';
 import { Button } from '@/components/ui/button';
+import { TempPasswordNotice } from '@/components/temp-password-notice';
+import { offeredRoles, ROLE_PENDING_WARNING } from '@/lib/account-policy';
+import { apiErrorMessage } from '@/lib/api/api-error';
+import { useHeldPermissions, usePermission } from '@/lib/permissions';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 
@@ -60,10 +64,18 @@ export function CreateUserModal({ onClose }: Props) {
 
   const [isEmployee, setIsEmployee] = useState(false);
   const [employment, setEmployment] = useState(EMPTY_EMPLOYMENT);
-  const [tempPassword, setTempPassword] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [issued, setIssued] = useState<
+    (IssuedTempPassword & { email: string; warning?: string }) | null
+  >(null);
+  const held = useHeldPermissions();
+  const canAssignRoles = usePermission('roles:manage') && held.includes('users:update');
 
-  const { data: roles = [] } = useQuery({ queryKey: ['roles'], queryFn: usersApi.listRoles });
+  const { data: allRoles = [] } = useQuery({
+    queryKey: ['roles'],
+    queryFn: usersApi.listRoles,
+    enabled: canAssignRoles,
+  });
+  const roles = canAssignRoles ? offeredRoles(allRoles, held) : [];
   const { data: areas = [] } = useQuery({ queryKey: ['hr-areas'], queryFn: hrApi.listAreas });
   const { data: positions = [] } = useQuery({ queryKey: ['hr-positions'], queryFn: hrApi.listPositions });
 
@@ -85,6 +97,18 @@ export function CreateUserModal({ onClose }: Props) {
   const setEmp = <K extends keyof typeof EMPTY_EMPLOYMENT>(k: K, v: (typeof EMPTY_EMPLOYMENT)[K]) =>
     setEmployment((e) => ({ ...e, [k]: v }));
 
+  // La cuenta ya existe y su clave se muestra una sola vez: si el rol falla se
+  // avisa, sin perder la clave.
+  async function assignRoles(userId: string, roleIds?: string[]): Promise<string | undefined> {
+    if (!roleIds || roleIds.length === 0) return undefined;
+    try {
+      await usersApi.assignRoles(userId, roleIds);
+      return undefined;
+    } catch (err) {
+      return `La cuenta se creó, pero sin el rol elegido: ${apiErrorMessage(err, 'no se pudo asignar')}.`;
+    }
+  }
+
   // ── Mutations ───────────────────────────────────────────────────────────────
 
   const createUserMutation = useMutation({
@@ -95,21 +119,19 @@ export function CreateUserModal({ onClose }: Props) {
         email: values.email,
       };
       const user = await usersApi.create(payload);
-      if (values.roleIds && values.roleIds.length > 0) {
-        await usersApi.assignRoles(user.id, values.roleIds);
-      }
-      return user;
+      return { user, warning: await assignRoles(user.id, values.roleIds) };
     },
-    onSuccess: (user) => {
+    onSuccess: ({ user, warning }) => {
       void queryClient.invalidateQueries({ queryKey: ['users'] });
-      if (user.tempPassword) {
-        setTempPassword(user.tempPassword);
-      } else {
-        onClose();
-      }
+      setIssued({
+        tempPassword: user.tempPassword,
+        emailDelivery: user.emailDelivery,
+        email: user.email,
+        warning,
+      });
     },
-    onError: (err: { message?: string }) => {
-      setError('root', { message: err?.message ?? 'Error al crear el usuario' });
+    onError: (err) => {
+      setError('root', { message: apiErrorMessage(err, 'Error al crear el usuario') });
     },
   });
 
@@ -131,16 +153,28 @@ export function CreateUserModal({ onClose }: Props) {
         areaId: employment.areaId,
         positionId: employment.positionId,
       });
-      if (values.roleIds && values.roleIds.length > 0 && result.employee.user?.id) {
-        await usersApi.assignRoles(result.employee.user.id, values.roleIds);
-      }
-      return result;
+      const warnings = [
+        result.rolePending ? ROLE_PENDING_WARNING : undefined,
+        result.employee.user?.id
+          ? await assignRoles(result.employee.user.id, values.roleIds)
+          : undefined,
+      ];
+      return {
+        ...result,
+        email: values.email,
+        warning: warnings.filter(Boolean).join(' ') || undefined,
+      };
     },
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ['users'] });
       void queryClient.invalidateQueries({ queryKey: ['hr-employees'] });
       if (data.tempPassword) {
-        setTempPassword(data.tempPassword);
+        setIssued({
+          tempPassword: data.tempPassword,
+          emailDelivery: data.emailDelivery ?? 'FAILED',
+          email: data.email,
+          warning: data.warning,
+        });
       } else {
         onClose();
       }
@@ -159,43 +193,25 @@ export function CreateUserModal({ onClose }: Props) {
   }
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // Con la clave a la vista solo se cierra con el botón: no se vuelve a mostrar.
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !issued && onClose();
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, issued]);
 
   // ── Temp password screen ────────────────────────────────────────────────────
 
-  if (tempPassword) {
+  if (issued) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-        <div className="w-full max-w-sm rounded-2xl bg-card shadow-xl p-6 space-y-4 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 mx-auto">
-            <span className="text-2xl">🔑</span>
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-foreground">Usuario creado con éxito</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Contraseña temporal válida por <strong>24 horas</strong>. El usuario deberá cambiarla al iniciar sesión.
-            </p>
-          </div>
-          <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-            <span className="font-mono text-sm font-semibold text-amber-900">{tempPassword}</span>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard.writeText(tempPassword);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
-              }}
-              className="ml-3 text-amber-600 hover:text-amber-800"
-            >
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-            </button>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            También podés consultarla en el detalle del usuario mientras esté vigente.
-          </p>
+        <div className="w-full max-w-sm space-y-4 rounded-2xl bg-card p-6 shadow-xl">
+          <p className="text-sm font-semibold text-foreground">Usuario creado con éxito</p>
+          <TempPasswordNotice
+            password={issued.tempPassword}
+            email={issued.email}
+            delivery={issued.emailDelivery}
+            warning={issued.warning}
+          />
           <Button className="w-full" onClick={onClose}>
             Cerrar
           </Button>
@@ -256,7 +272,8 @@ export function CreateUserModal({ onClose }: Props) {
           {/* Password info */}
           <div className="rounded-lg border border-border bg-muted/30 px-3 py-2.5">
             <p className="text-xs text-muted-foreground">
-              La contraseña temporal se generará automáticamente y se mostrará al finalizar. Válida por 24 horas.
+              La contraseña temporal se genera automáticamente: se muestra una sola vez al finalizar y se envía a este
+              correo. Válida por 24 horas.
             </p>
           </div>
 
