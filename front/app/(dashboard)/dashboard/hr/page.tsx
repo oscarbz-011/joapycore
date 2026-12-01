@@ -98,54 +98,54 @@ export default function HrEmployeesPage() {
             <table className="w-full text-sm">
               <thead className="border-b border-border bg-muted/30 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3 text-left">Nro.</th>
-                  <th className="px-4 py-3 text-left">Código</th>
-                  <th className="px-4 py-3 text-left">Empleado</th>
-                  <th className="px-4 py-3 text-left">Documento</th>
-                  <th className="px-4 py-3 text-left">Área</th>
-                  <th className="px-4 py-3 text-left">Cargo</th>
-                  <th className="px-4 py-3 text-left">Sucursal</th>
-                  <th className="px-4 py-3 text-right">Salario base</th>
-                  <th className="px-4 py-3 text-left">Contrato</th>
-                  <th className="px-4 py-3 text-left">Estado</th>
-                  <th className="px-4 py-3 text-left">Acceso</th>
-                  <th className="px-4 py-3 text-left"></th>
+                  <th className="px-3 py-3 text-left">Nro.</th>
+                  <th className="px-3 py-3 text-left">Código</th>
+                  <th className="px-3 py-3 text-left">Empleado</th>
+                  <th className="px-3 py-3 text-left">Documento</th>
+                  <th className="px-3 py-3 text-left">Área</th>
+                  <th className="px-3 py-3 text-left">Cargo</th>
+                  <th className="px-3 py-3 text-left">Sucursal</th>
+                  <th className="px-3 py-3 text-right">Salario base</th>
+                  <th className="px-3 py-3 text-left">Contrato</th>
+                  <th className="px-3 py-3 text-left">Estado</th>
+                  <th className="px-3 py-3 text-left">Acceso</th>
+                  <th className="px-3 py-3 text-left"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {pagination.items.map((emp: Employee) => (
                   <tr key={emp.id} className="hover:bg-muted/20 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                    <td className="px-3 py-3 font-mono text-xs whitespace-nowrap text-muted-foreground">
                       #{String(emp.employeeNumber).padStart(4, '0')}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                    <td className="px-3 py-3 font-mono text-xs whitespace-nowrap text-muted-foreground">
                       {emp.employeeCode ?? '—'}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <div className="font-medium text-foreground">
                         {emp.firstName} {emp.lastName}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">
+                    <td className="px-3 py-3 text-muted-foreground">
                       <span className="text-xs text-muted-foreground/60">{DOC_LABELS[emp.documentType] ?? emp.documentType} </span>
                       {emp.documentNumber}
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{emp.area?.name ?? '—'}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{emp.position?.name ?? '—'}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{emp.branch?.name ?? '—'}</td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-muted-foreground">
+                    <td className="px-3 py-3 text-muted-foreground">{emp.area?.name ?? '—'}</td>
+                    <td className="px-3 py-3 text-muted-foreground">{emp.position?.name ?? '—'}</td>
+                    <td className="px-3 py-3 text-muted-foreground">{emp.branch?.name ?? '—'}</td>
+                    <td className="px-3 py-3 text-right font-mono tabular-nums text-muted-foreground">
                       {formatSalary(emp.baseSalary)}
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">
+                    <td className="px-3 py-3 text-muted-foreground">
                       {CONTRACT_LABELS[emp.contractType] ?? emp.contractType}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <StatusBadge isActive={emp.isActive} terminationDate={emp.terminationDate} />
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                    <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">
                       {employeeAccess(emp).label}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <RequirePermission permission="hr:employees:update">
                         <Button
                           variant="ghost"
