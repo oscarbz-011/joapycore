@@ -38,6 +38,8 @@ export interface ModuleRoute {
   prefix: string;
   /** Alcanza con tener uno de estos permisos. */
   anyPermission?: string[];
+  /** Hacen falta todos estos permisos. */
+  allPermissions?: string[];
 }
 
 export interface FrontModuleManifest {

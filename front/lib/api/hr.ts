@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { IssuedTempPassword, TempPasswordDelivery } from './users';
+import type { EmployeeAccessRequest } from './access-requests';
 
 // ── Enums ──────────────────────────────────────────────────────────────────────
 export type DocumentType = 'CI' | 'RUC' | 'PASSPORT';
@@ -78,6 +78,7 @@ export interface Employee {
   manager?: { id: string; firstName: string; lastName: string } | null;
   branch?: { id: string; name: string } | null;
   user?: { id: string; email: string; status: string; mustChangePassword: boolean } | null;
+  accessRequest?: EmployeeAccessRequest | null;
 }
 
 export interface CreateEmployeePayload {
@@ -102,7 +103,9 @@ export interface CreateEmployeePayload {
   positionId?: string;
   managerId?: string;
   branchId?: string;
-  email?: string;
+  /** Si viene, se pide acceso al sistema con este correo. */
+  accessEmail?: string;
+  accessNote?: string;
   bankName?: string;
   bankAccount?: string;
 }
@@ -119,7 +122,6 @@ export interface Position {
   name: string;
   isActive: boolean;
   area?: { id: string; name: string } | null;
-  role?: { id: string; name: string } | null;
 }
 
 export interface PayrollConfig {
@@ -167,11 +169,8 @@ export interface PayrollRecordItem {
 // ── API ────────────────────────────────────────────────────────────────────────
 export interface CreatedEmployee {
   employee: Employee;
-  /** Solo si se creó una cuenta de usuario. */
-  tempPassword?: string;
-  emailDelivery?: TempPasswordDelivery;
-  /** La cuenta quedó sin el rol del cargo: quien la creó no puede otorgarlo. */
-  rolePending: boolean;
+  /** La solicitud de acceso, si se pidió. */
+  accessRequestId: string | null;
 }
 
 export const hrApi = {
@@ -191,11 +190,11 @@ export const hrApi = {
   terminateEmployee: (id: string, terminationDate?: string): Promise<Employee> =>
     apiClient.post(`/hr/employees/${id}/terminate`, { terminationDate }).then((r) => r.data),
 
-  resetEmployeePassword: (id: string): Promise<IssuedTempPassword> =>
-    apiClient.post(`/hr/employees/${id}/reset-password`).then((r) => r.data),
+  requestAccess: (id: string, dto: { email: string; note?: string }): Promise<Employee> =>
+    apiClient.post(`/hr/employees/${id}/access-request`, dto).then((r) => r.data),
 
-  linkUser: (id: string, email: string): Promise<Employee> =>
-    apiClient.post(`/hr/employees/${id}/link-user`, { email }).then((r) => r.data),
+  cancelAccessRequest: (id: string): Promise<Employee> =>
+    apiClient.post(`/hr/employees/${id}/access-request/cancel`).then((r) => r.data),
 
   // Areas
   listAreas: (): Promise<Area[]> =>
@@ -211,10 +210,10 @@ export const hrApi = {
   listPositions: (): Promise<Position[]> =>
     apiClient.get('/hr/positions').then((r) => r.data),
 
-  createPosition: (dto: { name: string; areaId?: string; roleId?: string }): Promise<Position> =>
+  createPosition: (dto: { name: string; areaId?: string }): Promise<Position> =>
     apiClient.post('/hr/positions', dto).then((r) => r.data),
 
-  updatePosition: (id: string, dto: Partial<{ name: string; isActive: boolean; areaId: string | null; roleId: string | null }>): Promise<Position> =>
+  updatePosition: (id: string, dto: Partial<{ name: string; isActive: boolean; areaId: string | null }>): Promise<Position> =>
     apiClient.patch(`/hr/positions/${id}`, dto).then((r) => r.data),
 
   // Payroll config

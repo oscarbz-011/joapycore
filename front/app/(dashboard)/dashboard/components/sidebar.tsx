@@ -13,6 +13,11 @@ import { usePendingNotifications } from "../../../../lib/use-pending-notificatio
 import { CompanySwitcher, JoapyCoreBrand } from "./company-switcher";
 import { closedGroupBadge, isNavItemActive } from "@/lib/sidebar-nav";
 import { COMMUNICATIONS_PATH } from "@/lib/api/communications";
+import {
+  ACCESS_REQUESTS_PATH,
+  accessRequestsApi,
+  RESOLVE_ACCESS_PERMISSIONS,
+} from "@/lib/api/access-requests";
 import { FAILED_PROCESSES_PATH, processesApi } from "@/lib/api/processes";
 import { useCommunicationsAttention } from "@/components/communications/inbox/use-communications";
 import { CHAT_PATH, useChatUnread } from "@/components/chat/use-chat";
@@ -172,6 +177,12 @@ export function Sidebar() {
     refetchInterval: FAILED_PROCESSES_REFRESH_MS,
   });
 
+  const { data: accessRequests } = useQuery({
+    queryKey: ["access-requests", "count"],
+    queryFn: accessRequestsApi.count,
+    enabled: RESOLVE_ACCESS_PERMISSIONS.every((p) => permissions.includes(p)),
+  });
+
   const { counts: pendingCounts } = usePendingNotifications(
     permissions,
     activeModules,
@@ -185,6 +196,7 @@ export function Sidebar() {
     [COMMUNICATIONS_PATH]: communications.total || undefined,
     [CHAT_PATH]: chatUnread || undefined,
     "/dashboard/settings/alerts": alertBadge,
+    [ACCESS_REQUESTS_PATH]: accessRequests?.count || undefined,
     [FAILED_PROCESSES_PATH]: failedProcesses?.count || undefined,
     "/dashboard/billing": pendingCounts.invoices,
     "/dashboard/billing/approvals": pendingCounts.approvals,

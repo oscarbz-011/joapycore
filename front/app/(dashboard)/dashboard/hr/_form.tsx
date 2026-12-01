@@ -5,6 +5,7 @@ import { usePermission } from '@/lib/permissions';
 import { apiErrorMessage } from '@/lib/api/api-error';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   hrApi,
@@ -17,12 +18,13 @@ import { branchesApi } from '../../../../lib/api/branches';
 import { NumericInput } from '../../../../components/numeric-input';
 import { money } from '@/lib/money';
 import { Button } from '@/components/ui/button';
-import { TempPasswordNotice } from '@/components/temp-password-notice';
-import { ROLE_PENDING_WARNING } from '@/lib/account-policy';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ACCESS_REQUESTS_PATH } from '@/lib/api/access-requests';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { AccessFields, useCanResolveAccess } from './_access-section';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -77,33 +79,26 @@ function fromEmployee(e: Employee): CreateEmployeePayload {
   };
 }
 
-function buildUsernamePreview(firstName: string, lastName: string): string {
-  const norm = (s: string) =>
-    s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
-  return `${norm(firstName)}.${norm(lastName)}`;
-}
+// ── Created with an access request ───────────────────────────────────────────
 
-// ── Temp password panel ──────────────────────────────────────────────────────
-
-function TempPasswordPanel({
-  created,
-  email,
-  onContinue,
-}: {
-  created: CreatedEmployee;
-  email: string;
-  onContinue: () => void;
-}) {
+function RequestSent({ requestId, onContinue }: { requestId: string; onContinue: () => void }) {
   return (
-    <div className="space-y-4 rounded-xl border border-border bg-card p-6">
-      <p className="text-sm font-semibold text-foreground">Empleado creado con su cuenta de usuario</p>
-      <TempPasswordNotice
-        password={created.tempPassword ?? ''}
-        email={email}
-        delivery={created.emailDelivery}
-        warning={created.rolePending ? ROLE_PENDING_WARNING : undefined}
-      />
-      <Button onClick={onContinue}>Ir a empleados</Button>
+    <div className="space-y-4 rounded-xl border border-border bg-card p-6" role="status">
+      <div>
+        <p className="text-sm font-semibold text-foreground">Empleado creado</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          La solicitud de acceso quedó en la bandeja. Podés resolverla ahora o dejarla para después.
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <Link
+          href={`${ACCESS_REQUESTS_PATH}/${requestId}`}
+          className="inline-flex h-9 items-center rounded-3xl bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          Resolver ahora
+        </Link>
+        <Button variant="outline" onClick={onContinue}>Ir a empleados</Button>
+      </div>
     </div>
   );
 }
@@ -118,11 +113,12 @@ interface Props {
 export function EmployeeForm({ initial, onDone }: Props) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<CreateEmployeePayload>(initial ? fromEmployee(initial) : EMPTY_FORM);
-  const [createAccount, setCreateAccount] = useState(false);
+  const [needsAccess, setNeedsAccess] = useState(false);
+  const canResolve = useCanResolveAccess();
   const [error, setError] = useState('');
   const [confirmTerminate, setConfirmTerminate] = useState(false);
   const [terminationDate, setTerminationDate] = useState('');
-  const [created, setCreated] = useState<CreatedEmployee | null>(null);
+  const [requestId, setRequestId] = useState<string | null>(null);
 
   const { data: areas = [] } = useQuery({ queryKey: ['hr-areas'], queryFn: hrApi.listAreas });
   const { data: positions = [] } = useQuery({ queryKey: ['hr-positions'], queryFn: hrApi.listPositions });
@@ -158,7 +154,8 @@ export function EmployeeForm({ initial, onDone }: Props) {
         city: form.city?.trim() || undefined,
         bankName: form.bankName?.trim() || undefined,
         bankAccount: form.bankAccount?.trim() || undefined,
-        email: !initial && createAccount && form.email ? form.email.trim() : undefined,
+        accessEmail: !initial && needsAccess ? form.accessEmail?.trim() || undefined : undefined,
+        accessNote: !initial && needsAccess ? form.accessNote?.trim() || undefined : undefined,
       };
       return initial
         ? hrApi.updateEmployee(initial.id, payload)
@@ -166,9 +163,12 @@ export function EmployeeForm({ initial, onDone }: Props) {
     },
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ['hr-employees'] });
-      if (!initial && 'tempPassword' in data && data.tempPassword) {
-        setCreated(data);
-        return;
+      if ('accessRequestId' in data && data.accessRequestId) {
+        void queryClient.invalidateQueries({ queryKey: ['access-requests'] });
+        if (canResolve) {
+          setRequestId(data.accessRequestId);
+          return;
+        }
       }
       onDone();
     },
@@ -188,8 +188,8 @@ export function EmployeeForm({ initial, onDone }: Props) {
     },
   });
 
-  if (created) {
-    return <TempPasswordPanel created={created} email={form.email?.trim() ?? ''} onContinue={onDone} />;
+  if (requestId) {
+    return <RequestSent requestId={requestId} onContinue={onDone} />;
   }
 
   return (
@@ -320,7 +320,9 @@ export function EmployeeForm({ initial, onDone }: Props) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">— Sin área —</SelectItem>
-                  {areas.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                  {areas
+                    .filter((a) => a.isActive || a.id === form.areaId)
+                    .map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -332,7 +334,9 @@ export function EmployeeForm({ initial, onDone }: Props) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">— Sin cargo —</SelectItem>
-                  {positions.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                  {positions
+                    .filter((p) => p.isActive || p.id === form.positionId)
+                    .map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -396,57 +400,21 @@ export function EmployeeForm({ initial, onDone }: Props) {
           </div>
         </section>
 
-        {/* Cuenta de usuario — solo al crear */}
+        {/* Acceso al sistema — al crear; después se pide desde el legajo */}
         {!initial && (
           <section className="p-6 space-y-3 border-t border-border">
-            <p className={SECTION_LABEL}>Cuenta de acceso al sistema</p>
+            <p className={SECTION_LABEL}>Acceso al sistema</p>
             <label className="flex cursor-pointer items-center gap-2.5">
-              <input
-                type="checkbox"
-                checked={createAccount}
-                onChange={(e) => setCreateAccount(e.target.checked)}
-                className="h-4 w-4 rounded border-border accent-primary"
-              />
-              <span className="text-sm font-medium text-foreground">Crear cuenta de acceso al sistema</span>
+              <Checkbox checked={needsAccess} onCheckedChange={(checked) => setNeedsAccess(checked)} />
+              <span className="text-sm font-medium text-foreground">Requiere acceso al sistema</span>
             </label>
-            {createAccount && (
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label>Email <span className="text-destructive">*</span></Label>
-                  <Input
-                    type="email"
-                    value={form.email ?? ''}
-                    onChange={(e) => set('email', e.target.value)}
-                    placeholder="empleado@empresa.com"
-                    required={createAccount}
-                  />
-                </div>
-                {(form.firstName || form.lastName) && (
-                  <div className="rounded-xl border border-border bg-muted/30 px-3 py-2">
-                    <p className="text-xs text-muted-foreground mb-1">Usuario generado automáticamente</p>
-                    <p className="font-mono text-sm font-medium text-foreground">
-                      {buildUsernamePreview(form.firstName, form.lastName) || '—'}
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground/60">
-                      Se agrega un sufijo numérico si el usuario ya existe (ej. jose.benitez2)
-                    </p>
-                  </div>
-                )}
-                {(() => {
-                  const pos = positions.find((p) => p.id === form.positionId);
-                  if (!pos?.role) return null;
-                  return (
-                    <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 dark:border-blue-800 dark:bg-blue-950">
-                      <span className="text-xs text-blue-700 dark:text-blue-300">
-                        Se asignará automáticamente el rol <strong>{pos.role.name}</strong> según el cargo seleccionado.
-                      </span>
-                    </div>
-                  );
-                })()}
-                <p className="text-xs text-muted-foreground">
-                  Se generará una contraseña temporal que el empleado deberá cambiar al iniciar sesión.
-                </p>
-              </div>
+            {needsAccess && (
+              <AccessFields
+                email={form.accessEmail ?? ''}
+                note={form.accessNote ?? ''}
+                onEmail={(v) => set('accessEmail', v)}
+                onNote={(v) => set('accessNote', v)}
+              />
             )}
           </section>
         )}

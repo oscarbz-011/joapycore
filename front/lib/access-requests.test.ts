@@ -1,0 +1,227 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessSection } from '@/app/(dashboard)/dashboard/hr/_access-section';
+import { AccessRequestDetail } from '@/app/(dashboard)/dashboard/settings/access-requests/_detail';
+import { employeeAccess } from './access-requests';
+import {
+  ACCESS_REQUESTS_PATH,
+  RESOLVE_ACCESS_PERMISSIONS,
+  type AccessRequest,
+  type EmployeeAccessRequest,
+} from './api/access-requests';
+import type { Employee } from './api/hr';
+import { checkRouteAccess } from './route-access';
+import { WS_EVENT_MAP } from './ws-event-map';
+import { buildNavigation } from '@/modules/navigation';
+
+const state = vi.hoisted(() => ({
+  permissions: [] as string[],
+  approved: undefined as object | undefined,
+}));
+
+vi.mock('@/lib/auth-context', () => ({
+  useAuth: () => ({ jwtPayload: { permissions: state.permissions } }),
+}));
+vi.mock('./auth-context', () => ({
+  useAuth: () => ({ jwtPayload: { permissions: state.permissions } }),
+}));
+vi.mock('@tanstack/react-query', () => ({
+  useQuery: ({ enabled }: { enabled?: boolean }) => ({
+    isLoading: false,
+    data:
+      enabled === false
+        ? undefined
+        : [
+            { id: 'owner', name: 'Owner', isSystem: true, rolePermissions: [] },
+            {
+              id: 'seller',
+              name: 'Vendedor',
+              isSystem: false,
+              rolePermissions: [{ permission: { key: 'sales:read' } }],
+            },
+            {
+              id: 'manager',
+              name: 'Gerente',
+              isSystem: false,
+              rolePermissions: [{ permission: { key: 'reports:read' } }],
+            },
+          ],
+  }),
+  useQueryClient: () => ({ invalidateQueries: () => Promise.resolve() }),
+  useMutation: () => ({ isPending: false, error: null, data: state.approved, mutate: () => undefined }),
+}));
+
+beforeEach(() => {
+  state.permissions = [...RESOLVE_ACCESS_PERMISSIONS, 'sales:read'];
+  state.approved = undefined;
+});
+
+const latest = (props: Partial<EmployeeAccessRequest> = {}): EmployeeAccessRequest => ({
+  id: 'req-1',
+  status: 'PENDING',
+  email: 'ana@company.com',
+  note: null,
+  rejectionReason: null,
+  createdAt: '2026-11-30T12:00:00.000Z',
+  resolvedAt: null,
+  ...props,
+});
+
+describe('employeeAccess', () => {
+  const user = { email: 'ana@company.com', status: 'ACTIVE' };
+
+  it.each([
+    [{}, 'Sin acceso'],
+    [{ accessRequest: latest() }, 'Solicitado'],
+    [{ accessRequest: latest({ status: 'REJECTED' }) }, 'Rechazado'],
+    [{ accessRequest: latest({ status: 'CANCELLED' }) }, 'Sin acceso'],
+    [{ user }, 'Con acceso'],
+    [{ user: { ...user, status: 'INACTIVE' } }, 'Cuenta desactivada'],
+    // Tener cuenta le gana a un pedido viejo.
+    [{ user, accessRequest: latest({ status: 'REJECTED' }) }, 'Con acceso'],
+  ])('%o → %s', (employee, label) => {
+    expect(employeeAccess(employee).label).toBe(label);
+  });
+});
+
+describe('access to the inbox', () => {
+  it('needs every permission that resolving takes', () => {
+    expect(checkRouteAccess(ACCESS_REQUESTS_PATH, [], RESOLVE_ACCESS_PERMISSIONS).allowed).toBe(true);
+    for (const missing of RESOLVE_ACCESS_PERMISSIONS) {
+      const some = RESOLVE_ACCESS_PERMISSIONS.filter((p) => p !== missing);
+      expect(checkRouteAccess(`${ACCESS_REQUESTS_PATH}/1`, [], some)).toEqual({
+        allowed: false,
+        reason: 'permission',
+      });
+    }
+  });
+
+  it('shows in the menu only to who can resolve', () => {
+    const entries = (permissions: string[]) =>
+      buildNavigation([], permissions).flatMap((group) => group.items.map((item) => item.href));
+
+    expect(entries(RESOLVE_ACCESS_PERMISSIONS)).toContain(ACCESS_REQUESTS_PATH);
+    expect(entries(['roles:manage'])).not.toContain(ACCESS_REQUESTS_PATH);
+  });
+
+  it('refreshes the inbox, its counter and the employee record', () => {
+    expect(WS_EVENT_MAP['access-request.changed']).toEqual([
+      ['access-requests'],
+      ['hr-employees'],
+      ['hr-employee'],
+    ]);
+  });
+});
+
+describe('AccessRequestDetail', () => {
+  const request: AccessRequest = {
+    id: 'req-1',
+    status: 'PENDING',
+    email: 'ana@company.com',
+    note: 'Entra el lunes',
+    rejectionReason: null,
+    createdAt: '2026-11-30T12:00:00.000Z',
+    resolvedAt: null,
+    requestedBy: { id: 'hr-1', firstName: 'Rita', lastName: 'Gómez' },
+    resolvedBy: null,
+    employee: {
+      id: 'emp-1',
+      employeeCode: 'EMP-01-000001',
+      firstName: 'Ana',
+      lastName: 'López',
+      documentType: 'CI',
+      documentNumber: '1234567',
+      hireDate: '2026-12-01T00:00:00.000Z',
+      isActive: true,
+      position: 'VENDEDOR',
+      area: 'VENTAS',
+      branch: 'Casa Matriz',
+    },
+  };
+  const render = (props: Partial<AccessRequest> = {}) =>
+    renderToStaticMarkup(
+      createElement(AccessRequestDetail, {
+        request: { ...request, ...props },
+        onDone: () => undefined,
+      }),
+    );
+
+  it('shows who joins and in which position, with the date as it was entered', () => {
+    const html = render();
+
+    for (const text of ['Ana López', 'VENDEDOR', 'VENTAS', 'Casa Matriz', 'C.I. 1234567', '01/12/2026']) {
+      expect(html).toContain(text);
+    }
+    expect(html).toContain('Entra el lunes');
+    expect(html).toContain('Rita Gómez');
+  });
+
+  it('offers only the roles the administrator can grant, none chosen', () => {
+    const html = render();
+
+    expect(html).toContain('Vendedor');
+    expect(html).not.toContain('Gerente');
+    expect(html).not.toContain('Owner');
+    expect(html).not.toContain('aria-checked="true"');
+    expect(html).toContain('Elegí al menos un rol o un permiso.');
+  });
+
+  it.each(['APPROVED', 'REJECTED', 'CANCELLED'] as const)('offers nothing to do once %s', (status) => {
+    const html = render({ status, rejectionReason: status === 'REJECTED' ? 'Falta una firma' : null });
+
+    expect(html).not.toContain('Crear cuenta y dar acceso');
+    expect(html).not.toContain('Rechazar');
+    if (status === 'REJECTED') expect(html).toContain('Falta una firma');
+  });
+
+  it('shows the password once the account is created', () => {
+    state.approved = { tempPassword: 'Tmp-1', email: 'otra@company.com', emailDelivery: 'SENT' };
+
+    const html = render();
+
+    expect(html).toContain('Ana López ya tiene acceso');
+    expect(html).toContain('Tmp-1');
+    expect(html).toContain('También se envió a otra@company.com.');
+  });
+
+  it('survives an employee record that is gone', () => {
+    expect(render({ employee: null })).toContain('Legajo eliminado');
+  });
+});
+
+describe('AccessSection', () => {
+  const render = (props: Partial<Employee>) =>
+    renderToStaticMarkup(
+      createElement(AccessSection, {
+        employee: { id: 'emp-1', isActive: true, user: null, accessRequest: null, ...props } as Employee,
+      }),
+    );
+
+  it('lets HR ask for access', () => {
+    expect(render({})).toContain('Solicitar acceso');
+  });
+
+  it('shows a pending request, and a shortcut only to who can resolve it', () => {
+    expect(render({ accessRequest: latest() })).toContain('Resolver ahora');
+
+    state.permissions = ['hr:read', 'hr:employees:update'];
+    const html = render({ accessRequest: latest() });
+    expect(html).toContain('Cancelar solicitud');
+    expect(html).not.toContain('Resolver ahora');
+  });
+
+  it('shows the reason of a rejection and lets HR ask again', () => {
+    const html = render({ accessRequest: latest({ status: 'REJECTED', rejectionReason: 'Falta una firma' }) });
+
+    expect(html).toContain('Falta una firma');
+    expect(html).toContain('Volver a solicitar');
+  });
+
+  it.each([
+    ['already has an account', { user: { id: 'u', email: 'ana@company.com', status: 'ACTIVE', mustChangePassword: false } }],
+    ['left the company', { isActive: false }],
+  ])('does not offer it to who %s', (_, props) => {
+    expect(render(props)).not.toContain('Solicitar acceso');
+  });
+});

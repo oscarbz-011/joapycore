@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, X, ChevronDown, ChevronRight } from 'lucide-react';
+import { AlertCircle, X } from 'lucide-react';
 import { usersApi, type UserResponse } from '../../../../../../lib/api/users';
 import { rolesApi } from '../../../../../../lib/api/roles';
-import { PERMISSION_GROUPS, useHeldPermissions, usePermission } from '@/lib/permissions';
+import { PermissionPicker } from '@/components/settings/permission-picker';
+import { useHeldPermissions, usePermission } from '@/lib/permissions';
 import { canGrant, offeredRoles, roleKeys } from '@/lib/account-policy';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { TempPasswordNotice } from '@/components/temp-password-notice';
@@ -31,19 +32,11 @@ function PermissionsAccordion({
   saving: boolean;
 }) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set(extraPermissions));
-  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
 
   const toggle = (key: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(key)) { next.delete(key); } else { next.add(key); }
-      return next;
-    });
-
-  const toggleGroup = (module: string) =>
-    setOpenGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(module)) { next.delete(module); } else { next.add(module); }
+      if (!next.delete(key)) next.add(key);
       return next;
     });
 
@@ -53,67 +46,13 @@ function PermissionsAccordion({
 
   return (
     <div className="space-y-1">
-      {PERMISSION_GROUPS.map((group) => {
-        const isOpen = openGroups.has(group.module);
-        const groupExtras = group.permissions.filter((p) => selected.has(p.key));
-        return (
-          <div key={group.module} className="rounded-lg border border-border">
-            <button
-              type="button"
-              onClick={() => toggleGroup(group.module)}
-              className="flex w-full items-center justify-between px-3 py-2 text-left"
-            >
-              <span className="text-sm font-medium text-muted-foreground">{group.label}</span>
-              <div className="flex items-center gap-2">
-                {groupExtras.length > 0 && (
-                  <span className="rounded-full bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground">
-                    +{groupExtras.length}
-                  </span>
-                )}
-                {isOpen ? (
-                  <ChevronDown size={14} className="text-muted-foreground/60" />
-                ) : (
-                  <ChevronRight size={14} className="text-muted-foreground/60" />
-                )}
-              </div>
-            </button>
-            {isOpen && (
-              <div className="border-t border-border px-3 py-2 space-y-1.5">
-                {group.permissions.map((perm) => {
-                  const fromRole = rolePermissions.includes(perm.key);
-                  const isExtra = selected.has(perm.key);
-                  const blocked =
-                    !fromRole && !extraPermissions.includes(perm.key) && !canGrant(held, [perm.key]);
-                  return (
-                    <label
-                      key={perm.key}
-                      className={`flex items-center gap-2.5 ${fromRole || blocked ? 'opacity-60' : 'cursor-pointer'}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={fromRole || isExtra}
-                        disabled={fromRole || blocked}
-                        onChange={() => toggle(perm.key)}
-                        className="h-4 w-4 rounded border-border accent-primary"
-                      />
-                      <span className="flex-1 text-sm text-muted-foreground">{perm.label}</span>
-                      {fromRole && (
-                        <span className="text-xs text-muted-foreground/60">via rol</span>
-                      )}
-                      {blocked && (
-                        <span className="text-xs text-muted-foreground/60">no lo tenés</span>
-                      )}
-                      {!fromRole && isExtra && (
-                        <span className="text-xs text-emerald-600 dark:text-emerald-400">extra</span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      <PermissionPicker
+        rolePermissions={rolePermissions}
+        selected={selected}
+        onToggle={toggle}
+        held={held}
+        current={extraPermissions}
+      />
       {hasChanges && (
         <button
           onClick={() => onSave([...selected])}

@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Pencil } from 'lucide-react';
 import { hrApi, type Employee } from '../../../../lib/api/hr';
+import { employeeAccess } from '@/lib/access-requests';
 import { money, type MoneyValue } from '@/lib/money';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -107,6 +108,7 @@ export default function HrEmployeesPage() {
                   <th className="px-4 py-3 text-right">Salario base</th>
                   <th className="px-4 py-3 text-left">Contrato</th>
                   <th className="px-4 py-3 text-left">Estado</th>
+                  <th className="px-4 py-3 text-left">Acceso</th>
                   <th className="px-4 py-3 text-left"></th>
                 </tr>
               </thead>
@@ -123,9 +125,6 @@ export default function HrEmployeesPage() {
                       <div className="font-medium text-foreground">
                         {emp.firstName} {emp.lastName}
                       </div>
-                      {emp.user && (
-                        <div className="text-xs text-muted-foreground/60">{emp.user.email}</div>
-                      )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       <span className="text-xs text-muted-foreground/60">{DOC_LABELS[emp.documentType] ?? emp.documentType} </span>
@@ -142,6 +141,9 @@ export default function HrEmployeesPage() {
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge isActive={emp.isActive} terminationDate={emp.terminationDate} />
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                      {employeeAccess(emp).label}
                     </td>
                     <td className="px-4 py-3">
                       <RequirePermission permission="hr:employees:update">

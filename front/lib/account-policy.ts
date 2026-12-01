@@ -35,9 +35,6 @@ export function offeredRoles<T extends RoleLike & { id: string }>(
   return roles.filter((role) => currentIds.includes(role.id) || canGrantRole(held, role));
 }
 
-export const ROLE_PENDING_WARNING =
-  'La cuenta quedó sin el rol del cargo porque tiene permisos que vos no tenés. Pedile a quien administra usuarios que se lo asigne.';
-
 export function deliveryMessage(
   delivery: TempPasswordDelivery | undefined,
   email: string,

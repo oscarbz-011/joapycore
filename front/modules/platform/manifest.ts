@@ -11,6 +11,7 @@ import {
 import { COMMUNICATIONS_PATH } from '@/lib/api/communications';
 import { CALENDAR_PATH } from '@/lib/calendar';
 import { CHAT_PATH } from '@/lib/chat';
+import { ACCESS_REQUESTS_PATH, RESOLVE_ACCESS_PERMISSIONS } from '@/lib/api/access-requests';
 import { FAILED_PROCESSES_PATH } from '@/lib/api/processes';
 import { NOTES_PATH } from '@/lib/notes';
 import type { FrontModuleManifest } from '../types';
@@ -86,6 +87,12 @@ export const platformManifest: FrontModuleManifest = {
 
     { section: 'sistema', label: 'Módulos', href: '/dashboard/settings/modules' },
     { section: 'sistema', label: 'Gestión de usuarios', href: '/dashboard/settings/users' },
+    {
+      section: 'sistema',
+      label: 'Solicitudes de acceso',
+      href: ACCESS_REQUESTS_PATH,
+      badgeWhenClosed: true,
+    },
     { section: 'sistema', label: 'Roles y permisos', href: '/dashboard/settings/roles' },
     { section: 'sistema', label: 'Auditoría', href: '/dashboard/settings/audit' },
     { section: 'sistema', label: 'Alertas', href: '/dashboard/settings/alerts' },
@@ -133,6 +140,7 @@ export const platformManifest: FrontModuleManifest = {
     { prefix: '/dashboard/settings/roles', anyPermission: ['roles:manage'] },
     { prefix: '/dashboard/settings/audit', anyPermission: ['audit:read'] },
     { prefix: '/dashboard/settings/alerts', anyPermission: ['alerts:manage'] },
+    { prefix: ACCESS_REQUESTS_PATH, allPermissions: RESOLVE_ACCESS_PERMISSIONS },
     { prefix: FAILED_PROCESSES_PATH, anyPermission: ['processes:read'] },
   ],
 };

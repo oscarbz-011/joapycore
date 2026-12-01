@@ -15,6 +15,8 @@ export interface RouteRule {
   modules?: string[];
   /** Alcanza con tener uno de estos permisos. */
   anyPermission?: string[];
+  /** Hacen falta todos estos permisos. */
+  allPermissions?: string[];
 }
 
 // Las declara cada módulo en su manifiesto (front/modules). Orden indistinto:
@@ -50,6 +52,9 @@ export function checkRouteAccess(
     rule.anyPermission &&
     !rule.anyPermission.some((p) => permissions.includes(p))
   ) {
+    return { allowed: false, reason: "permission" };
+  }
+  if (rule.allPermissions?.some((p) => !permissions.includes(p))) {
     return { allowed: false, reason: "permission" };
   }
   return { allowed: true };
