@@ -61,6 +61,7 @@ model Position {
   id       String  @id @default(uuid())
   tenantId String  @map("tenant_id")
   areaId   String? @map("area_id")
+  // En desuso: el puesto ya no da un rol. Se borra en otra entrega.
   roleId   String? @map("role_id")
   name     String
   isActive Boolean @default(true) @map("is_active")

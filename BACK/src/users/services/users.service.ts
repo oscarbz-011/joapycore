@@ -26,17 +26,11 @@ import {
   toSafeUserWithRoles,
   type SafeUserWithRoles,
 } from '../entities/user.entity';
-import type { TempPasswordDelivery } from '../../common/contracts/user-accounts.contract';
-import { AccountMailer } from './account-mailer';
+import { AccountMailer, type IssuedTempPassword } from './account-mailer';
 import { AccountPolicy, rolePermissionKeys } from './account-policy';
 import { newTempPassword } from './temp-password';
 
 const SALT_ROUNDS = 10;
-
-export interface IssuedTempPassword {
-  tempPassword: string;
-  emailDelivery: TempPasswordDelivery;
-}
 
 @Injectable()
 export class UsersService {

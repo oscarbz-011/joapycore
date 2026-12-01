@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { DocumentType, Prisma } from '@prisma/client';
+import type {
+  EmployeeAccounts,
+  EmployeeForAccess,
+} from '../../../common/contracts/employee-accounts.contract';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { PrismaClientOrTx } from '../../../prisma/types';
 
@@ -14,7 +18,7 @@ const WITH_RELATIONS = {
 } as const;
 
 @Injectable()
-export class EmployeesRepository {
+export class EmployeesRepository implements EmployeeAccounts {
   constructor(private readonly prisma: PrismaService) {}
 
   async nextEmployeeNumber(tenantId: string): Promise<number> {
@@ -84,10 +88,47 @@ export class EmployeesRepository {
     return this.findById(tenantId, id);
   }
 
-  linkUser(tenantId: string, id: string, userId: string) {
-    return this.prisma.employee.updateMany({
-      where: { id, tenantId },
+  async findForAccess(
+    tenantId: string,
+    employeeIds: string[],
+    client: PrismaClientOrTx = this.prisma,
+  ): Promise<EmployeeForAccess[]> {
+    const employees = await client.employee.findMany({
+      where: { tenantId, id: { in: employeeIds } },
+      select: {
+        id: true,
+        employeeCode: true,
+        firstName: true,
+        lastName: true,
+        documentType: true,
+        documentNumber: true,
+        hireDate: true,
+        isActive: true,
+        userId: true,
+        branchId: true,
+        position: { select: { name: true } },
+        area: { select: { name: true } },
+        branch: { select: { name: true } },
+      },
+    });
+    return employees.map((e) => ({
+      ...e,
+      position: e.position?.name ?? null,
+      area: e.area?.name ?? null,
+      branch: e.branch?.name ?? null,
+    }));
+  }
+
+  async linkUser(
+    client: PrismaClientOrTx,
+    tenantId: string,
+    id: string,
+    userId: string,
+  ): Promise<boolean> {
+    const { count } = await client.employee.updateMany({
+      where: { id, tenantId, userId: null, isActive: true, deletedAt: null },
       data: { userId },
     });
+    return count === 1;
   }
 }

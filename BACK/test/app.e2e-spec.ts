@@ -343,7 +343,7 @@ describe('JoapyCore API (e2e)', () => {
     const res = await request(http)
       .patch(`/hr/positions/${id}`)
       .set('Authorization', auth)
-      .send({ tenantId: other, roleId: null, isActive: false })
+      .send({ tenantId: other, isActive: false })
       .expect(200);
     expect(res.body).toMatchObject({ id, tenantId, isActive: false });
     await request(http)
@@ -356,6 +356,113 @@ describe('JoapyCore API (e2e)', () => {
       .set('Authorization', auth)
       .send({ name: 'Otro' })
       .expect(404);
+  });
+
+  it('takes an access request from HR to a working account', async () => {
+    const owner = `Bearer ${tokens.accessToken}`;
+    const to = `e2e-hire-${randomUUID()}@joapycore.test`;
+    const employee = {
+      firstName: 'Dora',
+      lastName: 'Nueva',
+      documentType: 'CI',
+      documentNumber: randomUUID(),
+      birthDate: '1990-01-01',
+      hireDate: '2026-12-01',
+      baseSalary: 2_500_000,
+    };
+    const role = await request(http)
+      .post('/roles')
+      .set('Authorization', owner)
+      .send({ name: 'RRHH' })
+      .expect(201);
+    const { id: roleId } = role.body as { id: string };
+    await request(http)
+      .post(`/roles/${roleId}/permissions`)
+      .set('Authorization', owner)
+      .send({ permissions: ['hr:read', 'hr:employees:create'] })
+      .expect(201);
+    const clerk = await request(http)
+      .post('/users')
+      .set('Authorization', owner)
+      .send({
+        firstName: 'Rita',
+        lastName: 'Gómez',
+        email: `e2e-hr-${randomUUID()}@joapycore.test`,
+      })
+      .expect(201);
+    const account = clerk.body as { id: string; email: string } & {
+      tempPassword: string;
+    };
+    await request(http)
+      .patch(`/users/${account.id}/roles`)
+      .set('Authorization', owner)
+      .send({ roleIds: [roleId] })
+      .expect(200);
+    const session = await request(http)
+      .post('/auth/login')
+      .send({ emailOrUsername: account.email, password: account.tempPassword })
+      .expect(200);
+    const hr = `Bearer ${(session.body as Tokens).accessToken}`;
+
+    await request(http)
+      .post('/hr/employees')
+      .set('Authorization', hr)
+      .send({ ...employee, accessEmail: 'no-es-un-correo' })
+      .expect(400);
+    const hired = await request(http)
+      .post('/hr/employees')
+      .set('Authorization', hr)
+      .send({ ...employee, accessEmail: to, accessNote: 'Entra el lunes' })
+      .expect(201);
+    const { accessRequestId: id } = hired.body as { accessRequestId: string };
+    const approval = { email: to, roleIds: [roleId], permissions: [] };
+    await request(http).get('/access-requests').expect(401);
+    for (const [method, path] of [
+      ['get', '/access-requests'],
+      ['get', '/access-requests/count'],
+      ['get', `/access-requests/${id}`],
+      ['post', `/access-requests/${id}/approve`],
+      ['post', `/access-requests/${id}/reject`],
+    ] as const) {
+      await request(http)
+        [method](path)
+        .set('Authorization', hr)
+        .send(approval)
+        .expect(403);
+    }
+    await request(http)
+      .post(`/hr/employees/${randomUUID()}/reset-password`)
+      .set('Authorization', owner)
+      .expect(404);
+
+    const count = await request(http)
+      .get('/access-requests/count')
+      .set('Authorization', owner)
+      .expect(200);
+    expect(count.body).toEqual({ count: 1 });
+    await request(http)
+      .post(`/access-requests/${id}/reject`)
+      .set('Authorization', owner)
+      .send({ reason: '   ' })
+      .expect(400);
+    const approved = await request(http)
+      .post(`/access-requests/${id}/approve`)
+      .set('Authorization', owner)
+      .send(approval)
+      .expect(200);
+    const { tempPassword } = approved.body as { tempPassword: string };
+    expect(emails.at(-1)).toMatchObject({ tenantId, to });
+    expect(emails.at(-1)?.text).toContain(tempPassword);
+    await request(http)
+      .post(`/access-requests/${id}/approve`)
+      .set('Authorization', owner)
+      .send({ ...approval, email: `x-${to}` })
+      .expect(409);
+
+    await request(http)
+      .post('/auth/login')
+      .send({ emailOrUsername: to, password: tempPassword })
+      .expect(200);
   });
 
   it('rotates the refresh token and rejects the one already used', async () => {

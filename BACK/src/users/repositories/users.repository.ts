@@ -48,6 +48,13 @@ export class UsersRepository {
     return users.flatMap((u) => (u.username ? [u.username] : []));
   }
 
+  findByEmailInTenant(tenantId: string, email: string) {
+    return this.prisma.user.findFirst({
+      where: { tenantId, email: { equals: email, mode: 'insensitive' } },
+      select: { id: true },
+    });
+  }
+
   findByEmailInsensitive(email: string) {
     return this.prisma.user.findFirst({
       where: { email: { equals: email, mode: 'insensitive' } },
@@ -157,6 +164,32 @@ export class UsersRepository {
     client: PrismaClientOrTx = this.prisma,
   ) {
     return client.userRole.create({ data: { tenantId, userId, roleId } });
+  }
+
+  attachRoles(
+    tenantId: string,
+    userId: string,
+    roleIds: string[],
+    client: PrismaClientOrTx,
+  ) {
+    return client.userRole.createMany({
+      data: roleIds.map((roleId) => ({ tenantId, userId, roleId })),
+    });
+  }
+
+  attachPermissions(
+    tenantId: string,
+    userId: string,
+    permissionIds: string[],
+    client: PrismaClientOrTx,
+  ) {
+    return client.userPermission.createMany({
+      data: permissionIds.map((permissionId) => ({
+        tenantId,
+        userId,
+        permissionId,
+      })),
+    });
   }
 
   async setRoles(tenantId: string, userId: string, roleIds: string[]) {

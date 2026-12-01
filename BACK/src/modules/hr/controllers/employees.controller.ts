@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -13,6 +21,7 @@ import { Permissions } from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
 import { CreateEmployeeDto } from '../dto/create-employee.dto';
+import { RequestAccessDto } from '../dto/request-access.dto';
 import { UpdateEmployeeDto } from '../dto/update-employee.dto';
 import { EmployeesService } from '../services/employees.service';
 
@@ -40,7 +49,7 @@ export class EmployeesController {
   @Post()
   @Permissions('hr:employees:create')
   @ApiOperation({
-    summary: 'Create employee (optionally creates linked user account)',
+    summary: 'Create employee (optionally requests access to the system)',
   })
   create(
     @CurrentTenant() tenantId: string,
@@ -95,51 +104,27 @@ export class EmployeesController {
     );
   }
 
-  @Post(':id/reset-password')
+  @Post(':id/access-request')
   @Permissions('hr:employees:update')
-  @ApiOperation({
-    summary: 'Generar nueva contraseña temporal para el usuario del empleado',
-  })
-  @ApiParam({ name: 'id', description: 'Employee UUID' })
-  @ApiResponse({
-    status: 201,
-    schema: { example: { tempPassword: 'aB3kR7mN2p' } },
-  })
-  @ApiResponse({
-    status: 422,
-    description: 'El empleado no tiene usuario vinculado',
-  })
-  resetPassword(
+  @ApiOperation({ summary: 'Pedir acceso al sistema para el empleado' })
+  requestAccess(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: RequestAccessDto,
+  ) {
+    return this.employeesService.requestAccess(tenantId, user.sub, id, dto);
+  }
+
+  @Post(':id/access-request/cancel')
+  @HttpCode(200)
+  @Permissions('hr:employees:update')
+  @ApiOperation({ summary: 'Cancelar la solicitud de acceso pendiente' })
+  cancelAccessRequest(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
   ) {
-    return this.employeesService.resetUserPassword(tenantId, user.sub, id);
-  }
-
-  @Post(':id/link-user')
-  @Permissions('hr:employees:update')
-  @ApiOperation({
-    summary: 'Vincular usuario externo existente a este empleado',
-  })
-  @ApiParam({ name: 'id', description: 'Employee UUID' })
-  @ApiBody({
-    schema: {
-      type: 'object',
-      required: ['email'],
-      properties: { email: { type: 'string', format: 'email' } },
-    },
-  })
-  @ApiResponse({ status: 201, description: 'Usuario vinculado correctamente' })
-  @ApiResponse({
-    status: 409,
-    description: 'El usuario ya está vinculado a otro empleado',
-  })
-  linkUser(
-    @CurrentTenant() tenantId: string,
-    @Param('id') id: string,
-    @Body() body: { email: string },
-  ) {
-    return this.employeesService.linkUser(tenantId, id, body.email);
+    return this.employeesService.cancelAccessRequest(tenantId, user.sub, id);
   }
 }

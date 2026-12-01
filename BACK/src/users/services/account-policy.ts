@@ -76,30 +76,25 @@ export class AccountPolicy {
     }
   }
 
-  async assertCanGrantRole(
+  /** Los roles pedidos, si existen en la empresa y quien los da puede. */
+  async assertCanGrantRoles(
     tenantId: string,
     actorId: string,
-    roleId: string,
-  ): Promise<void> {
-    const role = await this.rolesRepository.findById(tenantId, roleId);
-    if (!role) {
-      throw new BadRequestException('El rol no existe en esta empresa');
+    roleIds: string[],
+  ) {
+    const roles = await this.rolesRepository.findManyByIds(tenantId, roleIds);
+    if (roles.length !== roleIds.length) {
+      throw new BadRequestException(
+        'One or more roles do not belong to this tenant',
+      );
     }
-    if (role.isSystem) {
-      throw new ForbiddenException('El rol Owner no se puede asignar');
+    if (roles.some((role) => role.isSystem)) {
+      throw new ForbiddenException(
+        'Cannot assign the Owner role to a regular user',
+      );
     }
-    await this.assertCanGrant(actorId, rolePermissionKeys(role));
-  }
-
-  async canGrantRole(
-    tenantId: string,
-    actorId: string,
-    roleId: string,
-  ): Promise<boolean> {
-    const role = await this.rolesRepository.findById(tenantId, roleId);
-    if (!role || role.isSystem) return false;
-    const actor = await this.resolver.resolve(actorId);
-    return !this.exceeds(actor, rolePermissionKeys(role));
+    await this.assertCanGrant(actorId, roles.flatMap(rolePermissionKeys));
+    return roles;
   }
 
   /** Cambiar o borrar un rol: afecta a todos los que lo tienen. */

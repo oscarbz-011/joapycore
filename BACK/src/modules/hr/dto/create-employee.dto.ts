@@ -2,10 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsDateString,
+  IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 import {
@@ -90,10 +92,16 @@ export class CreateEmployeeDto {
 
   // User account
   @ApiPropertyOptional({
-    description:
-      'Email para crear usuario vinculado. Si se omite, el empleado no tendrá acceso al sistema.',
+    description: 'Si viene, se pide acceso al sistema con este correo',
   })
   @IsOptional()
+  @IsEmail()
+  @MaxLength(320)
+  accessEmail?: string;
+
+  @ApiPropertyOptional({ description: 'Nota para quien va a dar el acceso' })
+  @IsOptional()
   @IsString()
-  email?: string;
+  @MaxLength(500)
+  accessNote?: string;
 }

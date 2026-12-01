@@ -26,7 +26,7 @@ describe('AccountPolicy', () => {
     accountant: access(['sales:read', 'reports:read']),
   };
   let users: { findById: jest.Mock };
-  let roles: { findById: jest.Mock };
+  let roles: { findManyByIds: jest.Mock };
   let policy: AccountPolicy;
 
   beforeEach(() => {
@@ -35,7 +35,7 @@ describe('AccountPolicy', () => {
         Promise.resolve(tenantId === 'tenant-1' && people[id] ? { id } : null),
       ),
     };
-    roles = { findById: jest.fn() };
+    roles = { findManyByIds: jest.fn() };
     policy = new AccountPolicy(
       { resolve: (id: string) => Promise.resolve(people[id]) } as never,
       users as never,
@@ -127,40 +127,35 @@ describe('AccountPolicy', () => {
     });
 
     it('rejects granting a role of another company', async () => {
-      roles.findById.mockResolvedValue(null);
+      roles.findManyByIds.mockResolvedValue([role([])]);
 
       await expect(
-        policy.assertCanGrantRole('tenant-1', 'owner', 'foreign'),
+        policy.assertCanGrantRoles('tenant-1', 'owner', ['role-1', 'foreign']),
       ).rejects.toBeInstanceOf(BadRequestException);
-      await expect(
-        policy.canGrantRole('tenant-1', 'owner', 'foreign'),
-      ).resolves.toBe(false);
-      expect(roles.findById).toHaveBeenCalledWith('tenant-1', 'foreign');
+      expect(roles.findManyByIds).toHaveBeenCalledWith('tenant-1', [
+        'role-1',
+        'foreign',
+      ]);
     });
 
     it('never grants the Owner role', async () => {
-      roles.findById.mockResolvedValue(role([], true));
+      roles.findManyByIds.mockResolvedValue([role([], true)]);
 
       await expect(
-        policy.assertCanGrantRole('tenant-1', 'owner', 'role-1'),
+        policy.assertCanGrantRoles('tenant-1', 'owner', ['role-1']),
       ).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(
-        policy.canGrantRole('tenant-1', 'owner', 'role-1'),
-      ).resolves.toBe(false);
     });
 
     it('grants a role only when the actor holds all of it', async () => {
-      roles.findById.mockResolvedValue(role(['sales:read', 'reports:read']));
+      const manager = role(['sales:read', 'reports:read']);
+      roles.findManyByIds.mockResolvedValue([manager]);
 
       await expect(
-        policy.canGrantRole('tenant-1', 'admin', 'role-1'),
-      ).resolves.toBe(false);
-      await expect(
-        policy.canGrantRole('tenant-1', 'accountant', 'role-1'),
-      ).resolves.toBe(true);
-      await expect(
-        policy.assertCanGrantRole('tenant-1', 'admin', 'role-1'),
+        policy.assertCanGrantRoles('tenant-1', 'admin', ['role-1']),
       ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        policy.assertCanGrantRoles('tenant-1', 'accountant', ['role-1']),
+      ).resolves.toEqual([manager]);
     });
   });
 

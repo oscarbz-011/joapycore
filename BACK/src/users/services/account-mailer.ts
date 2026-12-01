@@ -1,5 +1,4 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
-import type { TempPasswordDelivery } from '../../common/contracts/user-accounts.contract';
 import { TEMP_PASSWORD_TTL_MS } from '../../common/utils/temp-password.util';
 import { PlatformDeliveryError } from '../../platform-email/platform-delivery';
 import { PlatformEmailService } from '../../platform-email/platform-email.service';
@@ -7,6 +6,15 @@ import { PlatformEmailService } from '../../platform-email/platform-email.servic
 // Quien crea la cuenta espera la respuesta: un servidor de correo lento no
 // puede dejar la pantalla colgada.
 const MAX_WAIT_MS = 15_000;
+
+/** Qué pasó con el correo que lleva la clave temporal. */
+export type TempPasswordDelivery =
+  'SENT' | 'UNKNOWN' | 'FAILED' | 'NOT_CONFIGURED';
+
+export interface IssuedTempPassword {
+  tempPassword: string;
+  emailDelivery: TempPasswordDelivery;
+}
 
 interface Recipient {
   email: string;

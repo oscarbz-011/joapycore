@@ -10,11 +10,6 @@ export class CreatePositionDto {
   @IsOptional()
   @IsString()
   areaId?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  roleId?: string;
 }
 
 export class UpdatePositionDto {
@@ -27,11 +22,6 @@ export class UpdatePositionDto {
   @IsOptional()
   @IsString()
   areaId?: string | null;
-
-  @ApiPropertyOptional({ nullable: true, description: 'null = sin rol' })
-  @IsOptional()
-  @IsString()
-  roleId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

@@ -16,6 +16,7 @@ export const PLATFORM_TABLES: readonly Prisma.ModelName[] = [
   'User',
   'UserPermission',
   'UserRole',
+  'AccessRequest',
   'Role',
   'Permission',
   'RolePermission',
