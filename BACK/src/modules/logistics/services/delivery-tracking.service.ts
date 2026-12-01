@@ -72,11 +72,11 @@ export class DeliveryTrackingService {
     let employee: { id: string; firstName: string; lastName: string } | null =
       null;
     if (dto.assignedEmployeeId) {
-      employee = await this.sources.findActiveEmployee(
+      employee = await this.sources.findActiveCourier(
         tenantId,
         dto.assignedEmployeeId,
       );
-      if (!employee) throw new NotFoundException('Empleado no encontrado');
+      if (!employee) throw new NotFoundException('Repartidor no encontrado');
     }
 
     const isExternalCompany =

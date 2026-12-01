@@ -253,7 +253,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       },
       {
         key: "logistics:track",
-        label: "Ver y actualizar mis entregas asignadas (repartidor)",
+        label: "Repartir: ver y actualizar mis entregas asignadas",
       },
     ],
   },

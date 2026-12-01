@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SaleOrderStatus } from '@prisma/client';
+import { Prisma, SaleOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 export const AWAITING_DELIVERY: SaleOrderStatus[] = [
@@ -7,6 +7,31 @@ export const AWAITING_DELIVERY: SaleOrderStatus[] = [
   'PAYMENT_RECEIVED',
   'INVOICED',
 ];
+
+// Reparte quien tiene el permiso, por su rol o aparte. El Owner los tiene
+// todos, igual que en PermissionsResolver.
+const TRACK = { permission: { key: 'logistics:track' } };
+const COURIER: Prisma.EmployeeWhereInput = {
+  isActive: true,
+  deletedAt: null,
+  user: {
+    is: {
+      status: 'ACTIVE',
+      OR: [
+        {
+          userRoles: {
+            some: {
+              role: {
+                OR: [{ isSystem: true }, { rolePermissions: { some: TRACK } }],
+              },
+            },
+          },
+        },
+        { userPermissions: { some: TRACK } },
+      ],
+    },
+  },
+};
 
 /**
  * Datos de otros módulos (empleados de RRHH, pedidos) que Logística lee.
@@ -19,7 +44,7 @@ export class LogisticsSourcesRepository {
 
   findCouriers(tenantId: string) {
     return this.prisma.employee.findMany({
-      where: { tenantId, isActive: true, deletedAt: null, isCourier: true },
+      where: { tenantId, ...COURIER },
       select: {
         id: true,
         firstName: true,
@@ -33,22 +58,13 @@ export class LogisticsSourcesRepository {
     });
   }
 
-  findActiveEmployee(tenantId: string, employeeId: string) {
-    return this.prisma.employee.findFirst({
-      where: { id: employeeId, tenantId, isActive: true },
-      select: { id: true, firstName: true, lastName: true },
-    });
-  }
-
-  /** Un empleado activo habilitado como repartidor. */
+  /** Un empleado activo cuyo usuario puede repartir. */
   findActiveCourier(tenantId: string, employeeId: string) {
     return this.prisma.employee.findFirst({
       where: {
         id: employeeId,
         tenantId,
-        isActive: true,
-        deletedAt: null,
-        isCourier: true,
+        ...COURIER,
       },
       select: { id: true, firstName: true, lastName: true },
     });
