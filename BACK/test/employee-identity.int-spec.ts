@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { randomUUID } from 'node:crypto';
@@ -14,6 +15,7 @@ import { RolesRepository } from '../src/users/repositories/roles.repository';
 import { UsersRepository } from '../src/users/repositories/users.repository';
 import { AccountPolicy } from '../src/users/services/account-policy';
 import { PermissionsResolver } from '../src/users/services/permissions.resolver';
+import { UsersService } from '../src/users/services/users.service';
 import { UserAccountsService } from '../src/users/services/user-accounts.service';
 
 // Una empresa nunca ve ni deduce los usuarios de otra. El nombre de usuario es
@@ -41,16 +43,18 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
   );
   const events = new EventBus(new EventEmitter2());
   const employees = new EmployeesRepository(prisma);
+  const mailer = {
+    assertReady: () => undefined,
+    sendTempPassword: () => Promise.resolve('SENT'),
+  } as never;
+  const accounts = new UsersService(users, roles, events, policy, mailer);
   const access = new AccessRequestsService(
     prisma,
     new AccessRequestsRepository(prisma),
     users,
     roles,
     policy,
-    {
-      assertReady: () => undefined,
-      sendTempPassword: () => Promise.resolve('SENT'),
-    } as never,
+    mailer,
     events,
     employees,
   );
@@ -63,7 +67,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     new HrSourcesRepository(prisma),
   );
   const asA = <T>(fn: () => Promise<T>) => TenantContext.run(tenantA, fn);
-  const dto = (documentNumber: string, email: string) => ({
+  const dto = (documentNumber: string) => ({
     firstName: 'Luis',
     lastName,
     documentType: 'CI' as const,
@@ -71,7 +75,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     birthDate: '1990-05-15',
     hireDate: '2023-01-10',
     baseSalary: 2_500_000,
-    accessEmail: email,
+    requestAccess: true,
   });
   const actorId = randomUUID();
   let emailOfB: string;
@@ -143,7 +147,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     const email = `luis-${randomUUID()}@company.test`;
 
     const { accessRequestId } = await asA(() =>
-      service.create(tenantA, actorId, dto(randomUUID(), email)),
+      service.create(tenantA, actorId, dto(randomUUID())),
     );
     const { userId } = await approve(accessRequestId, email);
 
@@ -153,7 +157,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
 
   it('does not reveal that another company uses the email', async () => {
     const { accessRequestId } = await asA(() =>
-      service.create(tenantA, actorId, dto(randomUUID(), emailOfB)),
+      service.create(tenantA, actorId, dto(randomUUID())),
     );
 
     expect(accessRequestId).not.toBeNull();
@@ -167,24 +171,44 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     expect(request.status).toBe('PENDING');
   });
 
+  it('corrects the email of its own unused accounts only', async () => {
+    const { id } = await asA(() =>
+      accounts.create(tenantA, actorId, {
+        firstName: 'Iris',
+        lastName,
+        email: `iris-${randomUUID()}@company.test`,
+      }),
+    );
+    const correct = (tenantId: string, email: string) =>
+      TenantContext.run(tenantId, () =>
+        accounts.correctEmail(tenantId, actorId, id, { email }),
+      );
+    const right = `iris-${randomUUID()}@company.test`;
+
+    // El correo de otra empresa responde el mensaje genérico del filtro.
+    await expect(correct(tenantA, emailOfB)).rejects.toMatchObject({
+      code: 'P2002',
+    });
+    await expect(correct(tenantB, right)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await correct(tenantA, right);
+    expect((await asA(() => accounts.getById(tenantA, id))).email).toBe(right);
+
+    await asA(() => users.update(tenantA, id, { lastLoginAt: new Date() }));
+    expect(
+      await asA(() =>
+        users.correctUnusedEmail(tenantA, id, { email: `x-${right}` }),
+      ),
+    ).toBe(0);
+  });
+
   it('names the employee who already has the document', async () => {
     const documentNumber = randomUUID();
-    await asA(() =>
-      service.create(
-        tenantA,
-        actorId,
-        dto(documentNumber, `first-${randomUUID()}@company.test`),
-      ),
-    );
+    await asA(() => service.create(tenantA, actorId, dto(documentNumber)));
 
     await expect(
-      asA(() =>
-        service.create(
-          tenantA,
-          actorId,
-          dto(documentNumber, `second-${randomUUID()}@company.test`),
-        ),
-      ),
+      asA(() => service.create(tenantA, actorId, dto(documentNumber))),
     ).rejects.toThrow(
       `Ya hay un empleado con el documento CI ${documentNumber}: Luis ${lastName}`,
     );
