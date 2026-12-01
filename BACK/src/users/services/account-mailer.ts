@@ -1,4 +1,9 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  Injectable,
+  Logger,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { TEMP_PASSWORD_TTL_MS } from '../../common/utils/temp-password.util';
 import { PlatformDeliveryError } from '../../platform-email/platform-delivery';
 import { PlatformEmailService } from '../../platform-email/platform-email.service';
@@ -8,11 +13,9 @@ import { PlatformEmailService } from '../../platform-email/platform-email.servic
 const MAX_WAIT_MS = 15_000;
 
 /** Qué pasó con el correo que lleva la clave temporal. */
-export type TempPasswordDelivery =
-  'SENT' | 'UNKNOWN' | 'FAILED' | 'NOT_CONFIGURED';
+export type TempPasswordDelivery = 'SENT' | 'UNKNOWN' | 'FAILED';
 
-export interface IssuedTempPassword {
-  tempPassword: string;
+export interface SentTempPassword {
   emailDelivery: TempPasswordDelivery;
 }
 
@@ -36,14 +39,24 @@ export class AccountMailer {
 
   constructor(private readonly platformEmail: PlatformEmailService) {}
 
-  /** Nunca lanza: la cuenta ya está guardada y la clave también se muestra. */
+  /**
+   * La clave solo viaja por correo: sin un remitente, la cuenta quedaría sin
+   * forma de entrar. Se llama antes de guardar nada.
+   */
+  assertReady(): void {
+    if (this.platformEmail.isConfigured()) return;
+    throw new UnprocessableEntityException(
+      'El sistema no tiene un correo configurado para enviar la contraseña',
+    );
+  }
+
+  /** Nunca lanza: la cuenta ya está guardada y el correo se puede reenviar. */
   async sendTempPassword(
     tenantId: string,
     recipient: Recipient,
     tempPassword: string,
     reason: 'created' | 'reset',
   ): Promise<TempPasswordDelivery> {
-    if (!this.platformEmail.isConfigured()) return 'NOT_CONFIGURED';
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<TempPasswordDelivery>((resolve) => {
       timer = setTimeout(() => resolve('UNKNOWN'), MAX_WAIT_MS);

@@ -139,6 +139,19 @@ export class UsersRepository {
     return result.count;
   }
 
+  // Con la condición en la consulta: si entra justo en ese momento, gana la persona.
+  async correctUnusedEmail(
+    tenantId: string,
+    id: string,
+    data: Prisma.UserUncheckedUpdateManyInput,
+  ) {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id, tenantId, lastLoginAt: null },
+      data,
+    });
+    return count;
+  }
+
   findRolesForUser(userId: string) {
     return this.prisma.userRole.findMany({
       where: { userId },

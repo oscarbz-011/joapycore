@@ -43,6 +43,11 @@ export class CreateEmployeeDto {
   // Contact
   @ApiPropertyOptional() @IsOptional() @IsString() phone?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() mobilePhone?: string;
+  @ApiPropertyOptional({ description: 'Correo personal del empleado' })
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(320)
+  personalEmail?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() address?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() city?: string;
   @ApiPropertyOptional()
@@ -67,13 +72,6 @@ export class CreateEmployeeDto {
   @ApiPropertyOptional() @IsOptional() @IsString() areaId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() positionId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() managerId?: string;
-  @ApiPropertyOptional({
-    default: false,
-    description: 'Puede ser asignado como repartidor de entregas en Logística',
-  })
-  @IsOptional()
-  @IsBoolean()
-  isCourier?: boolean;
 
   // Payroll
   @ApiProperty() @IsInt() @Min(0) baseSalary: number;
@@ -92,12 +90,11 @@ export class CreateEmployeeDto {
 
   // User account
   @ApiPropertyOptional({
-    description: 'Si viene, se pide acceso al sistema con este correo',
+    description: 'Pide que un administrador le cree la cuenta',
   })
   @IsOptional()
-  @IsEmail()
-  @MaxLength(320)
-  accessEmail?: string;
+  @IsBoolean()
+  requestAccess?: boolean;
 
   @ApiPropertyOptional({ description: 'Nota para quien va a dar el acceso' })
   @IsOptional()

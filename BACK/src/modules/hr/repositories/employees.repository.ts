@@ -102,6 +102,7 @@ export class EmployeesRepository implements EmployeeAccounts {
         lastName: true,
         documentType: true,
         documentNumber: true,
+        personalEmail: true,
         hireDate: true,
         isActive: true,
         userId: true,

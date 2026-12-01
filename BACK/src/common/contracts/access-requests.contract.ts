@@ -9,7 +9,6 @@ export const ACCESS_REQUESTS = Symbol('ACCESS_REQUESTS');
 export interface AccessRequestState {
   id: string;
   status: AccessRequestStatus;
-  email: string;
   note: string | null;
   rejectionReason: string | null;
   createdAt: Date;
@@ -17,12 +16,12 @@ export interface AccessRequestState {
 }
 
 export interface AccessRequests {
-  /** Rechaza si ya hay un pedido pendiente o si el correo ya es de un usuario. */
+  /** Rechaza si ya hay un pedido pendiente. */
   request(
     tx: Prisma.TransactionClient,
     tenantId: string,
     actorId: string,
-    input: { employeeId: string; email: string; note?: string },
+    input: { employeeId: string; note?: string },
   ): Promise<{ id: string }>;
   /** Cancela el pedido pendiente del empleado, si hay uno. */
   cancelPending(

@@ -8,7 +8,7 @@ const SALT_ROUNDS = 10;
 
 /**
  * Una clave temporal y los campos con que se guarda. La clave en sí no se
- * guarda: se muestra una vez y se envía al correo de la cuenta.
+ * guarda ni se muestra: solo se envía al correo de la cuenta.
  */
 export async function newTempPassword() {
   const plain = generateTempPassword();

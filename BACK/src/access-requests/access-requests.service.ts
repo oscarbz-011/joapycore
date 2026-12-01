@@ -26,7 +26,7 @@ import { RolesRepository } from '../users/repositories/roles.repository';
 import { UsersRepository } from '../users/repositories/users.repository';
 import {
   AccountMailer,
-  type IssuedTempPassword,
+  type SentTempPassword,
 } from '../users/services/account-mailer';
 import { AccountPolicy } from '../users/services/account-policy';
 import { newTempPassword } from '../users/services/temp-password';
@@ -82,20 +82,17 @@ export class AccessRequestsService implements AccessRequests {
     tx: Prisma.TransactionClient,
     tenantId: string,
     actorId: string,
-    input: { employeeId: string; email: string; note?: string },
+    input: { employeeId: string; note?: string },
   ) {
     if (await this.repository.findPending(tenantId, input.employeeId, tx)) {
       throw new ConflictException(
         'Este empleado ya tiene una solicitud de acceso pendiente',
       );
     }
-    const email = normalizeEmail(input.email);
-    await this.assertEmailFree(tenantId, email);
     const request = await this.repository.create(
       tenantId,
       {
         employeeId: input.employeeId,
-        email,
         note: input.note?.trim() || undefined,
         requestedById: actorId,
       },
@@ -135,7 +132,6 @@ export class AccessRequestsService implements AccessRequests {
         {
           id: r.id,
           status: r.status,
-          email: r.email,
           note: r.note,
           rejectionReason: r.rejectionReason,
           createdAt: r.createdAt,
@@ -152,7 +148,8 @@ export class AccessRequestsService implements AccessRequests {
     actorId: string,
     id: string,
     dto: ApproveAccessRequestDto,
-  ): Promise<IssuedTempPassword & { userId: string; email: string }> {
+  ): Promise<SentTempPassword & { userId: string; email: string }> {
+    this.mailer.assertReady();
     if (dto.roleIds.length + dto.permissions.length === 0) {
       throw new BadRequestException('Elegí al menos un rol o un permiso');
     }
@@ -246,12 +243,7 @@ export class AccessRequestsService implements AccessRequests {
       temp.plain,
       'created',
     );
-    return {
-      userId: user.id,
-      email,
-      tempPassword: temp.plain,
-      emailDelivery,
-    };
+    return { userId: user.id, email, emailDelivery };
   }
 
   async reject(tenantId: string, actorId: string, id: string, reason: string) {

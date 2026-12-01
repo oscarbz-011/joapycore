@@ -47,7 +47,10 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     users,
     roles,
     policy,
-    { sendTempPassword: () => Promise.resolve('SENT') } as never,
+    {
+      assertReady: () => undefined,
+      sendTempPassword: () => Promise.resolve('SENT'),
+    } as never,
     events,
     employees,
   );

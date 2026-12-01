@@ -26,6 +26,9 @@ import {
   type SessionInvalidateEvent,
 } from '../../../common/events/session-invalidate.event';
 
+const normalizeEmail = (email?: string | null) =>
+  email?.trim().toLowerCase() || null;
+
 @Injectable()
 export class EmployeesService {
   constructor(
@@ -98,6 +101,7 @@ export class EmployeesService {
           maritalStatus: dto.maritalStatus,
           phone: dto.phone,
           mobilePhone: dto.mobilePhone,
+          personalEmail: normalizeEmail(dto.personalEmail),
           address: dto.address,
           city: dto.city,
           emergencyContactName: dto.emergencyContactName,
@@ -105,7 +109,6 @@ export class EmployeesService {
           emergencyContactRelation: dto.emergencyContactRelation,
           hireDate: new Date(dto.hireDate),
           contractType: dto.contractType,
-          isCourier: dto.isCourier ?? false,
           areaId: dto.areaId,
           positionId: dto.positionId,
           managerId: dto.managerId,
@@ -124,13 +127,12 @@ export class EmployeesService {
         module: 'hr',
         action: 'employee.created',
         resourceId: employee.id,
-        after: { employeeNumber, accessRequested: Boolean(dto.accessEmail) },
+        after: { employeeNumber, accessRequested: Boolean(dto.requestAccess) },
       });
 
-      const request = dto.accessEmail
+      const request = dto.requestAccess
         ? await this.access.request(tx, tenantId, actorId, {
             employeeId: employee.id,
-            email: dto.accessEmail,
             note: dto.accessNote,
           })
         : null;
@@ -148,6 +150,9 @@ export class EmployeesService {
       ...(dto.firstName ? { firstName: toTitleCase(dto.firstName) } : {}),
       ...(dto.lastName ? { lastName: toTitleCase(dto.lastName) } : {}),
       ...(dto.birthDate ? { birthDate: new Date(dto.birthDate) } : {}),
+      ...(dto.personalEmail !== undefined
+        ? { personalEmail: normalizeEmail(dto.personalEmail) }
+        : {}),
     });
 
     // Las ventas resuelven la sucursal desde User.branchId, no desde
@@ -221,7 +226,6 @@ export class EmployeesService {
     await this.prisma.$transaction((tx) =>
       this.access.request(tx, tenantId, actorId, {
         employeeId: id,
-        email: dto.email,
         note: dto.note,
       }),
     );

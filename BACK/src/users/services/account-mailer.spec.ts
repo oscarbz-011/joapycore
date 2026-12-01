@@ -71,11 +71,13 @@ describe('AccountMailer', () => {
     expect(sent().html).not.toContain('<img');
   });
 
-  it('says so when there is no sender configured', async () => {
-    platform.isConfigured.mockReturnValue(false);
+  it('is ready only when there is a sender configured', () => {
+    expect(() => mailer.assertReady()).not.toThrow();
 
-    expect(await send()).toBe('NOT_CONFIGURED');
-    expect(platform.sendForTenant).not.toHaveBeenCalled();
+    platform.isConfigured.mockReturnValue(false);
+    expect(() => mailer.assertReady()).toThrow(
+      'no tiene un correo configurado',
+    );
   });
 
   it.each([

@@ -204,7 +204,8 @@ describe('EmployeesService', () => {
 
       const result = await service.create('tenant-1', 'actor-1', {
         ...baseDto,
-        accessEmail: 'ana@company.com',
+        requestAccess: true,
+        personalEmail: ' Ana@Correo.com ',
         accessNote: 'Entra el lunes',
       });
 
@@ -214,9 +215,13 @@ describe('EmployeesService', () => {
         'actor-1',
         {
           employeeId: 'emp-1',
-          email: 'ana@company.com',
           note: 'Entra el lunes',
         },
+      );
+      expect(prisma.employee.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ personalEmail: 'ana@correo.com' }),
+        }),
       );
       expect(prisma.user.create).not.toHaveBeenCalled();
       expect(result).toEqual({
@@ -235,7 +240,7 @@ describe('EmployeesService', () => {
       await expect(
         service.create('tenant-1', 'actor-1', {
           ...baseDto,
-          accessEmail: 'taken@company.com',
+          requestAccess: true,
         }),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(eventEmitter.emit).not.toHaveBeenCalledWith(
@@ -253,7 +258,7 @@ describe('EmployeesService', () => {
       await expect(
         service.create('tenant-1', 'actor-1', {
           ...baseDto,
-          accessEmail: 'new@company.com',
+          requestAccess: true,
         }),
       ).rejects.toThrow(
         new ConflictException(
@@ -413,7 +418,7 @@ describe('EmployeesService', () => {
   // ── acceso al sistema ──────────────────────────────────────────────────────
 
   describe('access to the system', () => {
-    const dto = { email: 'ana@company.com', note: 'Pasó a caja' };
+    const dto = { note: 'Pasó a caja' };
 
     it('shows the last request of each employee', async () => {
       const request = { id: 'request-1', status: 'REJECTED' };

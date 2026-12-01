@@ -29,7 +29,10 @@ import { UserAccountsService } from '../src/users/services/user-accounts.service
 describe('Access requests (PostgreSQL)', () => {
   const prisma = new PrismaService(new ConfigService(process.env));
   const [tenantId, otherTenantId] = [randomUUID(), randomUUID()];
-  const mailer = { sendTempPassword: jest.fn().mockResolvedValue('SENT') };
+  const mailer = {
+    assertReady: jest.fn(),
+    sendTempPassword: jest.fn().mockResolvedValue('SENT'),
+  };
   let hr: EmployeesService;
   let access: AccessRequestsService;
   let owner: string;
@@ -73,7 +76,7 @@ describe('Access requests (PostgreSQL)', () => {
   };
 
   const email = () => `nueva-${randomUUID()}@company.test`;
-  const dto = (accessEmail?: string) => ({
+  const dto = (requestAccess = false) => ({
     firstName: 'ana',
     lastName: 'lópez',
     documentType: 'CI' as const,
@@ -82,17 +85,18 @@ describe('Access requests (PostgreSQL)', () => {
     hireDate: '2026-12-01',
     baseSalary: 2_500_000,
     positionId,
-    ...(accessEmail && { accessEmail, accessNote: 'Entra el lunes' }),
+    personalEmail: 'ana@personal.test',
+    ...(requestAccess && { requestAccess, accessNote: 'Entra el lunes' }),
   });
 
-  /** Da de alta un empleado con su pedido de acceso. */
-  const hire = async (accessEmail = email()) => {
+  /** Da de alta un empleado con su pedido de acceso, y un correo para dárselo. */
+  const hire = async () => {
     const { employee, accessRequestId } = await hr.create(
       tenantId,
       clerk,
-      dto(accessEmail),
+      dto(true),
     );
-    return { employee, id: accessRequestId ?? '', email: accessEmail };
+    return { employee, id: accessRequestId ?? '', email: email() };
   };
 
   const approve = (id: string, address: string, actor = admin) =>
@@ -176,18 +180,20 @@ describe('Access requests (PostgreSQL)', () => {
   });
 
   it('saves the employee without an account and the request for the administrator', async () => {
-    const { employee, id, email: address } = await hire();
+    const { employee, id } = await hire();
 
     expect(employee.userId).toBeNull();
-    expect(await prisma.user.findUnique({ where: { email: address } })).toBe(
-      null,
-    );
     expect(await access.getById(tenantId, id)).toMatchObject({
       status: 'PENDING',
-      email: address,
+      email: null,
       note: 'Entra el lunes',
       requestedBy: { id: clerk },
-      employee: { firstName: 'Ana', lastName: 'López', position: 'VENDEDOR' },
+      employee: {
+        firstName: 'Ana',
+        lastName: 'López',
+        position: 'VENDEDOR',
+        personalEmail: 'ana@personal.test',
+      },
     });
     expect(mailer.sendTempPassword).not.toHaveBeenCalled();
   });
@@ -222,14 +228,13 @@ describe('Access requests (PostgreSQL)', () => {
     expect(after.accessRequest).toMatchObject({ status: 'APPROVED' });
   });
 
-  it('lets the administrator correct the email', async () => {
-    const { id } = await hire();
-    const corrected = email();
+  it('keeps the email the administrator assigned', async () => {
+    const { id, email: assigned } = await hire();
 
-    await approve(id, corrected);
+    await approve(id, assigned);
 
     expect(await access.getById(tenantId, id)).toMatchObject({
-      email: corrected,
+      email: assigned,
     });
   });
 
@@ -288,8 +293,8 @@ describe('Access requests (PostgreSQL)', () => {
     const { employee } = await hr.create(tenantId, clerk, dto());
 
     const results = await Promise.allSettled([
-      hr.requestAccess(tenantId, clerk, employee.id, { email: email() }),
-      hr.requestAccess(tenantId, clerk, employee.id, { email: email() }),
+      hr.requestAccess(tenantId, clerk, employee.id, {}),
+      hr.requestAccess(tenantId, clerk, employee.id, {}),
     ]);
 
     expect(results.map((r) => r.status).sort()).toEqual([
@@ -304,18 +309,16 @@ describe('Access requests (PostgreSQL)', () => {
   });
 
   it('leaves nothing behind when the email is already in use', async () => {
-    const taken = email();
-    const first = await hire(taken);
-    await approve(first.id, taken);
-    const documentNumber = randomUUID();
+    const first = await hire();
+    await approve(first.id, first.email);
+    const { employee, id } = await hire();
 
-    await expect(
-      hr.create(tenantId, clerk, { ...dto(taken), documentNumber }),
-    ).rejects.toThrow('Ese correo ya es de un usuario del sistema');
+    await expect(approve(id, first.email)).rejects.toThrow(
+      'Ese correo ya es de un usuario del sistema',
+    );
 
-    expect(
-      await prisma.employee.count({ where: { tenantId, documentNumber } }),
-    ).toBe(0);
+    expect((await hr.getById(tenantId, employee.id)).userId).toBeNull();
+    expect((await access.getById(tenantId, id)).status).toBe('PENDING');
   });
 
   it('shows HR the reason of a rejection and lets it ask again', async () => {
@@ -329,9 +332,7 @@ describe('Access requests (PostgreSQL)', () => {
       rejectionReason: 'Falta la firma del gerente',
     });
 
-    const again = await hr.requestAccess(tenantId, clerk, employee.id, {
-      email: email(),
-    });
+    const again = await hr.requestAccess(tenantId, clerk, employee.id, {});
     expect(again.accessRequest).toMatchObject({ status: 'PENDING' });
   });
 
@@ -386,7 +387,7 @@ describe('Access requests (PostgreSQL)', () => {
   });
 
   it('never shows or resolves a request of another company', async () => {
-    const { employee, id, email: address } = await hire();
+    const { employee, id } = await hire();
 
     await expect(access.getById(otherTenantId, id)).rejects.toBeInstanceOf(
       NotFoundException,
@@ -395,7 +396,7 @@ describe('Access requests (PostgreSQL)', () => {
       access.reject(otherTenantId, owner, id, 'No'),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      hr.requestAccess(otherTenantId, owner, employee.id, { email: address }),
+      hr.requestAccess(otherTenantId, owner, employee.id, {}),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(await access.list(otherTenantId)).toEqual([]);
     expect(await access.countPending(otherTenantId)).toEqual({ count: 0 });

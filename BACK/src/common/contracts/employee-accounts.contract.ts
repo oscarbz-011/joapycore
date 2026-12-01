@@ -13,6 +13,8 @@ export interface EmployeeForAccess {
   lastName: string;
   documentType: DocumentType;
   documentNumber: string;
+  /** Para usarlo en la cuenta si la empresa no da correos propios. */
+  personalEmail: string | null;
   hireDate: Date;
   isActive: boolean;
   userId: string | null;

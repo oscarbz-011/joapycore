@@ -1,11 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsBoolean,
   IsDateString,
+  IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 import {
@@ -33,6 +34,11 @@ export class UpdateEmployeeDto {
   maritalStatus?: MaritalStatus;
   @ApiPropertyOptional() @IsOptional() @IsString() phone?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() mobilePhone?: string;
+  @ApiPropertyOptional({ description: 'Correo personal del empleado' })
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(320)
+  personalEmail?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsString() address?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() city?: string;
   @ApiPropertyOptional()
@@ -54,12 +60,6 @@ export class UpdateEmployeeDto {
   @ApiPropertyOptional() @IsOptional() @IsString() areaId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() positionId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() managerId?: string;
-  @ApiPropertyOptional({
-    description: 'Puede ser asignado como repartidor de entregas en Logística',
-  })
-  @IsOptional()
-  @IsBoolean()
-  isCourier?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) baseSalary?: number;
   @ApiPropertyOptional({ enum: PaymentMethod })
   @IsOptional()

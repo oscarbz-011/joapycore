@@ -2,8 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   NotFoundException,
   UnauthorizedException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Prisma, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
@@ -49,6 +51,8 @@ describe('UsersService', () => {
     findById: jest.Mock;
     findByEmail: jest.Mock;
     findByEmailInsensitive: jest.Mock;
+    findByEmailInTenant: jest.Mock;
+    correctUnusedEmail: jest.Mock;
     findByIdForAuth: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
@@ -60,7 +64,14 @@ describe('UsersService', () => {
     findManyByIds: jest.Mock;
     findPermissionsByKeys: jest.Mock;
   };
-  let mailer: { sendTempPassword: jest.Mock };
+  let mailer: { assertReady: jest.Mock; sendTempPassword: jest.Mock };
+  const sentPassword = () =>
+    (mailer.sendTempPassword.mock.calls as [unknown, unknown, string][])[0][2];
+  const notReady = () => {
+    mailer.assertReady.mockImplementation(() => {
+      throw new UnprocessableEntityException();
+    });
+  };
   let policy: {
     assertCanManage: jest.Mock;
     assertNotSelf: jest.Mock;
@@ -74,6 +85,8 @@ describe('UsersService', () => {
       findById: jest.fn(),
       findByEmail: jest.fn(),
       findByEmailInsensitive: jest.fn(),
+      findByEmailInTenant: jest.fn().mockResolvedValue(null),
+      correctUnusedEmail: jest.fn().mockResolvedValue(1),
       findByIdForAuth: jest.fn(),
       create: jest.fn(),
       update: jest.fn().mockResolvedValue(1),
@@ -86,7 +99,10 @@ describe('UsersService', () => {
       findPermissionsByKeys: jest.fn(),
     };
 
-    mailer = { sendTempPassword: jest.fn().mockResolvedValue('SENT') };
+    mailer = {
+      assertReady: jest.fn(),
+      sendTempPassword: jest.fn().mockResolvedValue('SENT'),
+    };
     policy = {
       assertCanManage: jest.fn(
         async (tenantId: string, _: string, id: string) => {
@@ -194,18 +210,31 @@ describe('UsersService', () => {
       expect(mailer.sendTempPassword).toHaveBeenCalledWith(
         'tenant-1',
         expect.objectContaining({ id: 'user-2' }),
-        result.tempPassword,
+        expect.any(String),
         'created',
       );
       expect(result.emailDelivery).toBe('SENT');
-      expect(JSON.stringify(usersRepository.create.mock.calls)).not.toContain(
-        result.tempPassword,
-      );
-      expect(JSON.stringify(eventEmitter.emit.mock.calls)).not.toContain(
-        result.tempPassword,
-      );
-      expect(result.tempPassword).toEqual(expect.any(String));
-      expect(result.tempPassword.length).toBeGreaterThanOrEqual(8);
+      expect(sentPassword().length).toBeGreaterThanOrEqual(8);
+      for (const seen of [
+        result,
+        usersRepository.create.mock.calls,
+        eventEmitter.emit.mock.calls,
+      ]) {
+        expect(JSON.stringify(seen)).not.toContain(sentPassword());
+      }
+    });
+
+    it('creates nothing when the password could not be emailed', async () => {
+      notReady();
+
+      await expect(
+        service.create('tenant-1', 'actor-1', {
+          email: 'new@example.com',
+          firstName: 'Jane',
+          lastName: 'Doe',
+        }),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(usersRepository.create).not.toHaveBeenCalled();
     });
 
     it('throws ConflictException if email is already in use', async () => {
@@ -456,7 +485,17 @@ describe('UsersService', () => {
   // ── resetPassword ──────────────────────────────────────────────────────────
 
   describe('resetPassword', () => {
-    it('returns a temp password, sends it and does not store it', async () => {
+    it('leaves the current password alone when there is no way to email the new one', async () => {
+      usersRepository.findById.mockResolvedValue(makeUser());
+      notReady();
+
+      await expect(
+        service.resetPassword('tenant-1', 'actor-1', 'user-1'),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(usersRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('emails a temp password without returning or storing it', async () => {
       usersRepository.findById.mockResolvedValue(makeUser());
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
 
@@ -466,17 +505,16 @@ describe('UsersService', () => {
         'user-1',
       );
 
-      expect(result.tempPassword).toBeDefined();
+      expect(result).toEqual({ emailDelivery: 'SENT' });
       expect(mailer.sendTempPassword).toHaveBeenCalledWith(
         'tenant-1',
         expect.objectContaining({ id: 'user-1' }),
-        result.tempPassword,
+        expect.any(String),
         'reset',
       );
       expect(JSON.stringify(usersRepository.update.mock.calls)).not.toContain(
-        result.tempPassword,
+        sentPassword(),
       );
-      expect(result.tempPassword.length).toBeGreaterThanOrEqual(8);
       expect(usersRepository.update).toHaveBeenCalledWith(
         'tenant-1',
         'user-1',
@@ -493,6 +531,84 @@ describe('UsersService', () => {
       await expect(
         service.resetPassword('tenant-1', 'actor-1', 'ghost'),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  // ── correctEmail ───────────────────────────────────────────────────────────
+
+  describe('correctEmail', () => {
+    const correct = (id = 'user-1') =>
+      service.correctEmail('tenant-1', 'actor-1', id, {
+        email: ' Ana@Company.com ',
+      });
+
+    beforeEach(() => {
+      usersRepository.findById.mockResolvedValue(
+        makeUser({ lastLoginAt: null }),
+      );
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
+    });
+
+    it('moves an unused account to the right address and emails it there', async () => {
+      expect(await correct()).toEqual({ emailDelivery: 'SENT' });
+
+      expect(usersRepository.correctUnusedEmail).toHaveBeenCalledWith(
+        'tenant-1',
+        'user-1',
+        expect.objectContaining({
+          email: 'ana@company.com',
+          passwordHash: 'hashed-temp',
+          mustChangePassword: true,
+          sessionsValidAfter: expect.any(Date),
+        }),
+      );
+      expect(mailer.sendTempPassword).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ email: 'ana@company.com' }),
+        expect.any(String),
+        'created',
+      );
+      expect(JSON.stringify(eventEmitter.emit.mock.calls)).not.toContain(
+        'ana@company.com',
+      );
+    });
+
+    const expectRefused = async (promise: Promise<unknown>) => {
+      await expect(promise).rejects.toBeInstanceOf(HttpException);
+      expect(mailer.sendTempPassword).not.toHaveBeenCalled();
+    };
+
+    it('never takes over an account somebody already used', async () => {
+      usersRepository.findById.mockResolvedValue(
+        makeUser({ lastLoginAt: new Date(), mustChangePassword: true }),
+      );
+
+      await expectRefused(correct());
+      expect(usersRepository.correctUnusedEmail).not.toHaveBeenCalled();
+    });
+
+    it('yields when the person signs in at that moment', async () => {
+      usersRepository.correctUnusedEmail.mockResolvedValue(0);
+
+      await expectRefused(correct());
+    });
+
+    it('rejects an address of another user of the company', async () => {
+      usersRepository.findByEmailInTenant.mockResolvedValue({ id: 'user-9' });
+
+      await expectRefused(correct());
+      expect(usersRepository.findByEmailInTenant).toHaveBeenCalledWith(
+        'tenant-1',
+        'ana@company.com',
+      );
+    });
+
+    it('is not for oneself, nor for accounts out of reach, nor without a sender', async () => {
+      await expectRefused(correct('actor-1'));
+      policy.assertCanManage.mockRejectedValueOnce(new ForbiddenException());
+      await expectRefused(correct());
+      notReady();
+      await expectRefused(correct());
     });
   });
 

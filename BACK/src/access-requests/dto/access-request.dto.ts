@@ -15,7 +15,9 @@ import {
 } from '../../common/constants/permissions.constant';
 
 export class ApproveAccessRequestDto {
-  @ApiProperty({ description: 'El pedido, o corregido por el administrador' })
+  @ApiProperty({
+    description: 'El correo de la cuenta: ahí llega la contraseña temporal',
+  })
   @IsEmail()
   @MaxLength(320)
   email: string;

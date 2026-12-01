@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { AccessRequestsService } from './access-requests.service';
@@ -50,7 +51,7 @@ describe('AccessRequestsService', () => {
   let users: Record<string, jest.Mock>;
   let roles: { findPermissionsByKeys: jest.Mock };
   let policy: { assertCanGrantRoles: jest.Mock; assertCanGrant: jest.Mock };
-  let mailer: { sendTempPassword: jest.Mock };
+  let mailer: { assertReady: jest.Mock; sendTempPassword: jest.Mock };
   let events: { emit: jest.Mock };
   let employees: { findForAccess: jest.Mock; linkUser: jest.Mock };
   let service: AccessRequestsService;
@@ -93,6 +94,7 @@ describe('AccessRequestsService', () => {
       assertCanGrant: jest.fn(),
     };
     mailer = {
+      assertReady: jest.fn(),
       sendTempPassword: jest.fn(() => {
         order.push('mail');
         return Promise.resolve('SENT');
@@ -148,7 +150,6 @@ describe('AccessRequestsService', () => {
   describe('request', () => {
     const input = {
       employeeId: 'emp-1',
-      email: ' Ana@Company.com ',
       note: '  Entra el lunes ',
     };
 
@@ -159,7 +160,6 @@ describe('AccessRequestsService', () => {
         'tenant-1',
         {
           employeeId: 'emp-1',
-          email: 'ana@company.com',
           note: 'Entra el lunes',
           requestedById: 'hr-1',
         },
@@ -174,18 +174,6 @@ describe('AccessRequestsService', () => {
         service.request(tx as never, 'tenant-1', 'hr-1', input),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(repository.create).not.toHaveBeenCalled();
-    });
-
-    it('rejects an email already used, looking only at its own company', async () => {
-      users.findByEmailInTenant.mockResolvedValue({ id: 'user-9' });
-
-      await expect(
-        service.request(tx as never, 'tenant-1', 'hr-1', input),
-      ).rejects.toBeInstanceOf(ConflictException);
-      expect(users.findByEmailInTenant).toHaveBeenCalledWith(
-        'tenant-1',
-        'ana@company.com',
-      );
     });
   });
 
@@ -236,14 +224,18 @@ describe('AccessRequestsService', () => {
       expect(result).toEqual({
         userId: 'user-1',
         email: 'ana@company.com',
-        tempPassword: expect.any(String),
         emailDelivery: 'SENT',
       });
       expect(order).toEqual(['commit', 'mail']);
     });
 
     it('audits who gave what, never the password', async () => {
-      const { tempPassword } = await approve();
+      const result = await approve();
+      const [[, , tempPassword]] = mailer.sendTempPassword.mock.calls as [
+        unknown,
+        unknown,
+        string,
+      ][];
 
       expect(events.emit).toHaveBeenCalledWith('audit.log', {
         tenantId: 'tenant-1',
@@ -260,6 +252,7 @@ describe('AccessRequestsService', () => {
       expect(JSON.stringify(events.emit.mock.calls)).not.toContain(
         tempPassword,
       );
+      expect(JSON.stringify(result)).not.toContain(tempPassword);
     });
 
     it('sends the company nothing but a hint to look again', async () => {
@@ -294,10 +287,26 @@ describe('AccessRequestsService', () => {
       },
     );
 
-    it('rejects an email that is already in use', async () => {
+    it('creates nothing when the password could not be emailed', async () => {
+      mailer.assertReady.mockImplementation(() => {
+        throw new UnprocessableEntityException();
+      });
+
+      await expect(approve()).rejects.toBeInstanceOf(
+        UnprocessableEntityException,
+      );
+      expect(repository.close).not.toHaveBeenCalled();
+      expectNothingDone();
+    });
+
+    it('rejects an email already used, looking only at its own company', async () => {
       users.findByEmailInTenant.mockResolvedValue({ id: 'user-9' });
 
       await expect(approve()).rejects.toBeInstanceOf(ConflictException);
+      expect(users.findByEmailInTenant).toHaveBeenCalledWith(
+        'tenant-1',
+        'ana@company.com',
+      );
       expectNothingDone();
     });
 

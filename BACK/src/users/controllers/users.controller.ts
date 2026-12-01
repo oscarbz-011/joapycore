@@ -11,6 +11,7 @@ import { AssignPermissionsDto } from '../dto/assign-permissions.dto';
 import { AssignUserRolesDto } from '../dto/assign-user-roles.dto';
 import { ChangeEmailDto } from '../dto/change-email.dto';
 import { ChangePasswordDto } from '../dto/change-password.dto';
+import { CorrectEmailDto } from '../dto/correct-email.dto';
 import { CreateUserDto } from '../dto/create-user.dto';
 import { UpdateUserDto } from '../dto/update-user.dto';
 import { UsersService } from '../services/users.service';
@@ -126,7 +127,7 @@ export class UsersController {
   @Post(':id/reset-password')
   @Permissions('users:update')
   @ApiOperation({
-    summary: 'Generate a new temporary password for a user (admin)',
+    summary: 'Email a new temporary password to a user (admin)',
   })
   resetPassword(
     @CurrentTenant() tenantId: string,
@@ -134,6 +135,20 @@ export class UsersController {
     @Param('id') id: string,
   ) {
     return this.usersService.resetPassword(tenantId, user.sub, id);
+  }
+
+  @Post(':id/correct-email')
+  @Permissions('users:update')
+  @ApiOperation({
+    summary: 'Fix the email of an account nobody has used yet (admin)',
+  })
+  correctEmail(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: CorrectEmailDto,
+  ) {
+    return this.usersService.correctEmail(tenantId, user.sub, id, dto);
   }
 
   @Patch(':id/roles')

@@ -30,6 +30,12 @@ describe('JoapyCore API (e2e)', () => {
   const email = `e2e-${randomUUID()}@joapycore.test`;
   let tenantId: string | undefined;
   const emails: { tenantId: string; to: string; text: string }[] = [];
+  /** La clave temporal, que solo está en el último correo. */
+  const emailedPassword = (to: string) => {
+    const sent = emails.at(-1);
+    expect(sent).toMatchObject({ tenantId, to });
+    return /Contraseña temporal: (\S+)/.exec(sent?.text ?? '')?.[1] ?? '';
+  };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -214,7 +220,7 @@ describe('JoapyCore API (e2e)', () => {
       .expect(404);
   });
 
-  it('shows a temporary password once and emails it to the new user', async () => {
+  it('emails a temporary password without ever showing it', async () => {
     const auth = `Bearer ${tokens.accessToken}`;
     const to = `e2e-user-${randomUUID()}@joapycore.test`;
 
@@ -223,25 +229,62 @@ describe('JoapyCore API (e2e)', () => {
       .set('Authorization', auth)
       .send({ firstName: 'Ana', lastName: 'López', email: to })
       .expect(201);
-    const created = res.body as {
-      id: string;
-      tempPassword: string;
-      emailDelivery: string;
-    };
+    const created = res.body as { id: string; emailDelivery: string };
+    const tempPassword = emailedPassword(to);
     expect(created.emailDelivery).toBe('SENT');
-    expect(emails.at(-1)).toMatchObject({ tenantId, to });
-    expect(emails.at(-1)?.text).toContain(created.tempPassword);
+    expect(tempPassword.length).toBeGreaterThanOrEqual(8);
+    expect(JSON.stringify(created)).not.toContain(tempPassword);
 
     const detail = await request(http)
       .get(`/users/${created.id}`)
       .set('Authorization', auth)
       .expect(200);
-    expect(JSON.stringify(detail.body)).not.toContain(created.tempPassword);
+    expect(JSON.stringify(detail.body)).not.toContain(tempPassword);
     const stored = await prisma.user.findUniqueOrThrow({
       where: { id: created.id },
     });
-    expect(JSON.stringify(stored)).not.toContain(created.tempPassword);
+    expect(JSON.stringify(stored)).not.toContain(tempPassword);
     expect(stored.tempPasswordEncrypted).toBeNull();
+
+    const reset = await request(http)
+      .post(`/users/${created.id}/reset-password`)
+      .set('Authorization', auth)
+      .expect(201);
+    expect(reset.body).toEqual({ emailDelivery: 'SENT' });
+  });
+
+  it('corrects the email of an account only until somebody uses it', async () => {
+    const auth = `Bearer ${tokens.accessToken}`;
+    const res = await request(http)
+      .post('/users')
+      .set('Authorization', auth)
+      .send({
+        firstName: 'Iris',
+        lastName: 'Vera',
+        email: `e2e-typo-${randomUUID()}@joapycore.test`,
+      })
+      .expect(201);
+    const { id, email: wrong } = res.body as { id: string; email: string };
+    const wrongPassword = emailedPassword(wrong);
+    const right = `e2e-right-${randomUUID()}@joapycore.test`;
+    const correct = (address: string) =>
+      request(http)
+        .post(`/users/${id}/correct-email`)
+        .set('Authorization', auth)
+        .send({ email: address });
+    const login = (emailOrUsername: string, password: string) =>
+      request(http).post('/auth/login').send({ emailOrUsername, password });
+
+    await request(http).post(`/users/${id}/correct-email`).expect(401);
+    await correct('no-es-un-correo').expect(400);
+    const corrected = await correct(right).expect(201);
+    expect(corrected.body).toEqual({ emailDelivery: 'SENT' });
+
+    const password = emailedPassword(right);
+    await login(wrong, wrongPassword).expect(401);
+    await login(right, wrongPassword).expect(401);
+    await login(right, password).expect(200);
+    await correct(wrong).expect(409);
   });
 
   it('does not let a user administrator reach more than they have', async () => {
@@ -278,11 +321,8 @@ describe('JoapyCore API (e2e)', () => {
         email: `e2e-admin-${randomUUID()}@joapycore.test`,
       })
       .expect(201);
-    const { id, email, tempPassword } = created.body as {
-      id: string;
-      email: string;
-      tempPassword: string;
-    };
+    const { id, email } = created.body as { id: string; email: string };
+    const tempPassword = emailedPassword(email);
     await request(http)
       .patch(`/users/${id}/roles`)
       .set('Authorization', owner)
@@ -390,9 +430,8 @@ describe('JoapyCore API (e2e)', () => {
         email: `e2e-hr-${randomUUID()}@joapycore.test`,
       })
       .expect(201);
-    const account = clerk.body as { id: string; email: string } & {
-      tempPassword: string;
-    };
+    const account = clerk.body as { id: string; email: string };
+    const clerkPassword = emailedPassword(account.email);
     await request(http)
       .patch(`/users/${account.id}/roles`)
       .set('Authorization', owner)
@@ -400,19 +439,19 @@ describe('JoapyCore API (e2e)', () => {
       .expect(200);
     const session = await request(http)
       .post('/auth/login')
-      .send({ emailOrUsername: account.email, password: account.tempPassword })
+      .send({ emailOrUsername: account.email, password: clerkPassword })
       .expect(200);
     const hr = `Bearer ${(session.body as Tokens).accessToken}`;
 
     await request(http)
       .post('/hr/employees')
       .set('Authorization', hr)
-      .send({ ...employee, accessEmail: 'no-es-un-correo' })
+      .send({ ...employee, personalEmail: 'no-es-un-correo' })
       .expect(400);
     const hired = await request(http)
       .post('/hr/employees')
       .set('Authorization', hr)
-      .send({ ...employee, accessEmail: to, accessNote: 'Entra el lunes' })
+      .send({ ...employee, requestAccess: true, accessNote: 'Entra el lunes' })
       .expect(201);
     const { accessRequestId: id } = hired.body as { accessRequestId: string };
     const approval = { email: to, roleIds: [roleId], permissions: [] };
@@ -450,9 +489,8 @@ describe('JoapyCore API (e2e)', () => {
       .set('Authorization', owner)
       .send(approval)
       .expect(200);
-    const { tempPassword } = approved.body as { tempPassword: string };
-    expect(emails.at(-1)).toMatchObject({ tenantId, to });
-    expect(emails.at(-1)?.text).toContain(tempPassword);
+    const tempPassword = emailedPassword(to);
+    expect(JSON.stringify(approved.body)).not.toContain(tempPassword);
     await request(http)
       .post(`/access-requests/${id}/approve`)
       .set('Authorization', owner)

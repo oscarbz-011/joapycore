@@ -98,6 +98,7 @@ describe('AccountPolicy (PostgreSQL)', () => {
     );
     const events = new EventBus(new EventEmitter2());
     users = new UsersService(usersRepository, rolesRepository, events, policy, {
+      assertReady: () => undefined,
       sendTempPassword: () => Promise.resolve('SENT'),
     } as never);
     roles = new RolesService(rolesRepository, events, policy);

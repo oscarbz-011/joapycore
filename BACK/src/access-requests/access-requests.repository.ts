@@ -48,7 +48,6 @@ export class AccessRequestsRepository {
     tenantId: string,
     data: {
       employeeId: string;
-      email: string;
       note?: string;
       requestedById: string;
     },

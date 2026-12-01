@@ -19,6 +19,7 @@ import {
 } from '../../common/events/session-invalidate.event';
 import { AssignUserRolesDto } from '../dto/assign-user-roles.dto';
 import { ChangeEmailDto } from '../dto/change-email.dto';
+import { CorrectEmailDto } from '../dto/correct-email.dto';
 import { ChangePasswordDto } from '../dto/change-password.dto';
 import { CreateUserDto } from '../dto/create-user.dto';
 import { UpdateUserDto } from '../dto/update-user.dto';
@@ -26,7 +27,7 @@ import {
   toSafeUserWithRoles,
   type SafeUserWithRoles,
 } from '../entities/user.entity';
-import { AccountMailer, type IssuedTempPassword } from './account-mailer';
+import { AccountMailer, type SentTempPassword } from './account-mailer';
 import { AccountPolicy, rolePermissionKeys } from './account-policy';
 import { newTempPassword } from './temp-password';
 
@@ -57,7 +58,8 @@ export class UsersService {
     tenantId: string,
     actorId: string,
     dto: CreateUserDto,
-  ): Promise<SafeUserWithRoles & IssuedTempPassword> {
+  ): Promise<SafeUserWithRoles & SentTempPassword> {
+    this.mailer.assertReady();
     const existing = await this.usersRepository.findByEmail(dto.email);
     if (existing) throw new ConflictException('Email already in use');
 
@@ -91,11 +93,7 @@ export class UsersService {
       temp.plain,
       'created',
     );
-    return {
-      ...toSafeUserWithRoles(fullUser),
-      tempPassword: temp.plain,
-      emailDelivery,
-    };
+    return { ...toSafeUserWithRoles(fullUser), emailDelivery };
   }
 
   async update(
@@ -176,7 +174,8 @@ export class UsersService {
     tenantId: string,
     actorId: string,
     id: string,
-  ): Promise<IssuedTempPassword> {
+  ): Promise<SentTempPassword> {
+    this.mailer.assertReady();
     // Con una sesión ajena alcanzaría para quedarse con la cuenta: la propia
     // clave se cambia desde el perfil, que pide la actual.
     this.policy.assertNotSelf(
@@ -207,7 +206,62 @@ export class UsersService {
       temp.plain,
       'reset',
     );
-    return { tempPassword: temp.plain, emailDelivery };
+    return { emailDelivery };
+  }
+
+  /**
+   * Corrige el correo de una cuenta que nadie usó todavía y le manda la clave
+   * ahí. Después del primer ingreso solo lo cambia su dueño: si no, alcanzaría
+   * con cambiarlo para quedarse con la cuenta.
+   */
+  async correctEmail(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    dto: CorrectEmailDto,
+  ): Promise<SentTempPassword> {
+    this.mailer.assertReady();
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'Cambiá tu propio correo desde tu perfil',
+    );
+    const user = await this.policy.assertCanManage(tenantId, actorId, id);
+    const inUse =
+      'La cuenta ya se usó: el correo lo cambia la persona desde su perfil';
+    if (user.lastLoginAt) throw new ConflictException(inUse);
+
+    const email = dto.email.trim().toLowerCase();
+    const holder = await this.usersRepository.findByEmailInTenant(
+      tenantId,
+      email,
+    );
+    if (holder && holder.id !== id) {
+      throw new ConflictException('Ese correo ya es de un usuario del sistema');
+    }
+
+    const temp = await newTempPassword();
+    const corrected = await this.usersRepository.correctUnusedEmail(
+      tenantId,
+      id,
+      { email, ...temp.fields, sessionsValidAfter: new Date() },
+    );
+    if (corrected === 0) throw new ConflictException(inUse);
+    this.invalidateSession({ userId: id });
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'user.email_corrected',
+      resourceId: id,
+    });
+
+    const emailDelivery = await this.mailer.sendTempPassword(
+      tenantId,
+      { ...user, email },
+      temp.plain,
+      'created',
+    );
+    return { emailDelivery };
   }
 
   async assignRoles(
