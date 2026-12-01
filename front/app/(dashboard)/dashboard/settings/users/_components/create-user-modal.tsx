@@ -6,9 +6,9 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { usersApi, type CreateUserPayload, type IssuedTempPassword } from '../../../../../../lib/api/users';
+import { usersApi, type CreateUserPayload, type SentPassword } from '../../../../../../lib/api/users';
 import { Button } from '@/components/ui/button';
-import { TempPasswordNotice } from '@/components/temp-password-notice';
+import { PasswordEmailNotice } from '@/components/password-email-notice';
 import { offeredRoles } from '@/lib/account-policy';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { useHeldPermissions, usePermission } from '@/lib/permissions';
@@ -47,7 +47,7 @@ export function CreateUserModal({ onClose }: Props) {
   const overlayRef = useRef<HTMLDivElement>(null);
 
   const [issued, setIssued] = useState<
-    (IssuedTempPassword & { email: string; warning?: string }) | null
+    (SentPassword & { userId: string; email: string; warning?: string }) | null
   >(null);
   const held = useHeldPermissions();
   const canAssignRoles = usePermission('roles:manage') && held.includes('users:update');
@@ -74,8 +74,7 @@ export function CreateUserModal({ onClose }: Props) {
   const lastName = watch('lastName');
   const usernamePreview = buildUsernamePreview(firstName, lastName);
 
-  // La cuenta ya existe y su clave se muestra una sola vez: si el rol falla se
-  // avisa, sin perder la clave.
+  // La cuenta ya existe: si el rol falla se avisa, no se vuelve a crear.
   async function assignRoles(userId: string, roleIds?: string[]): Promise<string | undefined> {
     if (!roleIds || roleIds.length === 0) return undefined;
     try {
@@ -101,7 +100,7 @@ export function CreateUserModal({ onClose }: Props) {
     onSuccess: ({ user, warning }) => {
       void queryClient.invalidateQueries({ queryKey: ['users'] });
       setIssued({
-        tempPassword: user.tempPassword,
+        userId: user.id,
         emailDelivery: user.emailDelivery,
         email: user.email,
         warning,
@@ -117,21 +116,20 @@ export function CreateUserModal({ onClose }: Props) {
   }
 
   useEffect(() => {
-    // Con la clave a la vista solo se cierra con el botón: no se vuelve a mostrar.
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !issued && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, issued]);
+  }, [onClose]);
 
-  // ── Temp password screen ────────────────────────────────────────────────────
+  // ── Created ────────────────────────────────────────────────────
 
   if (issued) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
         <div className="w-full max-w-sm space-y-4 rounded-2xl bg-card p-6 shadow-xl">
           <p className="text-sm font-semibold text-foreground">Usuario creado con éxito</p>
-          <TempPasswordNotice
-            password={issued.tempPassword}
+          <PasswordEmailNotice
+            userId={issued.userId}
             email={issued.email}
             delivery={issued.emailDelivery}
             warning={issued.warning}
@@ -194,8 +192,7 @@ export function CreateUserModal({ onClose }: Props) {
           {/* Password info */}
           <div className="rounded-lg border border-border bg-muted/30 px-3 py-2.5">
             <p className="text-xs text-muted-foreground">
-              La contraseña temporal se genera automáticamente: se muestra una sola vez al finalizar y se envía a este
-              correo. Válida por 24 horas.
+              La contraseña temporal se genera automáticamente y se envía solo a este correo. Válida por 24 horas.
             </p>
           </div>
 

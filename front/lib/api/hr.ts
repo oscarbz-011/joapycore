@@ -61,12 +61,12 @@ export interface Employee {
   maritalStatus?: MaritalStatus | null;
   phone?: string | null;
   mobilePhone?: string | null;
+  personalEmail?: string | null;
   address?: string | null;
   city?: string | null;
   emergencyContactName?: string | null;
   hireDate: string;
   contractType: ContractType;
-  isCourier: boolean;
   baseSalary: string;
   paymentMethod: PaymentMethod;
   bankName?: string | null;
@@ -92,19 +92,20 @@ export interface CreateEmployeePayload {
   gender?: Gender;
   maritalStatus?: MaritalStatus;
   contractType?: ContractType;
-  isCourier?: boolean;
   paymentMethod?: PaymentMethod;
   nationality?: string;
   phone?: string;
   mobilePhone?: string;
+  /** null lo borra. */
+  personalEmail?: string | null;
   address?: string;
   city?: string;
   areaId?: string;
   positionId?: string;
   managerId?: string;
   branchId?: string;
-  /** Si viene, se pide acceso al sistema con este correo. */
-  accessEmail?: string;
+  /** Pide que un administrador le cree la cuenta. */
+  requestAccess?: boolean;
   accessNote?: string;
   bankName?: string;
   bankAccount?: string;
@@ -190,7 +191,7 @@ export const hrApi = {
   terminateEmployee: (id: string, terminationDate?: string): Promise<Employee> =>
     apiClient.post(`/hr/employees/${id}/terminate`, { terminationDate }).then((r) => r.data),
 
-  requestAccess: (id: string, dto: { email: string; note?: string }): Promise<Employee> =>
+  requestAccess: (id: string, dto: { note?: string }): Promise<Employee> =>
     apiClient.post(`/hr/employees/${id}/access-request`, dto).then((r) => r.data),
 
   cancelAccessRequest: (id: string): Promise<Employee> =>

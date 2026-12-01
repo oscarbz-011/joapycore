@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { employeeAccess } from '@/lib/access-requests';
@@ -18,33 +17,10 @@ export function useCanResolveAccess() {
   return RESOLVE_ACCESS_PERMISSIONS.every((p) => held.includes(p));
 }
 
-/** Correo y nota del pedido, para el alta y para quien ya trabaja. */
-export function AccessFields({
-  email,
-  note,
-  onEmail,
-  onNote,
-}: {
-  email: string;
-  note: string;
-  onEmail: (value: string) => void;
-  onNote: (value: string) => void;
-}) {
+/** La nota del pedido, para el alta y para quien ya trabaja. */
+export function AccessFields({ note, onNote }: { note: string; onNote: (value: string) => void }) {
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5">
-        <Label htmlFor="access-email">
-          Correo <span className="text-destructive">*</span>
-        </Label>
-        <Input
-          id="access-email"
-          type="email"
-          required
-          value={email}
-          onChange={(e) => onEmail(e.target.value)}
-          placeholder="empleado@empresa.com"
-        />
-      </div>
       <div className="space-y-1.5">
         <Label htmlFor="access-note">Nota para el administrador</Label>
         <Textarea
@@ -56,8 +32,8 @@ export function AccessFields({
         />
       </div>
       <p className="text-xs text-muted-foreground">
-        Un administrador recibe la solicitud, crea la cuenta y elige qué puede hacer según el puesto. La contraseña le
-        llega al empleado por correo.
+        Un administrador recibe la solicitud, le asigna el correo de la cuenta y elige qué puede hacer según el puesto.
+        La contraseña le llega al empleado a ese correo.
       </p>
     </div>
   );
@@ -69,7 +45,6 @@ export function AccessSection({ employee }: { employee: Employee }) {
   const canResolve = useCanResolveAccess();
   const access = employeeAccess(employee);
   const [asking, setAsking] = useState(false);
-  const [email, setEmail] = useState(access.kind === 'rejected' ? access.request.email : '');
   const [note, setNote] = useState('');
 
   const onSuccess = () => {
@@ -79,8 +54,7 @@ export function AccessSection({ employee }: { employee: Employee }) {
     void queryClient.invalidateQueries({ queryKey: ['access-requests'] });
   };
   const request = useMutation({
-    mutationFn: () =>
-      hrApi.requestAccess(employee.id, { email: email.trim(), note: note.trim() || undefined }),
+    mutationFn: () => hrApi.requestAccess(employee.id, { note: note.trim() || undefined }),
     onSuccess,
   });
   const cancel = useMutation({ mutationFn: () => hrApi.cancelAccessRequest(employee.id), onSuccess });
@@ -98,7 +72,7 @@ export function AccessSection({ employee }: { employee: Employee }) {
           {access.kind === 'granted' && <p className="text-sm text-muted-foreground">{access.email}</p>}
           {access.kind === 'pending' && (
             <p className="text-sm text-muted-foreground">
-              Un administrador tiene que crear la cuenta de {access.request.email}.
+              Un administrador tiene que crearle la cuenta.
             </p>
           )}
           {access.kind === 'rejected' && (
@@ -148,7 +122,7 @@ export function AccessSection({ employee }: { employee: Employee }) {
             request.mutate();
           }}
         >
-          <AccessFields email={email} note={note} onEmail={setEmail} onNote={setNote} />
+          <AccessFields note={note} onNote={setNote} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" disabled={request.isPending} onClick={() => setAsking(false)}>
               Volver

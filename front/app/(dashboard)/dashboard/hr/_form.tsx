@@ -42,8 +42,8 @@ const MARITAL_LABELS: Record<string, string> = {
 const EMPTY_FORM: CreateEmployeePayload = {
   firstName: '', lastName: '', documentType: 'CI', documentNumber: '',
   birthDate: '', gender: undefined, nationality: '', maritalStatus: undefined,
-  phone: '', mobilePhone: '', address: '', city: '',
-  hireDate: '', contractType: 'PERMANENT', isCourier: false, areaId: undefined, positionId: undefined,
+  phone: '', mobilePhone: '', personalEmail: '', address: '', city: '',
+  hireDate: '', contractType: 'PERMANENT', areaId: undefined, positionId: undefined,
   branchId: undefined,
   baseSalary: 0, paymentMethod: 'BANK_TRANSFER', bankName: '', bankAccount: '',
 };
@@ -64,11 +64,11 @@ function fromEmployee(e: Employee): CreateEmployeePayload {
     maritalStatus: e.maritalStatus ?? undefined,
     phone: e.phone ?? '',
     mobilePhone: e.mobilePhone ?? '',
+    personalEmail: e.personalEmail ?? '',
     address: e.address ?? '',
     city: e.city ?? '',
     hireDate: toDateInput(e.hireDate),
     contractType: e.contractType,
-    isCourier: e.isCourier,
     areaId: e.area?.id ?? undefined,
     positionId: e.position?.id ?? undefined,
     branchId: e.branch?.id ?? undefined,
@@ -150,11 +150,12 @@ export function EmployeeForm({ initial, onDone }: Props) {
         nationality: form.nationality?.trim() || undefined,
         phone: form.phone?.trim() || undefined,
         mobilePhone: form.mobilePhone?.trim() || undefined,
+        personalEmail: form.personalEmail?.trim() || (initial ? null : undefined),
         address: form.address?.trim() || undefined,
         city: form.city?.trim() || undefined,
         bankName: form.bankName?.trim() || undefined,
         bankAccount: form.bankAccount?.trim() || undefined,
-        accessEmail: !initial && needsAccess ? form.accessEmail?.trim() || undefined : undefined,
+        requestAccess: !initial && needsAccess ? true : undefined,
         accessNote: !initial && needsAccess ? form.accessNote?.trim() || undefined : undefined,
       };
       return initial
@@ -280,6 +281,17 @@ export function EmployeeForm({ initial, onDone }: Props) {
               <Input value={form.mobilePhone ?? ''} onChange={(e) => set('mobilePhone', e.target.value)} placeholder="0981 000 000" />
             </div>
             <div className="space-y-1.5">
+              <Label htmlFor="personal-email">Correo personal</Label>
+              <Input
+                id="personal-email"
+                type="email"
+                maxLength={320}
+                value={form.personalEmail ?? ''}
+                onChange={(e) => set('personalEmail', e.target.value)}
+                placeholder="jose@correo.com"
+              />
+            </div>
+            <div className="space-y-1.5">
               <Label>Dirección</Label>
               <Input value={form.address ?? ''} onChange={(e) => set('address', e.target.value)} placeholder="Av. Mariscal López 1234" />
             </div>
@@ -354,18 +366,6 @@ export function EmployeeForm({ initial, onDone }: Props) {
             </div>
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2.5">
-            <input
-              type="checkbox"
-              checked={form.isCourier ?? false}
-              onChange={(e) => set('isCourier', e.target.checked)}
-              className="h-4 w-4 rounded border-border accent-primary"
-            />
-            <span className="text-sm font-medium text-foreground">Repartidor</span>
-          </label>
-          <p className="ml-[26px] -mt-2 text-xs text-muted-foreground/70">
-            Aparece como opción al asignar entregas en Logística — no marcar para vendedores, analistas u otro personal que no reparte.
-          </p>
         </section>
 
         {/* Nómina */}
@@ -410,9 +410,7 @@ export function EmployeeForm({ initial, onDone }: Props) {
             </label>
             {needsAccess && (
               <AccessFields
-                email={form.accessEmail ?? ''}
                 note={form.accessNote ?? ''}
-                onEmail={(v) => set('accessEmail', v)}
                 onNote={(v) => set('accessNote', v)}
               />
             )}

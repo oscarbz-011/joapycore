@@ -1,4 +1,4 @@
-import type { TempPasswordDelivery } from './api/users';
+import type { PasswordDelivery } from './api/users';
 import { ALL_PERMISSIONS } from './permissions';
 
 const CATALOG = new Set<string>(ALL_PERMISSIONS.map((p) => p.key));
@@ -36,23 +36,21 @@ export function offeredRoles<T extends RoleLike & { id: string }>(
 }
 
 export function deliveryMessage(
-  delivery: TempPasswordDelivery | undefined,
+  delivery: PasswordDelivery | undefined,
   email: string,
 ): { ok: boolean; text: string } {
   switch (delivery) {
     case 'SENT':
-      return { ok: true, text: `También se envió a ${email}.` };
+      return {
+        ok: true,
+        text: `Se envió una contraseña temporal a ${email}. Vence en 24 horas y hay que cambiarla al ingresar.`,
+      };
     case 'UNKNOWN':
       return {
         ok: false,
-        text: `No se pudo confirmar si el correo a ${email} salió. Copiala por si no le llega.`,
-      };
-    case 'NOT_CONFIGURED':
-      return {
-        ok: false,
-        text: 'No se envió por correo porque el sistema no tiene un remitente configurado. Pasásela vos.',
+        text: `No se pudo confirmar si el correo a ${email} salió. Si no le llega, reenvialo: la contraseña anterior deja de servir.`,
       };
     default:
-      return { ok: false, text: `No se pudo enviar a ${email}. Copiala y pasásela vos.` };
+      return { ok: false, text: `No se pudo enviar el correo a ${email}. Revisá la dirección y reenvialo.` };
   }
 }

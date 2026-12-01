@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UserDetailPanel } from '@/app/(dashboard)/dashboard/settings/users/_components/user-detail-panel';
-import { TempPasswordNotice } from '@/components/temp-password-notice';
+import { PasswordEmailNotice } from '@/components/password-email-notice';
 import { canGrant, canGrantRole, deliveryMessage, offeredRoles } from './account-policy';
 import type { UserResponse } from './api/users';
 
@@ -16,7 +16,7 @@ const role = (id: string, keys: string[], isSystem = false) => ({
 
 const state = vi.hoisted(() => ({
   permissions: [] as string[],
-  issued: undefined as { tempPassword: string; emailDelivery: 'SENT' } | undefined,
+  issued: undefined as { emailDelivery: 'SENT' | 'FAILED' } | undefined,
   roles: [] as unknown[],
 }));
 
@@ -64,33 +64,37 @@ describe('canGrant', () => {
   });
 });
 
-describe('TempPasswordNotice', () => {
-  const render = (delivery?: 'SENT' | 'UNKNOWN' | 'FAILED' | 'NOT_CONFIGURED', warning?: string) =>
+describe('PasswordEmailNotice', () => {
+  const render = (delivery?: 'SENT' | 'UNKNOWN' | 'FAILED', warning?: string) =>
     renderToStaticMarkup(
-      createElement(TempPasswordNotice, {
-        password: 'Tmp-1',
-        email: 'ana@company.com',
-        delivery,
-        warning,
-      }),
+      createElement(PasswordEmailNotice, { userId: 'u1', email: 'ana@company.com', delivery, warning }),
     );
 
-  it('shows the password and says it is the only time', () => {
+  beforeEach(() => {
+    state.issued = undefined;
+  });
+
+  it('says where it was sent, with nothing to copy or resend', () => {
     const html = render('SENT');
 
-    expect(html).toContain('Tmp-1');
-    expect(html).toContain('no se vuelve a mostrar');
-    expect(html).toContain('También se envió a ana@company.com.');
+    expect(html).toContain('Se envió una contraseña temporal a ana@company.com');
+    expect(html).not.toContain('Reenviar');
   });
 
   it.each([
     ['UNKNOWN', 'No se pudo confirmar'],
     ['FAILED', 'No se pudo enviar'],
-    ['NOT_CONFIGURED', 'no tiene un remitente configurado'],
     [undefined, 'No se pudo enviar'],
-  ] as const)('tells the truth when the email did not go out: %s', (delivery, text) => {
+  ] as const)('tells the truth when the email did not go out, and offers it again: %s', (delivery, text) => {
     expect(render(delivery)).toContain(text);
+    expect(render(delivery)).toContain('Reenviar contraseña');
     expect(deliveryMessage(delivery, 'ana@company.com').ok).toBe(false);
+  });
+
+  it('shows the result of sending it again', () => {
+    state.issued = { emailDelivery: 'SENT' };
+
+    expect(render('FAILED')).toContain('Se envió una contraseña temporal');
   });
 
   it('adds what was left undone', () => {
@@ -109,6 +113,7 @@ describe('UserDetailPanel', () => {
     status: 'ACTIVE',
     mustChangePassword: true,
     tempPasswordExpiresAt: '2999-01-01T00:00:00.000Z',
+    lastLoginAt: '2026-11-01T00:00:00.000Z',
     tenantId: 't1',
     roles: [{ id: 'seller', name: 'Vendedor', isSystem: false }],
     extraPermissions: [],
@@ -123,7 +128,7 @@ describe('UserDetailPanel', () => {
         onClose: () => undefined,
       }),
     );
-  const actions = ['Desactivar', 'Generar nueva contraseña', 'Permisos adicionales'];
+  const actions = ['Desactivar', 'Enviar nueva contraseña', 'Permisos adicionales'];
 
   beforeEach(() => {
     state.permissions = ['users:read', 'users:update', 'users:deactivate', 'roles:manage', 'sales:read'];
@@ -155,10 +160,17 @@ describe('UserDetailPanel', () => {
     for (const action of actions) expect(html).not.toContain(action);
   });
 
-  it('shows the new password right after generating it', () => {
-    state.issued = { tempPassword: 'Tmp-New1', emailDelivery: 'SENT' };
+  it('says where the new password went', () => {
+    state.issued = { emailDelivery: 'SENT' };
 
-    expect(render()).toContain('Tmp-New1');
+    expect(render()).toContain('Se envió una contraseña temporal a ana@company.com');
+  });
+
+  it('lets the email be corrected only until the first sign in', () => {
+    expect(render({ lastLoginAt: null })).toContain('user-email');
+    expect(render()).not.toContain('user-email');
+    expect(render({ lastLoginAt: null, extraPermissions: ['reports:read'] })).not.toContain('user-email');
+    expect(render({ lastLoginAt: null }, 'u1')).not.toContain('user-email');
   });
 
   it('only offers each action to who has its permission', () => {

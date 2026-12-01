@@ -32,6 +32,7 @@ const user: UserResponse = {
   status: 'ACTIVE',
   mustChangePassword: false,
   tempPasswordExpiresAt: null,
+  lastLoginAt: null,
   tenantId: 'tenant-1',
   roles: [],
   extraPermissions: [],

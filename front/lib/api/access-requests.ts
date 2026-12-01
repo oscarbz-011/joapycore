@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { IssuedTempPassword } from './users';
+import type { SentPassword } from './users';
 
 export type AccessRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
@@ -16,6 +16,7 @@ export interface AccessRequestEmployee {
   lastName: string;
   documentType: 'CI' | 'RUC' | 'PASSPORT';
   documentNumber: string;
+  personalEmail: string | null;
   hireDate: string;
   isActive: boolean;
   position: string | null;
@@ -26,7 +27,8 @@ export interface AccessRequestEmployee {
 export interface AccessRequest {
   id: string;
   status: AccessRequestStatus;
-  email: string;
+  /** El de la cuenta: lo asigna quien aprueba. */
+  email: string | null;
   note: string | null;
   rejectionReason: string | null;
   createdAt: string;
@@ -41,7 +43,6 @@ export interface AccessRequest {
 export interface EmployeeAccessRequest {
   id: string;
   status: AccessRequestStatus;
-  email: string;
   note: string | null;
   rejectionReason: string | null;
   createdAt: string;
@@ -70,7 +71,7 @@ export const accessRequestsApi = {
   approve: (
     id: string,
     dto: ApproveAccessRequest,
-  ): Promise<IssuedTempPassword & { userId: string; email: string }> =>
+  ): Promise<SentPassword & { userId: string; email: string }> =>
     apiClient.post(`/access-requests/${id}/approve`, dto).then((r) => r.data),
 
   reject: (id: string, reason: string): Promise<AccessRequest> =>

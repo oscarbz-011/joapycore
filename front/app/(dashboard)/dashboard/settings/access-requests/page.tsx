@@ -25,7 +25,6 @@ const SORT = {
   position: (r: AccessRequest) => r.employee?.position ?? '',
   area: (r: AccessRequest) => r.employee?.area ?? '',
   branch: (r: AccessRequest) => r.employee?.branch ?? '',
-  email: (r: AccessRequest) => r.email,
   requestedBy: (r: AccessRequest) => fullName(r.requestedBy),
   createdAt: (r: AccessRequest) => new Date(r.createdAt),
   status: (r: AccessRequest) => ACCESS_STATUS_LABEL[r.status],
@@ -66,7 +65,7 @@ export default function AccessRequestsPage() {
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Solicitudes de acceso</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Empleados que RRHH cargó y necesitan entrar al sistema. Vos creás la cuenta y elegís qué pueden hacer.
+            Empleados que RRHH cargó y necesitan entrar al sistema. Vos les asignás el correo de la cuenta y elegís qué pueden hacer.
           </p>
         </div>
         <Select value={filter} onValueChange={(v) => v && setFilter(v as Filter)}>
@@ -110,7 +109,6 @@ export default function AccessRequestsPage() {
                     <SortableHeader label="Puesto" sortKey="position" sort={sort} onSort={toggle} />
                     <SortableHeader label="Área" sortKey="area" sort={sort} onSort={toggle} />
                     <SortableHeader label="Sucursal" sortKey="branch" sort={sort} onSort={toggle} />
-                    <SortableHeader label="Correo" sortKey="email" sort={sort} onSort={toggle} />
                     <SortableHeader label="Pidió" sortKey="requestedBy" sort={sort} onSort={toggle} />
                     <SortableHeader label="Fecha" sortKey="createdAt" sort={sort} onSort={toggle} />
                     <SortableHeader label="Estado" sortKey="status" sort={sort} onSort={toggle} />
@@ -124,7 +122,6 @@ export default function AccessRequestsPage() {
                       <td className="px-4 py-3 text-muted-foreground">{request.employee?.position ?? '—'}</td>
                       <td className="px-4 py-3 text-muted-foreground">{request.employee?.area ?? '—'}</td>
                       <td className="px-4 py-3 text-muted-foreground">{request.employee?.branch ?? '—'}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{request.email}</td>
                       <td className="px-4 py-3 text-muted-foreground">{fullName(request.requestedBy)}</td>
                       <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
                         {formatDate(request.createdAt)}

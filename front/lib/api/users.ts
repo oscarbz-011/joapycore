@@ -10,6 +10,7 @@ export interface UserResponse {
   status: 'ACTIVE' | 'INACTIVE';
   mustChangePassword: boolean;
   tempPasswordExpiresAt: string | null;
+  lastLoginAt: string | null;
   tenantId: string;
   roles: Array<{ id: string; name: string; isSystem: boolean }>;
   extraPermissions: string[];
@@ -18,11 +19,10 @@ export interface UserResponse {
 }
 
 /** Qué pasó con el correo que lleva la clave temporal. */
-export type TempPasswordDelivery = 'SENT' | 'UNKNOWN' | 'FAILED' | 'NOT_CONFIGURED';
+export type PasswordDelivery = 'SENT' | 'UNKNOWN' | 'FAILED';
 
-export interface IssuedTempPassword {
-  tempPassword: string;
-  emailDelivery: TempPasswordDelivery;
+export interface SentPassword {
+  emailDelivery: PasswordDelivery;
 }
 
 export interface CreateUserPayload {
@@ -117,7 +117,7 @@ export const usersApi = {
   getById: (id: string): Promise<UserResponse> =>
     apiClient.get(`/users/${id}`).then((r) => r.data),
 
-  create: (dto: CreateUserPayload): Promise<UserResponse & IssuedTempPassword> =>
+  create: (dto: CreateUserPayload): Promise<UserResponse & SentPassword> =>
     apiClient.post('/users', dto).then((r) => r.data),
 
   deactivate: (id: string): Promise<UserResponse> =>
@@ -126,8 +126,12 @@ export const usersApi = {
   reactivate: (id: string): Promise<UserResponse> =>
     apiClient.patch(`/users/${id}/reactivate`).then((r) => r.data),
 
-  resetPassword: (id: string): Promise<IssuedTempPassword> =>
+  resetPassword: (id: string): Promise<SentPassword> =>
     apiClient.post(`/users/${id}/reset-password`).then((r) => r.data),
+
+  /** Solo mientras nadie entró con la cuenta; manda una contraseña nueva. */
+  correctEmail: (id: string, email: string): Promise<SentPassword> =>
+    apiClient.post(`/users/${id}/correct-email`, { email }).then((r) => r.data),
 
   assignRoles: (id: string, roleIds: string[]): Promise<UserResponse> =>
     apiClient.patch(`/users/${id}/roles`, { roleIds }).then((r) => r.data),

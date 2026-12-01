@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { PasswordEmailNotice } from '@/components/password-email-notice';
 import { PermissionPicker } from '@/components/settings/permission-picker';
-import { TempPasswordNotice } from '@/components/temp-password-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -62,7 +62,8 @@ function Summary({ request }: { request: AccessRequest }) {
           label="Documento"
           value={employee && `${DOCUMENT_LABEL[employee.documentType]} ${employee.documentNumber}`}
         />
-        <Datum label="Correo" value={request.email} />
+        <Datum label="Correo personal" value={employee?.personalEmail} />
+        {request.email && <Datum label="Correo de la cuenta" value={request.email} />}
         <Datum label="Pidió" value={`${fullName(request.requestedBy)} · ${formatDateTime(request.createdAt)}`} />
         {request.resolvedBy && request.resolvedAt && (
           <Datum
@@ -90,7 +91,7 @@ function Summary({ request }: { request: AccessRequest }) {
 export function AccessRequestDetail({ request, onDone }: { request: AccessRequest; onDone: () => void }) {
   const queryClient = useQueryClient();
   const held = useHeldPermissions();
-  const [email, setEmail] = useState(request.email);
+  const [email, setEmail] = useState('');
   const [roleIds, setRoleIds] = useState<Set<string>>(new Set());
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [rejecting, setRejecting] = useState(false);
@@ -142,8 +143,8 @@ export function AccessRequestDetail({ request, onDone }: { request: AccessReques
     return (
       <section className={`${SECTION} space-y-4`}>
         <h2 className="text-lg font-semibold text-foreground">{employeeName(request)} ya tiene acceso</h2>
-        <TempPasswordNotice
-          password={approve.data.tempPassword}
+        <PasswordEmailNotice
+          userId={approve.data.userId}
           email={approve.data.email}
           delivery={approve.data.emailDelivery}
         />
@@ -152,6 +153,7 @@ export function AccessRequestDetail({ request, onDone }: { request: AccessReques
     );
   }
 
+  const personalEmail = request.employee?.personalEmail;
   const busy = approve.isPending || reject.isPending;
   const failure = approve.error ?? reject.error;
 
@@ -170,18 +172,25 @@ export function AccessRequestDetail({ request, onDone }: { request: AccessReques
           <section className={SECTION}>
             <h3 className={TITLE}>Cuenta</h3>
             <div className="max-w-md space-y-1.5">
-              <Label htmlFor="access-email">Correo</Label>
+              <Label htmlFor="access-email">
+                Correo de la cuenta <span className="text-destructive">*</span>
+              </Label>
               <Input
                 id="access-email"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="empleado@empresa.com"
               />
               <p className="text-xs text-muted-foreground">
-                Corregilo si hace falta. El usuario se genera con su nombre y la contraseña temporal se envía a este
-                correo.
+                Con este correo ingresa, y ahí le llega la contraseña temporal. El usuario se genera con su nombre.
               </p>
+              {personalEmail && email.trim() !== personalEmail && (
+                <Button type="button" variant="outline" size="sm" onClick={() => setEmail(personalEmail)}>
+                  Usar el correo personal
+                </Button>
+              )}
             </div>
           </section>
 

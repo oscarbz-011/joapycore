@@ -49,7 +49,7 @@ vi.mock('@tanstack/react-query', () => ({
           ],
   }),
   useQueryClient: () => ({ invalidateQueries: () => Promise.resolve() }),
-  useMutation: () => ({ isPending: false, error: null, data: state.approved, mutate: () => undefined }),
+  useMutation: () => ({ isPending: false, isError: false, error: null, data: state.approved, mutate: () => undefined }),
 }));
 
 beforeEach(() => {
@@ -60,7 +60,6 @@ beforeEach(() => {
 const latest = (props: Partial<EmployeeAccessRequest> = {}): EmployeeAccessRequest => ({
   id: 'req-1',
   status: 'PENDING',
-  email: 'ana@company.com',
   note: null,
   rejectionReason: null,
   createdAt: '2026-11-30T12:00:00.000Z',
@@ -118,7 +117,7 @@ describe('AccessRequestDetail', () => {
   const request: AccessRequest = {
     id: 'req-1',
     status: 'PENDING',
-    email: 'ana@company.com',
+    email: null,
     note: 'Entra el lunes',
     rejectionReason: null,
     createdAt: '2026-11-30T12:00:00.000Z',
@@ -132,6 +131,7 @@ describe('AccessRequestDetail', () => {
       lastName: 'López',
       documentType: 'CI',
       documentNumber: '1234567',
+      personalEmail: 'ana@personal.com',
       hireDate: '2026-12-01T00:00:00.000Z',
       isActive: true,
       position: 'VENDEDOR',
@@ -175,14 +175,24 @@ describe('AccessRequestDetail', () => {
     if (status === 'REJECTED') expect(html).toContain('Falta una firma');
   });
 
-  it('shows the password once the account is created', () => {
-    state.approved = { tempPassword: 'Tmp-1', email: 'otra@company.com', emailDelivery: 'SENT' };
+  it('says where the password went once the account is created', () => {
+    state.approved = { userId: 'u1', email: 'otra@company.com', emailDelivery: 'SENT' };
 
     const html = render();
 
     expect(html).toContain('Ana López ya tiene acceso');
-    expect(html).toContain('Tmp-1');
-    expect(html).toContain('También se envió a otra@company.com.');
+    expect(html).toContain('Se envió una contraseña temporal a otra@company.com');
+  });
+
+  it('asks for the account email, offering the personal one without choosing it', () => {
+    const html = render();
+
+    expect(html).toContain('Correo de la cuenta');
+    expect(html).toContain('ana@personal.com');
+    expect(html).toContain('Usar el correo personal');
+    expect(html).not.toContain('value="ana@personal.com"');
+    const without = render({ employee: { ...request.employee!, personalEmail: null } });
+    expect(without).not.toContain('Usar el correo personal');
   });
 
   it('survives an employee record that is gone', () => {

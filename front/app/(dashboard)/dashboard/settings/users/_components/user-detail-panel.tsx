@@ -9,7 +9,10 @@ import { PermissionPicker } from '@/components/settings/permission-picker';
 import { useHeldPermissions, usePermission } from '@/lib/permissions';
 import { canGrant, offeredRoles, roleKeys } from '@/lib/account-policy';
 import { apiErrorMessage } from '@/lib/api/api-error';
-import { TempPasswordNotice } from '@/components/temp-password-notice';
+import { PasswordEmailNotice } from '@/components/password-email-notice';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { UserStatusBadge } from './user-status-badge';
 
 interface Props {
@@ -136,7 +139,15 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
     onSuccess: invalidate,
   });
 
-  const issued = resetPasswordMutation.data;
+  const [newEmail, setNewEmail] = useState(user.email);
+  const correctEmailMutation = useMutation({
+    mutationFn: () => usersApi.correctEmail(user.id, newEmail.trim()),
+    onSuccess: invalidate,
+  });
+
+  const sent = correctEmailMutation.data ?? resetPasswordMutation.data;
+  // El correo mal escrito se corrige hasta el primer ingreso; después es de la persona.
+  const neverUsed = !effectiveUser.lastLoginAt;
 
   const assignRolesMutation = useMutation({
     mutationFn: (roleIds: string[]) => usersApi.assignRoles(user.id, roleIds),
@@ -153,6 +164,7 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
     deactivateMutation,
     reactivateMutation,
     resetPasswordMutation,
+    correctEmailMutation,
     assignRolesMutation,
     setPermissionsMutation,
   ].find((mutation) => mutation.isError)?.error;
@@ -180,7 +192,7 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
               <p className="font-semibold text-foreground">
                 {user.firstName} {user.lastName}
               </p>
-              <p className="text-xs text-muted-foreground">{user.email}</p>
+              <p className="text-xs text-muted-foreground">{effectiveUser.email}</p>
               {user.username && (
                 <p className="text-xs text-muted-foreground/60">@{user.username}</p>
               )}
@@ -252,12 +264,12 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
             <div className="border-b border-border px-6 py-4">
               <p className="text-sm font-semibold text-foreground">Contraseña</p>
 
-              {issued ? (
+              {sent ? (
                 <div className="mt-2">
-                  <TempPasswordNotice
-                    password={issued.tempPassword}
-                    email={user.email}
-                    delivery={issued.emailDelivery}
+                  <PasswordEmailNotice
+                    userId={user.id}
+                    email={effectiveUser.email}
+                    delivery={sent.emailDelivery}
                   />
                 </div>
               ) : effectiveUser.mustChangePassword ? (
@@ -269,27 +281,56 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
                   </p>
                   <p className="mt-0.5 text-[11px] text-muted-foreground/60">
                     {tempPasswordExpired
-                      ? 'Generá una nueva para que el usuario pueda acceder.'
-                      : 'Se mostró una sola vez, al generarla.'}
+                      ? 'Enviale una nueva para que pueda ingresar.'
+                      : 'Está en el correo que recibió.'}
                   </p>
                 </div>
               ) : null}
 
               <p className="mt-3 text-xs text-muted-foreground">
-                {effectiveUser.mustChangePassword
-                  ? 'Podés generar una contraseña nueva si el usuario perdió el acceso.'
-                  : 'Genera una contraseña temporal que el usuario deberá cambiar al ingresar. Válida por 24 horas.'}{' '}
-                Se muestra una vez y se envía a {user.email}.
+                Envía una contraseña temporal a {effectiveUser.email}. Vence en 24 horas, hay que cambiarla al ingresar
+                y la anterior deja de servir.
               </p>
               <button
                 type="button"
-                onClick={() => resetPasswordMutation.mutate()}
+                onClick={() => {
+                  correctEmailMutation.reset();
+                  resetPasswordMutation.mutate();
+                }}
                 disabled={resetPasswordMutation.isPending}
                 className="mt-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted/20 disabled:opacity-50"
               >
-                {resetPasswordMutation.isPending ? 'Generando...' : 'Generar nueva contraseña'}
+                {resetPasswordMutation.isPending ? 'Enviando...' : 'Enviar nueva contraseña'}
               </button>
             </div>
+          )}
+
+          {/* Correo */}
+          {editable && canUpdate && neverUsed && (
+            <form
+              className="space-y-2 border-b border-border px-6 py-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                correctEmailMutation.mutate();
+              }}
+            >
+              <Label htmlFor="user-email">Correo</Label>
+              <Input
+                id="user-email"
+                type="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Todavía no ingresó, así que podés corregirlo. Se le envía una contraseña nueva a esa dirección.
+              </p>
+              {newEmail.trim() !== effectiveUser.email && (
+                <Button type="submit" size="sm" disabled={correctEmailMutation.isPending}>
+                  {correctEmailMutation.isPending ? 'Guardando…' : 'Corregir y enviar contraseña'}
+                </Button>
+              )}
+            </form>
           )}
 
           {/* Roles */}
