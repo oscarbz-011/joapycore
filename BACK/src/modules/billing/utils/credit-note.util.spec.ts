@@ -222,4 +222,15 @@ describe('splitAgainstBalance', () => {
       expect(splitAgainstBalance(total, owed)).toEqual({ applied, excess });
     },
   );
+
+  it('never refunds more than was paid: the cash rounding was not charged', () => {
+    expect(splitAgainstBalance(15_483, 0, 15_450)).toEqual({
+      applied: 0,
+      excess: 15_450,
+    });
+    expect(splitAgainstBalance(15_483, 15_450, 0)).toEqual({
+      applied: 15_450,
+      excess: 0,
+    });
+  });
 });

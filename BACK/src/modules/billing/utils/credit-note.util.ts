@@ -1,7 +1,7 @@
 import { qty, remainingQty } from '../../../common/units/quantity';
 import type { QuantityValue } from '../../../common/units/quantity';
 import { UnprocessableEntityException } from '@nestjs/common';
-import type { CreditNoteKind } from '@prisma/client';
+import { Prisma, type CreditNoteKind } from '@prisma/client';
 import {
   money,
   roundGuaranies,
@@ -215,6 +215,9 @@ export function buildCreditLines(
 export function splitAgainstBalance(
   total: MoneyValue,
   outstanding: MoneyValue,
+  // Lo que se devuelve no supera lo pagado: el redondeo del efectivo no se
+  // cobró, así que tampoco se devuelve.
+  paid?: MoneyValue,
 ) {
   const owed = money(outstanding);
   const applied = money(total).lt(owed.isNegative() ? 0 : owed)
@@ -222,8 +225,12 @@ export function splitAgainstBalance(
     : owed.isNegative()
       ? money(0)
       : owed;
+  const excess = money(total).minus(applied);
   return {
     applied: applied.toNumber(),
-    excess: money(total).minus(applied).toNumber(),
+    excess: (paid === undefined
+      ? excess
+      : Prisma.Decimal.min(excess, Prisma.Decimal.max(money(paid), 0))
+    ).toNumber(),
   };
 }

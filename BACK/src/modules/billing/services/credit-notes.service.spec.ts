@@ -317,6 +317,25 @@ describe('CreditNotesService', () => {
       );
     });
 
+    it('does not refund the cash rounding that was never charged', async () => {
+      invoices.findForCredit.mockResolvedValue(
+        makeInvoice({ status: 'PAID', rounding: 31_500 }),
+      );
+
+      await service.issue('tenant-1', 'inv-1', {
+        kind: 'AMOUNT',
+        reason: 'Devolución total',
+        amount: 2_231_500,
+        ivaRate: 10,
+        excess: { mode: 'REFUND', method: 'CASH' },
+      });
+
+      expect(settlements.createRefund).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: 2_200_000 }),
+        tx,
+      );
+    });
+
     it('only refunds an anonymous buyer', async () => {
       invoices.findForCredit.mockResolvedValue(
         makeInvoice({ status: 'PAID', anonymousBuyer: true }),
@@ -548,6 +567,22 @@ describe('CreditNotesService', () => {
           method: 'CASH',
           creditNoteId: null,
         }),
+        tx,
+      );
+    });
+
+    it('refunds what was paid in cash, not the rounding', async () => {
+      invoices.findForCredit.mockResolvedValue(
+        makeInvoice({ status: 'PAID', rounding: 31_500 }),
+      );
+
+      await service.voidInvoice('tenant-1', 'inv-1', {
+        reason: 'El cliente se arrepintió',
+        settlement: { mode: 'REFUND', method: 'CASH' },
+      });
+
+      expect(settlements.createRefund).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: 2_200_000 }),
         tx,
       );
     });

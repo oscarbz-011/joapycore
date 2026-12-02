@@ -1,4 +1,5 @@
 "use client";
+import { allocateComboUnitPrices, comboTargetTotal } from "@/lib/combo-prices";
 import { saleItemName } from '@/lib/dimensions';
 
 import { formatQty, qty } from "@/lib/quantity";
@@ -25,7 +26,7 @@ import {
   CreditOptions,
   installmentsText,
 } from "../../../../components/sales/order-line-items";
-import { installmentPlan, money, saleAmounts, sumMoney } from "@/lib/money";
+import { installmentPlan, money, saleAmounts } from "@/lib/money";
 import {
   salesApi,
   combosApi,
@@ -279,36 +280,23 @@ function CreateOrderModal({
 
   function expandCombo(combo: SaleCombo) {
     const comboGroupId = crypto.randomUUID();
-    const listTotal = sumMoney(
-      combo.items.map((i) => money(i.product.salePrice).mul(i.quantity)),
-    ).toNumber();
-    const targetTotal =
-      combo.priceMode === "FIXED"
-        ? (combo.fixedPrice ?? 0)
-        : listTotal * (1 - (combo.discountPercentage ?? 0) / 100);
+    const comboLines = combo.items.map((i) => ({
+      listPrice: i.product.salePrice,
+      quantity: qty(i.quantity).toNumber(),
+    }));
+    const unitPrices = allocateComboUnitPrices(
+      comboLines,
+      comboTargetTotal(comboLines, combo.priceMode, combo.fixedPrice, combo.discountPercentage),
+    );
 
     const newLines: LineItem[] = combo.items.map((comboItem, idx) => {
-      const lineListPrice = money(comboItem.product.salePrice).mul(comboItem.quantity).toNumber();
-      // Reparte targetTotal proporcionalmente al peso de cada línea en el
-      // precio de lista, así cada línea queda con un precio con sentido y
-      // la suma da exacto — el ajuste de redondeo va en la última línea.
-      const isLast = idx === combo.items.length - 1;
-      const allocated = isLast
-        ? targetTotal -
-          combo.items.slice(0, -1).reduce((s, it) => {
-            const w = money(it.product.salePrice).mul(it.quantity).toNumber() / (listTotal || 1);
-            return s + Math.round(targetTotal * w);
-          }, 0)
-        : Math.round(targetTotal * (lineListPrice / (listTotal || 1)));
       const product =
         products.find((p) => p.id === comboItem.productId) ?? null;
       return {
         productId: comboItem.productId,
         product,
         quantity: qty(comboItem.quantity).toNumber(),
-        unitPrice: qty(comboItem.quantity).gt(0)
-          ? money(allocated).div(qty(comboItem.quantity)).toNumber()
-          : 0,
+        unitPrice: unitPrices[idx],
         serialInput: "",
         comboGroupId,
         comboId: combo.id,

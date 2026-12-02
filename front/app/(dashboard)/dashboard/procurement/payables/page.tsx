@@ -135,9 +135,9 @@ function RegisterPaymentModal({
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
-  const remaining = Number(ap.amount) - Number(ap.paidAmount);
+  const remaining = money(ap.amount).minus(money(ap.paidAmount)).toNumber();
 
-  const [amount, setAmount] = useState<number>(Math.round(remaining));
+  const [amount, setAmount] = useState<number>(remaining);
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [date, setDate] = useState(todayISODate());
   const [reference, setReference] = useState('');
@@ -257,7 +257,7 @@ function APDetailPanel({
   const queryClient = useQueryClient();
 
   const urgency   = apUrgency(ap);
-  const remaining = Number(ap.amount) - Number(ap.paidAmount);
+  const remaining = money(ap.amount).minus(money(ap.paidAmount)).toNumber();
   const pct       = Number(ap.amount) > 0 ? (Number(ap.paidAmount) / Number(ap.amount)) * 100 : 0;
   const invoiceState = payableInvoiceState(ap);
 
@@ -500,7 +500,7 @@ export default function PayablesPage() {
                 {pagination.items.map((ap) => {
                   const urgency = apUrgency(ap);
                   const accent = accentFor(urgency.level);
-                  const pending = Number(ap.amount) - Number(ap.paidAmount);
+                  const pending = money(ap.amount).minus(money(ap.paidAmount)).toNumber();
                   const invoiceState = payableInvoiceState(ap);
                   return (
                     <tr key={ap.id} onClick={() => openPanel(ap)} className="cursor-pointer hover:bg-muted/20 transition-colors">

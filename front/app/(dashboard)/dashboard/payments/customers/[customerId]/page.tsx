@@ -1,5 +1,5 @@
 "use client";
-import { sumMoney } from "@/lib/money";
+import { money, sumMoney } from "@/lib/money";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -567,7 +567,7 @@ function CashSection({ receivables }: { receivables: AccountsReceivable[] }) {
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{formatPrice(Number(ar.amount))}</TableCell>
                 <TableCell className="text-right font-medium tabular-nums">
-                  {formatPrice(Number(ar.amount) - Number(ar.paidAmount))}
+                  {formatPrice(money(ar.amount).minus(money(ar.paidAmount)).toNumber())}
                 </TableCell>
                 <TableCell className="text-right">
                   <RequirePermission permission="payments:register">

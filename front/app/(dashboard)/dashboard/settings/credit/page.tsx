@@ -1,5 +1,5 @@
 "use client";
-import { chargedUnitPrice, installmentPlan } from "@/lib/money";
+import { chargedUnitPrice, installmentPlan, money, roundGuaranies } from "@/lib/money";
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -159,9 +159,11 @@ function AddPlanForm({
         {rate && installments && !isDuplicate && (
           <p className="mt-1 text-xs text-muted-foreground/60">
             Un pedido de Gs. 1.000.000 en {chosen} cuotas: Gs.{" "}
-            {Math.round(
-              (1_000_000 * (1 + Number(rate) / 100)) / chosen,
-            ).toLocaleString("es-PY")}{" "}
+            {roundGuaranies(
+              money(1_000_000).mul(money(100).plus(money(rate))).div(100).div(chosen),
+            )
+              .toNumber()
+              .toLocaleString("es-PY")}{" "}
             / cuota
           </p>
         )}

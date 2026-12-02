@@ -86,9 +86,9 @@ export function billingEventDetail(event: Pick<BillingEvent, 'type' | 'detail'>)
 export type InvoiceCreditState = 'none' | 'partial' | 'full';
 
 export function invoiceCreditState(invoice: Pick<Invoice, 'total' | 'creditedTotal'>): InvoiceCreditState {
-  const credited = Number(invoice.creditedTotal ?? 0);
-  if (credited <= 0) return 'none';
-  return credited >= Number(invoice.total) - 0.01 ? 'full' : 'partial';
+  const credited = exact(invoice.creditedTotal ?? 0);
+  if (credited.lte(0)) return 'none';
+  return credited.gte(exact(invoice.total)) ? 'full' : 'partial';
 }
 
 /** ¿Se puede acreditar o anular? Solo una factura emitida, con algo sin acreditar. */
