@@ -31,7 +31,10 @@ export class RolesRepository {
   }
 
   findManyByIds(tenantId: string, ids: string[]) {
-    return this.prisma.role.findMany({ where: { id: { in: ids }, tenantId } });
+    return this.prisma.role.findMany({
+      where: { id: { in: ids }, tenantId },
+      include: { rolePermissions: { include: { permission: true } } },
+    });
   }
 
   findByTenantAndName(tenantId: string, name: string) {
@@ -76,16 +79,16 @@ export class RolesRepository {
     roleId: string,
     permissionIds: string[],
   ) {
-    await this.prisma.rolePermission.deleteMany({ where: { roleId } });
-    if (permissionIds.length > 0) {
-      await this.prisma.rolePermission.createMany({
+    await this.prisma.$transaction([
+      this.prisma.rolePermission.deleteMany({ where: { tenantId, roleId } }),
+      this.prisma.rolePermission.createMany({
         data: permissionIds.map((permissionId) => ({
           tenantId,
           roleId,
           permissionId,
         })),
-      });
-    }
+      }),
+    ]);
   }
 
   findAllPermissions() {

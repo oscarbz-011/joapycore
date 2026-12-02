@@ -2,12 +2,13 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   NotFoundException,
   UnauthorizedException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Prisma, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { encryptTempPassword } from '../common/utils/temp-password.util';
 import { UsersService } from './services/users.service';
 
 jest.mock('bcryptjs');
@@ -50,6 +51,8 @@ describe('UsersService', () => {
     findById: jest.Mock;
     findByEmail: jest.Mock;
     findByEmailInsensitive: jest.Mock;
+    findByEmailInTenant: jest.Mock;
+    correctUnusedEmail: jest.Mock;
     findByIdForAuth: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
@@ -61,6 +64,20 @@ describe('UsersService', () => {
     findManyByIds: jest.Mock;
     findPermissionsByKeys: jest.Mock;
   };
+  let mailer: { assertReady: jest.Mock; sendTempPassword: jest.Mock };
+  const sentPassword = () =>
+    (mailer.sendTempPassword.mock.calls as [unknown, unknown, string][])[0][2];
+  const notReady = () => {
+    mailer.assertReady.mockImplementation(() => {
+      throw new UnprocessableEntityException();
+    });
+  };
+  let policy: {
+    assertCanManage: jest.Mock;
+    assertNotSelf: jest.Mock;
+    assertNotOwner: jest.Mock;
+    assertCanGrant: jest.Mock;
+  };
 
   beforeEach(() => {
     usersRepository = {
@@ -68,6 +85,8 @@ describe('UsersService', () => {
       findById: jest.fn(),
       findByEmail: jest.fn(),
       findByEmailInsensitive: jest.fn(),
+      findByEmailInTenant: jest.fn().mockResolvedValue(null),
+      correctUnusedEmail: jest.fn().mockResolvedValue(1),
       findByIdForAuth: jest.fn(),
       create: jest.fn(),
       update: jest.fn().mockResolvedValue(1),
@@ -80,11 +99,31 @@ describe('UsersService', () => {
       findPermissionsByKeys: jest.fn(),
     };
 
+    mailer = {
+      assertReady: jest.fn(),
+      sendTempPassword: jest.fn().mockResolvedValue('SENT'),
+    };
+    policy = {
+      assertCanManage: jest.fn(
+        async (tenantId: string, _: string, id: string) => {
+          const user: unknown = await usersRepository.findById(tenantId, id);
+          if (!user) throw new NotFoundException();
+          return user;
+        },
+      ),
+      assertNotSelf: jest.fn((actorId: string, id: string) => {
+        if (actorId === id) throw new ForbiddenException();
+      }),
+      assertNotOwner: jest.fn(),
+      assertCanGrant: jest.fn(),
+    };
     eventEmitter = { emit: jest.fn() };
     service = new UsersService(
       usersRepository as any,
       rolesRepository as any,
       eventEmitter as any,
+      policy as any,
+      mailer as any,
     );
   });
 
@@ -117,35 +156,20 @@ describe('UsersService', () => {
       expect(result).not.toHaveProperty('tempPasswordEncrypted');
     });
 
-    it('exposes tempPassword when mustChangePassword and not expired', async () => {
-      const expiresAt = new Date(Date.now() + 60_000);
-      // We encrypt a known value but bypass real decryption in the test by
-      // using a plaintext flag — in integration this would actually decrypt.
-      // Here we just assert tempPassword is non-null when conditions are met.
-      const user = makeUser({
-        mustChangePassword: true,
-        tempPasswordEncrypted: 'will-fail-decrypt-gracefully',
-        tempPasswordExpiresAt: expiresAt,
-      });
-      usersRepository.findById.mockResolvedValue(user);
+    it('never returns the temporary password, not even a pending one', async () => {
+      usersRepository.findById.mockResolvedValue(
+        makeUser({
+          mustChangePassword: true,
+          tempPasswordEncrypted: 'left-over',
+          tempPasswordExpiresAt: new Date(Date.now() + 60_000),
+        }),
+      );
 
       const result = await service.getById('tenant-1', 'user-1');
 
-      // Decryption of a fake blob fails gracefully → tempPassword is null
-      expect(result.tempPassword).toBeNull();
-    });
-
-    it('returns null tempPassword when expiresAt is in the past', async () => {
-      const user = makeUser({
-        mustChangePassword: true,
-        tempPasswordEncrypted: 'some-blob',
-        tempPasswordExpiresAt: new Date(Date.now() - 1000),
-      });
-      usersRepository.findById.mockResolvedValue(user);
-
-      const result = await service.getById('tenant-1', 'user-1');
-
-      expect(result.tempPassword).toBeNull();
+      expect(result).not.toHaveProperty('tempPassword');
+      expect(result).not.toHaveProperty('tempPasswordEncrypted');
+      expect(result.mustChangePassword).toBe(true);
     });
 
     it('throws NotFoundException when user does not exist', async () => {
@@ -166,7 +190,7 @@ describe('UsersService', () => {
       usersRepository.create.mockResolvedValue({ id: 'user-2' });
       usersRepository.findById.mockResolvedValue(makeUser({ id: 'user-2' }));
 
-      const result = await service.create('tenant-1', {
+      const result = await service.create('tenant-1', 'actor-1', {
         email: 'new@example.com',
         firstName: 'Jane',
         lastName: 'Doe',
@@ -179,20 +203,47 @@ describe('UsersService', () => {
           email: 'new@example.com',
           passwordHash: 'hashed-pw',
           mustChangePassword: true,
-          tempPasswordEncrypted: expect.any(String),
           tempPasswordExpiresAt: expect.any(Date),
         }),
       );
       expect(result.id).toBe('user-2');
-      expect(result.tempPassword).toEqual(expect.any(String));
-      expect(result.tempPassword.length).toBeGreaterThanOrEqual(8);
+      expect(mailer.sendTempPassword).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ id: 'user-2' }),
+        expect.any(String),
+        'created',
+      );
+      expect(result.emailDelivery).toBe('SENT');
+      expect(sentPassword().length).toBeGreaterThanOrEqual(8);
+      for (const seen of [
+        result,
+        usersRepository.create.mock.calls,
+        eventEmitter.emit.mock.calls,
+      ]) {
+        expect(JSON.stringify(seen)).not.toContain(sentPassword());
+      }
+    });
+
+    it('creates nothing when the password could not be emailed', async () => {
+      notReady();
+
+      await expect(
+        service.create('tenant-1', 'actor-1', {
+          email: 'new@example.com',
+          firstName: 'Jane',
+          lastName: 'Doe',
+        }),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(usersRepository.create).not.toHaveBeenCalled();
     });
 
     it('throws ConflictException if email is already in use', async () => {
       usersRepository.findByEmail.mockResolvedValue(makeUser());
 
       await expect(
-        service.create('tenant-1', { email: 'user@example.com' } as any),
+        service.create('tenant-1', 'actor-1', {
+          email: 'user@example.com',
+        } as any),
       ).rejects.toBeInstanceOf(ConflictException);
 
       expect(usersRepository.create).not.toHaveBeenCalled();
@@ -209,7 +260,7 @@ describe('UsersService', () => {
         makeUser({
           email: 'new@example.com',
           mustChangePassword: true,
-          tempPasswordEncrypted: encryptTempPassword('temporary-secret'),
+          tempPasswordEncrypted: 'left-over',
           tempPasswordExpiresAt: new Date(Date.now() + 60_000),
         }),
       );
@@ -229,7 +280,7 @@ describe('UsersService', () => {
       expect(result).not.toHaveProperty('passwordHash');
       expect(result).not.toHaveProperty('tempPasswordEncrypted');
       expect(result).not.toHaveProperty('sessionsValidAfter');
-      expect(result.tempPassword).toBeNull();
+      expect(result).not.toHaveProperty('tempPassword');
       expect(eventEmitter.emit).toHaveBeenCalledWith('audit.log', {
         tenantId: 'tenant-1',
         userId: 'user-1',
@@ -280,7 +331,7 @@ describe('UsersService', () => {
       usersRepository.findById.mockResolvedValue(
         makeUser({
           mustChangePassword: true,
-          tempPasswordEncrypted: encryptTempPassword('temporary-secret'),
+          tempPasswordEncrypted: 'left-over',
           tempPasswordExpiresAt: new Date(Date.now() + 60_000),
         }),
       );
@@ -293,7 +344,7 @@ describe('UsersService', () => {
 
       expect(result.email).toBe('user@example.com');
       expect(result).not.toHaveProperty('passwordHash');
-      expect(result.tempPassword).toBeNull();
+      expect(result).not.toHaveProperty('tempPassword');
       expect(usersRepository.findByEmailInsensitive).not.toHaveBeenCalled();
       expect(usersRepository.update).not.toHaveBeenCalled();
       expect(eventEmitter.emit).not.toHaveBeenCalled();
@@ -385,7 +436,7 @@ describe('UsersService', () => {
         makeUser({ status: UserStatus.INACTIVE }),
       );
 
-      await service.deactivate('tenant-1', 'user-1');
+      await service.deactivate('tenant-1', 'actor-1', 'user-1');
 
       expect(usersRepository.update).toHaveBeenCalledWith(
         'tenant-1',
@@ -404,7 +455,7 @@ describe('UsersService', () => {
       usersRepository.update.mockResolvedValue(0);
 
       await expect(
-        service.deactivate('tenant-1', 'ghost'),
+        service.deactivate('tenant-1', 'actor-1', 'ghost'),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
@@ -413,7 +464,7 @@ describe('UsersService', () => {
     it('sets status to ACTIVE', async () => {
       usersRepository.findById.mockResolvedValue(makeUser());
 
-      await service.reactivate('tenant-1', 'user-1');
+      await service.reactivate('tenant-1', 'actor-1', 'user-1');
 
       expect(usersRepository.update).toHaveBeenCalledWith(
         'tenant-1',
@@ -426,7 +477,7 @@ describe('UsersService', () => {
       usersRepository.update.mockResolvedValue(0);
 
       await expect(
-        service.reactivate('tenant-1', 'ghost'),
+        service.reactivate('tenant-1', 'actor-1', 'ghost'),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
@@ -434,20 +485,41 @@ describe('UsersService', () => {
   // ── resetPassword ──────────────────────────────────────────────────────────
 
   describe('resetPassword', () => {
-    it('returns a temp password and stores encrypted temp fields', async () => {
+    it('leaves the current password alone when there is no way to email the new one', async () => {
+      usersRepository.findById.mockResolvedValue(makeUser());
+      notReady();
+
+      await expect(
+        service.resetPassword('tenant-1', 'actor-1', 'user-1'),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(usersRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('emails a temp password without returning or storing it', async () => {
       usersRepository.findById.mockResolvedValue(makeUser());
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
 
-      const result = await service.resetPassword('tenant-1', 'user-1');
+      const result = await service.resetPassword(
+        'tenant-1',
+        'actor-1',
+        'user-1',
+      );
 
-      expect(result.tempPassword).toBeDefined();
-      expect(result.tempPassword.length).toBeGreaterThanOrEqual(8);
+      expect(result).toEqual({ emailDelivery: 'SENT' });
+      expect(mailer.sendTempPassword).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ id: 'user-1' }),
+        expect.any(String),
+        'reset',
+      );
+      expect(JSON.stringify(usersRepository.update.mock.calls)).not.toContain(
+        sentPassword(),
+      );
       expect(usersRepository.update).toHaveBeenCalledWith(
         'tenant-1',
         'user-1',
         expect.objectContaining({
           mustChangePassword: true,
-          tempPasswordEncrypted: expect.any(String),
           tempPasswordExpiresAt: expect.any(Date),
         }),
       );
@@ -457,8 +529,86 @@ describe('UsersService', () => {
       usersRepository.findById.mockResolvedValue(null);
 
       await expect(
-        service.resetPassword('tenant-1', 'ghost'),
+        service.resetPassword('tenant-1', 'actor-1', 'ghost'),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  // ── correctEmail ───────────────────────────────────────────────────────────
+
+  describe('correctEmail', () => {
+    const correct = (id = 'user-1') =>
+      service.correctEmail('tenant-1', 'actor-1', id, {
+        email: ' Ana@Company.com ',
+      });
+
+    beforeEach(() => {
+      usersRepository.findById.mockResolvedValue(
+        makeUser({ lastLoginAt: null }),
+      );
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-temp');
+    });
+
+    it('moves an unused account to the right address and emails it there', async () => {
+      expect(await correct()).toEqual({ emailDelivery: 'SENT' });
+
+      expect(usersRepository.correctUnusedEmail).toHaveBeenCalledWith(
+        'tenant-1',
+        'user-1',
+        expect.objectContaining({
+          email: 'ana@company.com',
+          passwordHash: 'hashed-temp',
+          mustChangePassword: true,
+          sessionsValidAfter: expect.any(Date),
+        }),
+      );
+      expect(mailer.sendTempPassword).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ email: 'ana@company.com' }),
+        expect.any(String),
+        'created',
+      );
+      expect(JSON.stringify(eventEmitter.emit.mock.calls)).not.toContain(
+        'ana@company.com',
+      );
+    });
+
+    const expectRefused = async (promise: Promise<unknown>) => {
+      await expect(promise).rejects.toBeInstanceOf(HttpException);
+      expect(mailer.sendTempPassword).not.toHaveBeenCalled();
+    };
+
+    it('never takes over an account somebody already used', async () => {
+      usersRepository.findById.mockResolvedValue(
+        makeUser({ lastLoginAt: new Date(), mustChangePassword: true }),
+      );
+
+      await expectRefused(correct());
+      expect(usersRepository.correctUnusedEmail).not.toHaveBeenCalled();
+    });
+
+    it('yields when the person signs in at that moment', async () => {
+      usersRepository.correctUnusedEmail.mockResolvedValue(0);
+
+      await expectRefused(correct());
+    });
+
+    it('rejects an address of another user of the company', async () => {
+      usersRepository.findByEmailInTenant.mockResolvedValue({ id: 'user-9' });
+
+      await expectRefused(correct());
+      expect(usersRepository.findByEmailInTenant).toHaveBeenCalledWith(
+        'tenant-1',
+        'ana@company.com',
+      );
+    });
+
+    it('is not for oneself, nor for accounts out of reach, nor without a sender', async () => {
+      await expectRefused(correct('actor-1'));
+      policy.assertCanManage.mockRejectedValueOnce(new ForbiddenException());
+      await expectRefused(correct());
+      notReady();
+      await expectRefused(correct());
     });
   });
 
@@ -481,7 +631,6 @@ describe('UsersService', () => {
         expect.objectContaining({
           passwordHash: 'new-hash',
           mustChangePassword: false,
-          tempPasswordEncrypted: null,
           tempPasswordExpiresAt: null,
         }),
       );
@@ -517,16 +666,35 @@ describe('UsersService', () => {
     it('assigns valid non-system roles', async () => {
       usersRepository.findById.mockResolvedValue(makeUser());
       rolesRepository.findManyByIds.mockResolvedValue([
-        { id: 'role-2', name: 'Editor', isSystem: false },
+        {
+          id: 'role-2',
+          name: 'Editor',
+          isSystem: false,
+          rolePermissions: [{ permission: { key: 'sales:read' } }],
+        },
       ]);
 
-      await service.assignRoles('tenant-1', 'user-1', { roleIds: ['role-2'] });
+      await service.assignRoles('tenant-1', 'actor-1', 'user-1', {
+        roleIds: ['role-2'],
+      });
 
       expect(usersRepository.setRoles).toHaveBeenCalledWith(
         'tenant-1',
         'user-1',
         ['role-2'],
       );
+      expect(policy.assertCanGrant).toHaveBeenCalledWith('actor-1', [
+        'sales:read',
+      ]);
+      expect(eventEmitter.emit).toHaveBeenCalledWith('audit.log', {
+        tenantId: 'tenant-1',
+        userId: 'actor-1',
+        module: 'users',
+        action: 'user.roles_changed',
+        resourceId: 'user-1',
+        before: { roles: ['Staff'] },
+        after: { roles: ['Editor'] },
+      });
       expect(eventEmitter.emit).toHaveBeenCalledWith(
         'auth.permissions.changed',
         { tenantId: 'tenant-1', userId: 'user-1' },
@@ -538,7 +706,7 @@ describe('UsersService', () => {
       rolesRepository.findManyByIds.mockResolvedValue([]); // found 0, requested 1
 
       await expect(
-        service.assignRoles('tenant-1', 'user-1', {
+        service.assignRoles('tenant-1', 'actor-1', 'user-1', {
           roleIds: ['foreign-role'],
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
@@ -551,8 +719,141 @@ describe('UsersService', () => {
       ]);
 
       await expect(
-        service.assignRoles('tenant-1', 'user-1', { roleIds: ['role-owner'] }),
+        service.assignRoles('tenant-1', 'actor-1', 'user-1', {
+          roleIds: ['role-owner'],
+        }),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  // ── escalamiento ───────────────────────────────────────────────────────────
+
+  describe('escalation', () => {
+    const roleDto = { roleIds: ['role-2'] };
+
+    beforeEach(() => {
+      usersRepository.findById.mockResolvedValue(makeUser());
+      rolesRepository.findManyByIds.mockResolvedValue([
+        { id: 'role-2', name: 'Gerente', isSystem: false, rolePermissions: [] },
+      ]);
+      rolesRepository.findPermissionsByKeys.mockResolvedValue([
+        { id: 'perm-1', key: 'roles:manage' },
+      ]);
+    });
+
+    const actions: [string, (actor: string) => Promise<unknown>][] = [
+      [
+        'assignRoles',
+        (a) => service.assignRoles('tenant-1', a, 'user-1', roleDto),
+      ],
+      [
+        'setExtraPermissions',
+        (a) =>
+          service.setExtraPermissions('tenant-1', a, 'user-1', [
+            'roles:manage',
+          ]),
+      ],
+      ['resetPassword', (a) => service.resetPassword('tenant-1', a, 'user-1')],
+      ['deactivate', (a) => service.deactivate('tenant-1', a, 'user-1')],
+    ];
+
+    const expectNothingWritten = () => {
+      expect(usersRepository.update).not.toHaveBeenCalled();
+      expect(usersRepository.setRoles).not.toHaveBeenCalled();
+      expect(usersRepository.setPermissions).not.toHaveBeenCalled();
+      expect(mailer.sendTempPassword).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
+    };
+
+    it.each(actions)('%s rejects acting on oneself', async (_, run) => {
+      await expect(run('user-1')).rejects.toBeInstanceOf(ForbiddenException);
+      expectNothingWritten();
+    });
+
+    it.each(actions)(
+      '%s rejects an account the actor cannot manage',
+      async (_, run) => {
+        policy.assertCanManage.mockRejectedValue(new ForbiddenException());
+        await expect(run('actor-1')).rejects.toBeInstanceOf(ForbiddenException);
+        expectNothingWritten();
+      },
+    );
+
+    it.each(actions.filter(([name]) => name !== 'resetPassword'))(
+      '%s never touches the Owner',
+      async (_, run) => {
+        policy.assertNotOwner.mockRejectedValue(new ForbiddenException());
+        await expect(run('actor-1')).rejects.toBeInstanceOf(ForbiddenException);
+        expectNothingWritten();
+      },
+    );
+
+    it.each(actions.slice(0, 2))(
+      '%s rejects granting what the actor lacks',
+      async (_, run) => {
+        policy.assertCanGrant.mockRejectedValue(new ForbiddenException());
+        await expect(run('actor-1')).rejects.toBeInstanceOf(ForbiddenException);
+        expectNothingWritten();
+      },
+    );
+
+    it('only checks the roles and permissions being added', async () => {
+      usersRepository.findById.mockResolvedValue(
+        makeUser({ userRoles: [{ role: { id: 'role-2', name: 'Gerente' } }] }),
+      );
+      await service.assignRoles('tenant-1', 'actor-1', 'user-1', roleDto);
+      rolesRepository.findPermissionsByKeys.mockResolvedValue([
+        { id: 'perm-1', key: 'users:read' },
+      ]);
+      await service.setExtraPermissions('tenant-1', 'actor-1', 'user-1', [
+        'users:read',
+      ]);
+
+      expect(policy.assertCanGrant).toHaveBeenNthCalledWith(1, 'actor-1', []);
+      expect(policy.assertCanGrant).toHaveBeenNthCalledWith(2, 'actor-1', []);
+    });
+
+    it('rejects reactivating or editing an account the actor cannot manage', async () => {
+      policy.assertCanManage.mockRejectedValue(new ForbiddenException());
+
+      await expect(
+        service.reactivate('tenant-1', 'actor-1', 'user-1'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        service.update('tenant-1', 'actor-1', 'user-1', { username: 'x.y' }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expectNothingWritten();
+    });
+
+    it('audits an edit without copying personal data', async () => {
+      await service.update('tenant-1', 'actor-1', 'user-1', {
+        phone: '+595 981 000 000',
+      });
+
+      expect(eventEmitter.emit).toHaveBeenCalledWith('audit.log', {
+        tenantId: 'tenant-1',
+        userId: 'actor-1',
+        module: 'users',
+        action: 'user.updated',
+        resourceId: 'user-1',
+        after: { fields: ['phone'] },
+      });
+    });
+
+    it('audits the permissions before and after', async () => {
+      await service.setExtraPermissions('tenant-1', 'actor-1', 'user-1', [
+        'roles:manage',
+      ]);
+
+      expect(eventEmitter.emit).toHaveBeenCalledWith('audit.log', {
+        tenantId: 'tenant-1',
+        userId: 'actor-1',
+        module: 'users',
+        action: 'user.permissions_changed',
+        resourceId: 'user-1',
+        before: { permissions: ['users:read'] },
+        after: { permissions: ['roles:manage'] },
+      });
     });
   });
 
@@ -565,7 +866,9 @@ describe('UsersService', () => {
         { id: 'perm-1', key: 'users:read' },
       ]);
 
-      await service.setExtraPermissions('tenant-1', 'user-1', ['users:read']);
+      await service.setExtraPermissions('tenant-1', 'actor-1', 'user-1', [
+        'users:read',
+      ]);
 
       expect(usersRepository.setPermissions).toHaveBeenCalledWith(
         'tenant-1',
@@ -583,7 +886,9 @@ describe('UsersService', () => {
       rolesRepository.findPermissionsByKeys.mockResolvedValue([]); // found 0, requested 1
 
       await expect(
-        service.setExtraPermissions('tenant-1', 'user-1', ['invalid:key']),
+        service.setExtraPermissions('tenant-1', 'actor-1', 'user-1', [
+          'invalid:key',
+        ]),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
   });

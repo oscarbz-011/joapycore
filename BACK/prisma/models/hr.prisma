@@ -61,6 +61,7 @@ model Position {
   id       String  @id @default(uuid())
   tenantId String  @map("tenant_id")
   areaId   String? @map("area_id")
+  // En desuso: el puesto ya no da un rol. Se borra en otra entrega.
   roleId   String? @map("role_id")
   name     String
   isActive Boolean @default(true) @map("is_active")
@@ -101,6 +102,7 @@ model Employee {
   // Contact
   phone                    String?
   mobilePhone              String? @map("mobile_phone")
+  personalEmail            String? @map("personal_email")
   address                  String?
   city                     String?
   emergencyContactName     String? @map("emergency_contact_name")
@@ -111,8 +113,8 @@ model Employee {
   hireDate        DateTime     @map("hire_date")
   terminationDate DateTime?    @map("termination_date")
   contractType    ContractType @default(PERMANENT) @map("contract_type")
-  // Puede ser asignado como repartidor en Logística — separado de
-  // contractType (que distingue interno/externo, no "hace repartos").
+  // En desuso: reparte quien tiene el permiso logistics:track. Se borra en
+  // otra entrega.
   isCourier       Boolean      @default(false) @map("is_courier")
 
   // Payroll

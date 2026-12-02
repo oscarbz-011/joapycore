@@ -49,7 +49,6 @@ jobs:
       DATABASE_URL: postgresql://joapycore_app:joapycore_app@localhost:5432/joapycore
       # Valores solo para CI (el backend exige ≥ 32 caracteres).
       JWT_ACCESS_SECRET: ci-jwt-access-secret-0123456789abcdef
-      TEMP_PASSWORD_KEY: ci-temp-password-key-0123456789abcdef
       NODE_OPTIONS: --max-old-space-size=4096
 
     steps:

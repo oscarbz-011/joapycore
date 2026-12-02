@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { hrApi } from '../../../../../../lib/api/hr';
 import { Button } from '@/components/ui/button';
+import { AccessSection } from '../../_access-section';
 import { EmployeeForm } from '../../_form';
 
 export default function EditEmployeePage() {
@@ -48,7 +49,10 @@ export default function EditEmployeePage() {
         </div>
       </div>
 
-      <EmployeeForm key={employee.id} initial={employee} onDone={back} />
+      <div className="space-y-4">
+        <AccessSection employee={employee} />
+        <EmployeeForm key={employee.id} initial={employee} onDone={back} />
+      </div>
     </div>
   );
 }

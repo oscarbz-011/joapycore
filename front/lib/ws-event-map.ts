@@ -36,6 +36,8 @@ export const WS_EVENT_MAP: Record<string, string[][]> = {
   'payment.ar.completed':     [['accounts-receivable'], ['invoices']],
   'stock.movement.created':   INVENTORY_STOCK_KEYS,
   'installment.paid':         [['loans']],
+  // Cambió una solicitud de acceso: la bandeja del administrador y el legajo.
+  'access-request.changed':   [['access-requests'], ['hr-employees'], ['hr-employee']],
   'employee.created':         [['hr-employees']],
   'employee.terminated':      [['hr-employees']],
   'hr.leave.requested':       [['hr-leaves'], ['hr-leave-balance']],

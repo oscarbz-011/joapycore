@@ -30,6 +30,8 @@ import { PaymentsContractsModule } from './modules/payments/payments-contracts.m
 import { FinanceContractsModule } from './modules/finance/finance-contracts.module';
 import { BranchesContractsModule } from './modules/branches/branches-contracts.module';
 import { WarehousesContractsModule } from './modules/warehouses/warehouses-contracts.module';
+import { AccessRequestsModule } from './access-requests/access-requests.module';
+import { HrContractsModule } from './modules/hr/hr-contracts.module';
 import { UsersContractsModule } from './users/users-contracts.module';
 import { ProcurementContractsModule } from './modules/procurement/procurement-contracts.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -83,6 +85,8 @@ import { CalendarModule } from './calendar/calendar.module';
     BranchesContractsModule,
     WarehousesContractsModule,
     UsersContractsModule,
+    HrContractsModule,
+    AccessRequestsModule,
     ProcurementContractsModule,
     ProcurementModule,
     ProductionModule,

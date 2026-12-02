@@ -7,13 +7,17 @@ import {
 } from '@nestjs/common';
 import { EventBus } from '../../../common/events/event-bus';
 import {
+  ACCESS_REQUESTS,
+  type AccessRequests,
+} from '../../../common/contracts/access-requests.contract';
+import {
   USER_ACCOUNTS,
   type UserAccounts,
 } from '../../../common/contracts/user-accounts.contract';
 import { EmployeesRepository } from '../repositories/employees.repository';
 import { HrSourcesRepository } from '../repositories/hr-sources.repository';
-import { PositionsRepository } from '../repositories/positions.repository';
 import { CreateEmployeeDto } from '../dto/create-employee.dto';
+import { RequestAccessDto } from '../dto/request-access.dto';
 import { UpdateEmployeeDto } from '../dto/update-employee.dto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { toTitleCase } from '../../../common/utils/normalize.util';
@@ -21,6 +25,9 @@ import {
   SESSION_INVALIDATE_EVENT,
   type SessionInvalidateEvent,
 } from '../../../common/events/session-invalidate.event';
+
+const normalizeEmail = (email?: string | null) =>
+  email?.trim().toLowerCase() || null;
 
 @Injectable()
 export class EmployeesService {
@@ -30,21 +37,29 @@ export class EmployeesService {
     private readonly prisma: PrismaService,
     private readonly eventEmitter: EventBus,
     @Inject(USER_ACCOUNTS) private readonly accounts: UserAccounts,
-    private readonly positionsRepository: PositionsRepository,
+    @Inject(ACCESS_REQUESTS) private readonly access: AccessRequests,
     private readonly sources: HrSourcesRepository,
   ) {}
 
-  list(tenantId: string) {
-    return this.employeesRepository.findAll(tenantId);
+  async list(tenantId: string) {
+    const employees = await this.employeesRepository.findAll(tenantId);
+    const requests = await this.access.latestFor(
+      tenantId,
+      employees.map((e) => e.id),
+    );
+    return employees.map((e) => ({
+      ...e,
+      accessRequest: requests.get(e.id) ?? null,
+    }));
   }
 
   async getById(tenantId: string, id: string) {
-    const employee = await this.employeesRepository.findById(tenantId, id);
-    if (!employee) throw new NotFoundException('Employee not found');
-    return employee;
+    const employee = await this.find(tenantId, id);
+    const requests = await this.access.latestFor(tenantId, [id]);
+    return { ...employee, accessRequest: requests.get(id) ?? null };
   }
 
-  async create(tenantId: string, dto: CreateEmployeeDto) {
+  async create(tenantId: string, actorId: string, dto: CreateEmployeeDto) {
     const holder = await this.employeesRepository.findByDocument(
       tenantId,
       dto.documentType,
@@ -67,39 +82,12 @@ export class EmployeesService {
     const firstName = toTitleCase(dto.firstName);
     const lastName = toTitleCase(dto.lastName);
 
-    return this.prisma.$transaction(async (tx) => {
-      let userId: string | undefined;
-      let tempPassword: string | undefined;
-
-      if (dto.email) {
-        const roleId = dto.positionId
-          ? await this.positionsRepository.findRoleId(
-              tenantId,
-              dto.positionId,
-              tx,
-            )
-          : null;
-        const account = await this.accounts.createWithTempPassword(
-          tx,
-          tenantId,
-          {
-            email: dto.email,
-            firstName,
-            lastName,
-            branchId: dto.branchId,
-            roleId,
-          },
-        );
-        userId = account.userId;
-        tempPassword = account.tempPassword;
-      }
-
+    const created = await this.prisma.$transaction(async (tx) => {
       const employee = await this.employeesRepository.create(
         {
           tenantId,
           employeeNumber,
           employeeCode,
-          userId,
           firstName,
           lastName,
           documentType: dto.documentType,
@@ -113,6 +101,7 @@ export class EmployeesService {
           maritalStatus: dto.maritalStatus,
           phone: dto.phone,
           mobilePhone: dto.mobilePhone,
+          personalEmail: normalizeEmail(dto.personalEmail),
           address: dto.address,
           city: dto.city,
           emergencyContactName: dto.emergencyContactName,
@@ -120,7 +109,6 @@ export class EmployeesService {
           emergencyContactRelation: dto.emergencyContactRelation,
           hireDate: new Date(dto.hireDate),
           contractType: dto.contractType,
-          isCourier: dto.isCourier ?? false,
           areaId: dto.areaId,
           positionId: dto.positionId,
           managerId: dto.managerId,
@@ -135,23 +123,36 @@ export class EmployeesService {
 
       this.eventEmitter.emit('audit.log', {
         tenantId,
+        userId: actorId,
         module: 'hr',
         action: 'employee.created',
         resourceId: employee.id,
-        after: { employeeNumber, email: dto.email },
+        after: { employeeNumber, accessRequested: Boolean(dto.requestAccess) },
       });
 
-      return { employee, tempPassword };
+      const request = dto.requestAccess
+        ? await this.access.request(tx, tenantId, actorId, {
+            employeeId: employee.id,
+            note: dto.accessNote,
+          })
+        : null;
+      return { employee, accessRequestId: request?.id ?? null };
     });
+
+    if (created.accessRequestId) this.notifyAccess(tenantId);
+    return created;
   }
 
   async update(tenantId: string, id: string, dto: UpdateEmployeeDto) {
-    const employee = await this.getById(tenantId, id);
+    const employee = await this.find(tenantId, id);
     const updated = await this.employeesRepository.update(tenantId, id, {
       ...dto,
       ...(dto.firstName ? { firstName: toTitleCase(dto.firstName) } : {}),
       ...(dto.lastName ? { lastName: toTitleCase(dto.lastName) } : {}),
       ...(dto.birthDate ? { birthDate: new Date(dto.birthDate) } : {}),
+      ...(dto.personalEmail !== undefined
+        ? { personalEmail: normalizeEmail(dto.personalEmail) }
+        : {}),
     });
 
     // Las ventas resuelven la sucursal desde User.branchId, no desde
@@ -168,8 +169,13 @@ export class EmployeesService {
     return updated;
   }
 
-  async terminate(tenantId: string, id: string, terminationDate?: string) {
-    const employee = await this.getById(tenantId, id);
+  async terminate(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    terminationDate?: string,
+  ) {
+    const employee = await this.find(tenantId, id);
 
     if (employee.terminationDate) {
       throw new UnprocessableEntityException('El empleado ya fue dado de baja');
@@ -179,9 +185,10 @@ export class EmployeesService {
 
     await this.prisma.$transaction(async (tx) => {
       await this.employeesRepository.terminate(tenantId, id, date, tx);
+      await this.access.cancelPending(tx, tenantId, actorId, id);
 
       if (employee.userId) {
-        await this.accounts.deactivate(tx, tenantId, employee.userId);
+        await this.accounts.deactivate(tx, tenantId, actorId, employee.userId);
       }
     });
     if (employee.userId) {
@@ -192,56 +199,60 @@ export class EmployeesService {
 
     this.eventEmitter.emit('audit.log', {
       tenantId,
+      userId: actorId,
       module: 'hr',
       action: 'employee.terminated',
       resourceId: id,
       after: { terminationDate: date },
     });
+    this.notifyAccess(tenantId);
 
     return this.getById(tenantId, id);
   }
 
-  async resetUserPassword(
+  async requestAccess(
     tenantId: string,
+    actorId: string,
     id: string,
-  ): Promise<{ tempPassword: string }> {
-    const employee = await this.getById(tenantId, id);
-    if (!employee.userId) {
-      throw new UnprocessableEntityException(
-        'Este empleado no tiene usuario del sistema vinculado',
-      );
+    dto: RequestAccessDto,
+  ) {
+    const employee = await this.find(tenantId, id);
+    if (!employee.isActive) {
+      throw new UnprocessableEntityException('El empleado ya fue dado de baja');
     }
-
-    const { tempPassword } = await this.accounts.resetTempPassword(
-      tenantId,
-      employee.userId,
+    if (employee.userId) {
+      throw new ConflictException('El empleado ya tiene acceso al sistema');
+    }
+    await this.prisma.$transaction((tx) =>
+      this.access.request(tx, tenantId, actorId, {
+        employeeId: id,
+        note: dto.note,
+      }),
     );
-    this.eventEmitter.emit(SESSION_INVALIDATE_EVENT, {
-      userId: employee.userId,
-    } satisfies SessionInvalidateEvent);
-
-    return { tempPassword };
+    this.notifyAccess(tenantId);
+    return this.getById(tenantId, id);
   }
 
-  async linkUser(tenantId: string, id: string, email: string) {
-    await this.getById(tenantId, id);
-
-    const existing = await this.accounts.findByEmail(email);
-    if (!existing)
-      throw new NotFoundException('Usuario no encontrado con ese email');
-    if (existing.tenantId !== tenantId)
-      throw new ConflictException('El usuario no pertenece a este tenant');
-
-    const alreadyLinked = await this.employeesRepository.findByUserId(
-      existing.id,
+  async cancelAccessRequest(tenantId: string, actorId: string, id: string) {
+    await this.find(tenantId, id);
+    const cancelled = await this.prisma.$transaction((tx) =>
+      this.access.cancelPending(tx, tenantId, actorId, id),
     );
-    if (alreadyLinked)
-      throw new ConflictException(
-        'Ese usuario ya está vinculado a otro empleado',
-      );
-
-    await this.employeesRepository.linkUser(tenantId, id, existing.id);
+    if (!cancelled) {
+      throw new ConflictException('No hay una solicitud pendiente');
+    }
+    this.notifyAccess(tenantId);
     return this.getById(tenantId, id);
+  }
+
+  private async find(tenantId: string, id: string) {
+    const employee = await this.employeesRepository.findById(tenantId, id);
+    if (!employee) throw new NotFoundException('Employee not found');
+    return employee;
+  }
+
+  private notifyAccess(tenantId: string) {
+    this.eventEmitter.emit('access-request.changed', { tenantId });
   }
 
   private async generateEmployeeCode(

@@ -80,7 +80,7 @@ pnpm start:dev
 
 API en `http://localhost:3000` · Swagger en `http://localhost:3000/docs`
 
-El backend **no arranca** si faltan `DATABASE_URL`, `JWT_ACCESS_SECRET` o `TEMP_PASSWORD_KEY` (los secretos, de al menos 32 caracteres). Generar uno con:
+El backend **no arranca** si faltan `DATABASE_URL` o `JWT_ACCESS_SECRET` (de al menos 32 caracteres). Generar uno con:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"

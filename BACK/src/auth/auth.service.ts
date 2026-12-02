@@ -24,7 +24,7 @@ import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshTokensRepository } from './repositories/refresh-tokens.repository';
 import type { AuditLogEvent } from '../audit/audit-log.event';
-import { PermissionsResolver } from './services/permissions.resolver';
+import { PermissionsResolver } from '../users/services/permissions.resolver';
 import { issuedBeforeCutoff } from './services/session-state.cache';
 import { SESSION_INVALIDATE_EVENT } from '../common/events/session-invalidate.event';
 import { TenantContext } from '../prisma/tenant-context';

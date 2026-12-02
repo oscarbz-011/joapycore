@@ -12,12 +12,13 @@ interface CreateUserData {
   username?: string;
   branchId?: string;
   mustChangePassword?: boolean;
-  tempPasswordEncrypted?: string;
   tempPasswordExpiresAt?: Date;
 }
 
 const WITH_ROLES_AND_PERMISSIONS = {
-  userRoles: { include: { role: { select: { id: true, name: true } } } },
+  userRoles: {
+    include: { role: { select: { id: true, name: true, isSystem: true } } },
+  },
   userPermissions: {
     include: { permission: { select: { id: true, key: true } } },
   },
@@ -45,6 +46,13 @@ export class UsersRepository {
       }),
     );
     return users.flatMap((u) => (u.username ? [u.username] : []));
+  }
+
+  findByEmailInTenant(tenantId: string, email: string) {
+    return this.prisma.user.findFirst({
+      where: { tenantId, email: { equals: email, mode: 'insensitive' } },
+      select: { id: true },
+    });
   }
 
   findByEmailInsensitive(email: string) {
@@ -131,6 +139,19 @@ export class UsersRepository {
     return result.count;
   }
 
+  // Con la condición en la consulta: si entra justo en ese momento, gana la persona.
+  async correctUnusedEmail(
+    tenantId: string,
+    id: string,
+    data: Prisma.UserUncheckedUpdateManyInput,
+  ) {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id, tenantId, lastLoginAt: null },
+      data,
+    });
+    return count;
+  }
+
   findRolesForUser(userId: string) {
     return this.prisma.userRole.findMany({
       where: { userId },
@@ -158,13 +179,39 @@ export class UsersRepository {
     return client.userRole.create({ data: { tenantId, userId, roleId } });
   }
 
+  attachRoles(
+    tenantId: string,
+    userId: string,
+    roleIds: string[],
+    client: PrismaClientOrTx,
+  ) {
+    return client.userRole.createMany({
+      data: roleIds.map((roleId) => ({ tenantId, userId, roleId })),
+    });
+  }
+
+  attachPermissions(
+    tenantId: string,
+    userId: string,
+    permissionIds: string[],
+    client: PrismaClientOrTx,
+  ) {
+    return client.userPermission.createMany({
+      data: permissionIds.map((permissionId) => ({
+        tenantId,
+        userId,
+        permissionId,
+      })),
+    });
+  }
+
   async setRoles(tenantId: string, userId: string, roleIds: string[]) {
-    await this.prisma.userRole.deleteMany({ where: { userId } });
-    if (roleIds.length > 0) {
-      await this.prisma.userRole.createMany({
+    await this.prisma.$transaction([
+      this.prisma.userRole.deleteMany({ where: { tenantId, userId } }),
+      this.prisma.userRole.createMany({
         data: roleIds.map((roleId) => ({ tenantId, userId, roleId })),
-      });
-    }
+      }),
+    ]);
   }
 
   async setPermissions(
@@ -172,15 +219,15 @@ export class UsersRepository {
     userId: string,
     permissionIds: string[],
   ) {
-    await this.prisma.userPermission.deleteMany({ where: { userId } });
-    if (permissionIds.length > 0) {
-      await this.prisma.userPermission.createMany({
+    await this.prisma.$transaction([
+      this.prisma.userPermission.deleteMany({ where: { tenantId, userId } }),
+      this.prisma.userPermission.createMany({
         data: permissionIds.map((permissionId) => ({
           tenantId,
           userId,
           permissionId,
         })),
-      });
-    }
+      }),
+    ]);
   }
 }

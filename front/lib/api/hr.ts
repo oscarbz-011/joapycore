@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { EmployeeAccessRequest } from './access-requests';
 
 // ── Enums ──────────────────────────────────────────────────────────────────────
 export type DocumentType = 'CI' | 'RUC' | 'PASSPORT';
@@ -60,12 +61,12 @@ export interface Employee {
   maritalStatus?: MaritalStatus | null;
   phone?: string | null;
   mobilePhone?: string | null;
+  personalEmail?: string | null;
   address?: string | null;
   city?: string | null;
   emergencyContactName?: string | null;
   hireDate: string;
   contractType: ContractType;
-  isCourier: boolean;
   baseSalary: string;
   paymentMethod: PaymentMethod;
   bankName?: string | null;
@@ -77,6 +78,7 @@ export interface Employee {
   manager?: { id: string; firstName: string; lastName: string } | null;
   branch?: { id: string; name: string } | null;
   user?: { id: string; email: string; status: string; mustChangePassword: boolean } | null;
+  accessRequest?: EmployeeAccessRequest | null;
 }
 
 export interface CreateEmployeePayload {
@@ -90,18 +92,21 @@ export interface CreateEmployeePayload {
   gender?: Gender;
   maritalStatus?: MaritalStatus;
   contractType?: ContractType;
-  isCourier?: boolean;
   paymentMethod?: PaymentMethod;
   nationality?: string;
   phone?: string;
   mobilePhone?: string;
+  /** null lo borra. */
+  personalEmail?: string | null;
   address?: string;
   city?: string;
   areaId?: string;
   positionId?: string;
   managerId?: string;
   branchId?: string;
-  email?: string;
+  /** Pide que un administrador le cree la cuenta. */
+  requestAccess?: boolean;
+  accessNote?: string;
   bankName?: string;
   bankAccount?: string;
 }
@@ -118,7 +123,6 @@ export interface Position {
   name: string;
   isActive: boolean;
   area?: { id: string; name: string } | null;
-  role?: { id: string; name: string } | null;
 }
 
 export interface PayrollConfig {
@@ -164,6 +168,12 @@ export interface PayrollRecordItem {
 }
 
 // ── API ────────────────────────────────────────────────────────────────────────
+export interface CreatedEmployee {
+  employee: Employee;
+  /** La solicitud de acceso, si se pidió. */
+  accessRequestId: string | null;
+}
+
 export const hrApi = {
   // Employees
   listEmployees: (): Promise<Employee[]> =>
@@ -172,7 +182,7 @@ export const hrApi = {
   getEmployee: (id: string): Promise<Employee> =>
     apiClient.get(`/hr/employees/${id}`).then((r) => r.data),
 
-  createEmployee: (dto: CreateEmployeePayload): Promise<{ employee: Employee; tempPassword?: string }> =>
+  createEmployee: (dto: CreateEmployeePayload): Promise<CreatedEmployee> =>
     apiClient.post('/hr/employees', dto).then((r) => r.data),
 
   updateEmployee: (id: string, dto: Partial<CreateEmployeePayload>): Promise<Employee> =>
@@ -181,11 +191,11 @@ export const hrApi = {
   terminateEmployee: (id: string, terminationDate?: string): Promise<Employee> =>
     apiClient.post(`/hr/employees/${id}/terminate`, { terminationDate }).then((r) => r.data),
 
-  resetEmployeePassword: (id: string): Promise<{ tempPassword: string }> =>
-    apiClient.post(`/hr/employees/${id}/reset-password`).then((r) => r.data),
+  requestAccess: (id: string, dto: { note?: string }): Promise<Employee> =>
+    apiClient.post(`/hr/employees/${id}/access-request`, dto).then((r) => r.data),
 
-  linkUser: (id: string, email: string): Promise<Employee> =>
-    apiClient.post(`/hr/employees/${id}/link-user`, { email }).then((r) => r.data),
+  cancelAccessRequest: (id: string): Promise<Employee> =>
+    apiClient.post(`/hr/employees/${id}/access-request/cancel`).then((r) => r.data),
 
   // Areas
   listAreas: (): Promise<Area[]> =>
@@ -201,10 +211,10 @@ export const hrApi = {
   listPositions: (): Promise<Position[]> =>
     apiClient.get('/hr/positions').then((r) => r.data),
 
-  createPosition: (dto: { name: string; areaId?: string; roleId?: string }): Promise<Position> =>
+  createPosition: (dto: { name: string; areaId?: string }): Promise<Position> =>
     apiClient.post('/hr/positions', dto).then((r) => r.data),
 
-  updatePosition: (id: string, dto: Partial<{ name: string; isActive: boolean; areaId: string | null; roleId: string | null }>): Promise<Position> =>
+  updatePosition: (id: string, dto: Partial<{ name: string; isActive: boolean; areaId: string | null }>): Promise<Position> =>
     apiClient.patch(`/hr/positions/${id}`, dto).then((r) => r.data),
 
   // Payroll config

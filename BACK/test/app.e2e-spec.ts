@@ -13,6 +13,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { PlatformEmailService } from '../src/platform-email/platform-email.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 interface Tokens {
@@ -28,11 +29,28 @@ describe('JoapyCore API (e2e)', () => {
   let prisma: PrismaService;
   const email = `e2e-${randomUUID()}@joapycore.test`;
   let tenantId: string | undefined;
+  const emails: { tenantId: string; to: string; text: string }[] = [];
+  /** La clave temporal, que solo está en el último correo. */
+  const emailedPassword = (to: string) => {
+    const sent = emails.at(-1);
+    expect(sent).toMatchObject({ tenantId, to });
+    return /Contraseña temporal: (\S+)/.exec(sent?.text ?? '')?.[1] ?? '';
+  };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      // Nunca sale un correo real, aunque el .env tenga un remitente.
+      .overrideProvider(PlatformEmailService)
+      .useValue({
+        isConfigured: () => true,
+        sendForTenant: (sent: (typeof emails)[number]) => {
+          emails.push(sent);
+          return Promise.resolve({ messageId: 'e2e', from: 'e2e@joapy.test' });
+        },
+      })
+      .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     configureApp(app);
     await app.init();
@@ -200,6 +218,289 @@ describe('JoapyCore API (e2e)', () => {
       .set('Authorization', auth)
       .send({ consumer: 'payments.receivable-from-invoice' })
       .expect(404);
+  });
+
+  it('emails a temporary password without ever showing it', async () => {
+    const auth = `Bearer ${tokens.accessToken}`;
+    const to = `e2e-user-${randomUUID()}@joapycore.test`;
+
+    const res = await request(http)
+      .post('/users')
+      .set('Authorization', auth)
+      .send({ firstName: 'Ana', lastName: 'López', email: to })
+      .expect(201);
+    const created = res.body as { id: string; emailDelivery: string };
+    const tempPassword = emailedPassword(to);
+    expect(created.emailDelivery).toBe('SENT');
+    expect(tempPassword.length).toBeGreaterThanOrEqual(8);
+    expect(JSON.stringify(created)).not.toContain(tempPassword);
+
+    const detail = await request(http)
+      .get(`/users/${created.id}`)
+      .set('Authorization', auth)
+      .expect(200);
+    expect(JSON.stringify(detail.body)).not.toContain(tempPassword);
+    const stored = await prisma.user.findUniqueOrThrow({
+      where: { id: created.id },
+    });
+    expect(JSON.stringify(stored)).not.toContain(tempPassword);
+    expect(stored.tempPasswordEncrypted).toBeNull();
+
+    const reset = await request(http)
+      .post(`/users/${created.id}/reset-password`)
+      .set('Authorization', auth)
+      .expect(201);
+    expect(reset.body).toEqual({ emailDelivery: 'SENT' });
+  });
+
+  it('corrects the email of an account only until somebody uses it', async () => {
+    const auth = `Bearer ${tokens.accessToken}`;
+    const res = await request(http)
+      .post('/users')
+      .set('Authorization', auth)
+      .send({
+        firstName: 'Iris',
+        lastName: 'Vera',
+        email: `e2e-typo-${randomUUID()}@joapycore.test`,
+      })
+      .expect(201);
+    const { id, email: wrong } = res.body as { id: string; email: string };
+    const wrongPassword = emailedPassword(wrong);
+    const right = `e2e-right-${randomUUID()}@joapycore.test`;
+    const correct = (address: string) =>
+      request(http)
+        .post(`/users/${id}/correct-email`)
+        .set('Authorization', auth)
+        .send({ email: address });
+    const login = (emailOrUsername: string, password: string) =>
+      request(http).post('/auth/login').send({ emailOrUsername, password });
+
+    await request(http).post(`/users/${id}/correct-email`).expect(401);
+    await correct('no-es-un-correo').expect(400);
+    const corrected = await correct(right).expect(201);
+    expect(corrected.body).toEqual({ emailDelivery: 'SENT' });
+
+    const password = emailedPassword(right);
+    await login(wrong, wrongPassword).expect(401);
+    await login(right, wrongPassword).expect(401);
+    await login(right, password).expect(200);
+    await correct(wrong).expect(409);
+  });
+
+  it('does not let a user administrator reach more than they have', async () => {
+    const owner = `Bearer ${tokens.accessToken}`;
+    const ownerId = (
+      (await request(http).get('/users/me').set('Authorization', owner))
+        .body as { id: string }
+    ).id;
+    const roleIds: string[] = [];
+    for (const [name, permissions] of [
+      ['Administra usuarios', ['users:read', 'users:update', 'roles:manage']],
+      ['Reportes', ['reports:read']],
+    ] as const) {
+      const role = await request(http)
+        .post('/roles')
+        .set('Authorization', owner)
+        .send({ name })
+        .expect(201);
+      const { id } = role.body as { id: string };
+      await request(http)
+        .post(`/roles/${id}/permissions`)
+        .set('Authorization', owner)
+        .send({ permissions })
+        .expect(201);
+      roleIds.push(id);
+    }
+    const [adminRole, reportsRole] = roleIds;
+    const created = await request(http)
+      .post('/users')
+      .set('Authorization', owner)
+      .send({
+        firstName: 'Leo',
+        lastName: 'Báez',
+        email: `e2e-admin-${randomUUID()}@joapycore.test`,
+      })
+      .expect(201);
+    const { id, email } = created.body as { id: string; email: string };
+    const tempPassword = emailedPassword(email);
+    await request(http)
+      .patch(`/users/${id}/roles`)
+      .set('Authorization', owner)
+      .send({ roleIds: [adminRole] })
+      .expect(200);
+    const session = await request(http)
+      .post('/auth/login')
+      .send({ emailOrUsername: email, password: tempPassword })
+      .expect(200);
+    const admin = `Bearer ${(session.body as Tokens).accessToken}`;
+
+    await request(http).get('/users').set('Authorization', admin).expect(200);
+    await request(http)
+      .post(`/users/${ownerId}/reset-password`)
+      .set('Authorization', admin)
+      .expect(403);
+    await request(http)
+      .patch(`/users/${id}/roles`)
+      .set('Authorization', admin)
+      .send({ roleIds })
+      .expect(403);
+    await request(http)
+      .put(`/users/${id}/permissions`)
+      .set('Authorization', admin)
+      .send({ permissions: ['reports:read'] })
+      .expect(403);
+    await request(http)
+      .post(`/roles/${adminRole}/permissions`)
+      .set('Authorization', admin)
+      .send({ permissions: ['users:read', 'reports:read'] })
+      .expect(403);
+    await request(http)
+      .delete(`/roles/${reportsRole}`)
+      .set('Authorization', admin)
+      .expect(403);
+    await request(http)
+      .patch('/users/me')
+      .set('Authorization', admin)
+      .send({ phone: '+595 981 000 000' })
+      .expect(200);
+  });
+
+  it('validates what it receives when editing areas and positions', async () => {
+    const auth = `Bearer ${tokens.accessToken}`;
+    await request(http)
+      .patch('/tenants/me/modules/hr')
+      .set('Authorization', auth)
+      .send({ active: true })
+      .expect(200);
+    const position = await request(http)
+      .post('/hr/positions')
+      .set('Authorization', auth)
+      .send({ name: 'Cajero' })
+      .expect(201);
+    const { id } = position.body as { id: string };
+    const other = randomUUID();
+
+    const res = await request(http)
+      .patch(`/hr/positions/${id}`)
+      .set('Authorization', auth)
+      .send({ tenantId: other, isActive: false })
+      .expect(200);
+    expect(res.body).toMatchObject({ id, tenantId, isActive: false });
+    await request(http)
+      .patch(`/hr/positions/${id}`)
+      .set('Authorization', auth)
+      .send({ isActive: 'no' })
+      .expect(400);
+    await request(http)
+      .patch(`/hr/positions/${randomUUID()}`)
+      .set('Authorization', auth)
+      .send({ name: 'Otro' })
+      .expect(404);
+  });
+
+  it('takes an access request from HR to a working account', async () => {
+    const owner = `Bearer ${tokens.accessToken}`;
+    const to = `e2e-hire-${randomUUID()}@joapycore.test`;
+    const employee = {
+      firstName: 'Dora',
+      lastName: 'Nueva',
+      documentType: 'CI',
+      documentNumber: randomUUID(),
+      birthDate: '1990-01-01',
+      hireDate: '2026-12-01',
+      baseSalary: 2_500_000,
+    };
+    const role = await request(http)
+      .post('/roles')
+      .set('Authorization', owner)
+      .send({ name: 'RRHH' })
+      .expect(201);
+    const { id: roleId } = role.body as { id: string };
+    await request(http)
+      .post(`/roles/${roleId}/permissions`)
+      .set('Authorization', owner)
+      .send({ permissions: ['hr:read', 'hr:employees:create'] })
+      .expect(201);
+    const clerk = await request(http)
+      .post('/users')
+      .set('Authorization', owner)
+      .send({
+        firstName: 'Rita',
+        lastName: 'Gómez',
+        email: `e2e-hr-${randomUUID()}@joapycore.test`,
+      })
+      .expect(201);
+    const account = clerk.body as { id: string; email: string };
+    const clerkPassword = emailedPassword(account.email);
+    await request(http)
+      .patch(`/users/${account.id}/roles`)
+      .set('Authorization', owner)
+      .send({ roleIds: [roleId] })
+      .expect(200);
+    const session = await request(http)
+      .post('/auth/login')
+      .send({ emailOrUsername: account.email, password: clerkPassword })
+      .expect(200);
+    const hr = `Bearer ${(session.body as Tokens).accessToken}`;
+
+    await request(http)
+      .post('/hr/employees')
+      .set('Authorization', hr)
+      .send({ ...employee, personalEmail: 'no-es-un-correo' })
+      .expect(400);
+    const hired = await request(http)
+      .post('/hr/employees')
+      .set('Authorization', hr)
+      .send({ ...employee, requestAccess: true, accessNote: 'Entra el lunes' })
+      .expect(201);
+    const { accessRequestId: id } = hired.body as { accessRequestId: string };
+    const approval = { email: to, roleIds: [roleId], permissions: [] };
+    await request(http).get('/access-requests').expect(401);
+    for (const [method, path] of [
+      ['get', '/access-requests'],
+      ['get', '/access-requests/count'],
+      ['get', `/access-requests/${id}`],
+      ['post', `/access-requests/${id}/approve`],
+      ['post', `/access-requests/${id}/reject`],
+    ] as const) {
+      await request(http)
+        [method](path)
+        .set('Authorization', hr)
+        .send(approval)
+        .expect(403);
+    }
+    await request(http)
+      .post(`/hr/employees/${randomUUID()}/reset-password`)
+      .set('Authorization', owner)
+      .expect(404);
+
+    const count = await request(http)
+      .get('/access-requests/count')
+      .set('Authorization', owner)
+      .expect(200);
+    expect(count.body).toEqual({ count: 1 });
+    await request(http)
+      .post(`/access-requests/${id}/reject`)
+      .set('Authorization', owner)
+      .send({ reason: '   ' })
+      .expect(400);
+    const approved = await request(http)
+      .post(`/access-requests/${id}/approve`)
+      .set('Authorization', owner)
+      .send(approval)
+      .expect(200);
+    const tempPassword = emailedPassword(to);
+    expect(JSON.stringify(approved.body)).not.toContain(tempPassword);
+    await request(http)
+      .post(`/access-requests/${id}/approve`)
+      .set('Authorization', owner)
+      .send({ ...approval, email: `x-${to}` })
+      .expect(409);
+
+    await request(http)
+      .post('/auth/login')
+      .send({ emailOrUsername: to, password: tempPassword })
+      .expect(200);
   });
 
   it('rotates the refresh token and rejects the one already used', async () => {

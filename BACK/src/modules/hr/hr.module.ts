@@ -13,6 +13,7 @@ import { AreasService } from './services/areas.service';
 import { EmployeesService } from './services/employees.service';
 import { LeavesService } from './services/leaves.service';
 import { PayrollService } from './services/payroll.service';
+import { PositionsService } from './services/positions.service';
 
 @Module({
   controllers: [
@@ -29,6 +30,7 @@ import { PayrollService } from './services/payroll.service';
     LeavesRepository,
     PayrollRepository,
     AreasService,
+    PositionsService,
     EmployeesService,
     LeavesService,
     PayrollService,

@@ -4,15 +4,11 @@
 
 import { addressOf } from '../platform-email/platform-email.util';
 
-const REQUIRED = [
-  'DATABASE_URL',
-  'JWT_ACCESS_SECRET',
-  'TEMP_PASSWORD_KEY',
-] as const;
+const REQUIRED = ['DATABASE_URL', 'JWT_ACCESS_SECRET'] as const;
 
 // Secretos que cifran o firman: con menos de 32 caracteres son adivinables.
 const MIN_SECRET_LENGTH = 32;
-const SECRETS = ['JWT_ACCESS_SECRET', 'TEMP_PASSWORD_KEY'] as const;
+const SECRETS = ['JWT_ACCESS_SECRET'] as const;
 
 function platformEmailErrors(config: Record<string, unknown>): string[] {
   const errors: string[] = [];

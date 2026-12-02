@@ -19,6 +19,7 @@ import {
 } from '../../common/events/session-invalidate.event';
 import { AssignUserRolesDto } from '../dto/assign-user-roles.dto';
 import { ChangeEmailDto } from '../dto/change-email.dto';
+import { CorrectEmailDto } from '../dto/correct-email.dto';
 import { ChangePasswordDto } from '../dto/change-password.dto';
 import { CreateUserDto } from '../dto/create-user.dto';
 import { UpdateUserDto } from '../dto/update-user.dto';
@@ -26,15 +27,11 @@ import {
   toSafeUserWithRoles,
   type SafeUserWithRoles,
 } from '../entities/user.entity';
-import {
-  generateTempPassword,
-  encryptTempPassword,
-  decryptTempPassword,
-  buildTempPasswordExpiry,
-} from '../../common/utils/temp-password.util';
+import { AccountMailer, type SentTempPassword } from './account-mailer';
+import { AccountPolicy, rolePermissionKeys } from './account-policy';
+import { newTempPassword } from './temp-password';
 
 const SALT_ROUNDS = 10;
-const OWNER_ROLE_NAME = 'Owner';
 
 @Injectable()
 export class UsersService {
@@ -42,6 +39,8 @@ export class UsersService {
     private readonly usersRepository: UsersRepository,
     private readonly rolesRepository: RolesRepository,
     private readonly eventEmitter: EventBus,
+    private readonly policy: AccountPolicy,
+    private readonly mailer: AccountMailer,
   ) {}
 
   async list(tenantId: string) {
@@ -52,16 +51,15 @@ export class UsersService {
   async getById(tenantId: string, id: string): Promise<SafeUserWithRoles> {
     const user = await this.usersRepository.findById(tenantId, id);
     if (!user) throw new NotFoundException('User not found');
-    const safe = toSafeUserWithRoles(user);
-    safe.tempPassword = this.resolveTempPassword(user);
-    return safe;
+    return toSafeUserWithRoles(user);
   }
 
   async create(
     tenantId: string,
+    actorId: string,
     dto: CreateUserDto,
-    actorId?: string,
-  ): Promise<SafeUserWithRoles & { tempPassword: string }> {
+  ): Promise<SafeUserWithRoles & SentTempPassword> {
+    this.mailer.assertReady();
     const existing = await this.usersRepository.findByEmail(dto.email);
     if (existing) throw new ConflictException('Email already in use');
 
@@ -70,20 +68,13 @@ export class UsersService {
       dto.lastName,
     );
 
-    const tempPwd = generateTempPassword();
-    const passwordHash = await bcrypt.hash(tempPwd, SALT_ROUNDS);
-    const tempPasswordEncrypted = encryptTempPassword(tempPwd);
-    const tempPasswordExpiresAt = buildTempPasswordExpiry();
-
+    const temp = await newTempPassword();
     const user = await this.usersRepository.create(tenantId, {
       email: dto.email,
-      passwordHash,
       firstName: dto.firstName,
       lastName: dto.lastName,
       username,
-      mustChangePassword: true,
-      tempPasswordEncrypted,
-      tempPasswordExpiresAt,
+      ...temp.fields,
     });
 
     this.eventEmitter.emit('audit.log', {
@@ -96,10 +87,22 @@ export class UsersService {
 
     const fullUser = await this.usersRepository.findById(tenantId, user.id);
     if (!fullUser) throw new NotFoundException('User not found');
-    return { ...toSafeUserWithRoles(fullUser), tempPassword: tempPwd };
+    const emailDelivery = await this.mailer.sendTempPassword(
+      tenantId,
+      fullUser,
+      temp.plain,
+      'created',
+    );
+    return { ...toSafeUserWithRoles(fullUser), emailDelivery };
   }
 
-  async update(tenantId: string, id: string, dto: UpdateUserDto) {
+  async update(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    dto: UpdateUserDto,
+  ) {
+    await this.policy.assertCanManage(tenantId, actorId, id);
     try {
       const count = await this.usersRepository.update(tenantId, id, dto);
       if (count === 0) throw new NotFoundException('User not found');
@@ -112,10 +115,28 @@ export class UsersService {
       }
       throw e;
     }
+    // Solo qué se cambió: el registro no guarda datos personales.
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'user.updated',
+      resourceId: id,
+      after: { fields: Object.keys(dto) },
+    });
     return this.getById(tenantId, id);
   }
 
-  async deactivate(tenantId: string, id: string, actorId?: string) {
+  async deactivate(tenantId: string, actorId: string, id: string) {
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'No podés desactivar tu propia cuenta',
+    );
+    await this.policy.assertCanManage(tenantId, actorId, id);
+    await this.policy.assertNotOwner(
+      id,
+      'La cuenta del Owner no se puede desactivar',
+    );
     const count = await this.usersRepository.update(tenantId, id, {
       status: UserStatus.INACTIVE,
       sessionsValidAfter: new Date(),
@@ -132,7 +153,8 @@ export class UsersService {
     return this.getById(tenantId, id);
   }
 
-  async reactivate(tenantId: string, id: string, actorId?: string) {
+  async reactivate(tenantId: string, actorId: string, id: string) {
+    await this.policy.assertCanManage(tenantId, actorId, id);
     const count = await this.usersRepository.update(tenantId, id, {
       status: UserStatus.ACTIVE,
     });
@@ -150,22 +172,22 @@ export class UsersService {
 
   async resetPassword(
     tenantId: string,
+    actorId: string,
     id: string,
-    actorId?: string,
-  ): Promise<{ tempPassword: string }> {
-    const user = await this.usersRepository.findById(tenantId, id);
-    if (!user) throw new NotFoundException('User not found');
+  ): Promise<SentTempPassword> {
+    this.mailer.assertReady();
+    // Con una sesión ajena alcanzaría para quedarse con la cuenta: la propia
+    // clave se cambia desde el perfil, que pide la actual.
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'Cambiá tu propia contraseña desde tu perfil',
+    );
+    const user = await this.policy.assertCanManage(tenantId, actorId, id);
 
-    const tempPwd = generateTempPassword();
-    const passwordHash = await bcrypt.hash(tempPwd, SALT_ROUNDS);
-    const tempPasswordEncrypted = encryptTempPassword(tempPwd);
-    const tempPasswordExpiresAt = buildTempPasswordExpiry();
-
+    const temp = await newTempPassword();
     await this.usersRepository.update(tenantId, id, {
-      passwordHash,
-      mustChangePassword: true,
-      tempPasswordEncrypted,
-      tempPasswordExpiresAt,
+      ...temp.fields,
       sessionsValidAfter: new Date(),
     });
     this.invalidateSession({ userId: id });
@@ -178,11 +200,86 @@ export class UsersService {
       resourceId: id,
     } satisfies AuditLogEvent);
 
-    return { tempPassword: tempPwd };
+    const emailDelivery = await this.mailer.sendTempPassword(
+      tenantId,
+      user,
+      temp.plain,
+      'reset',
+    );
+    return { emailDelivery };
   }
 
-  async assignRoles(tenantId: string, id: string, dto: AssignUserRolesDto) {
-    await this.getById(tenantId, id);
+  /**
+   * Corrige el correo de una cuenta que nadie usó todavía y le manda la clave
+   * ahí. Después del primer ingreso solo lo cambia su dueño: si no, alcanzaría
+   * con cambiarlo para quedarse con la cuenta.
+   */
+  async correctEmail(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    dto: CorrectEmailDto,
+  ): Promise<SentTempPassword> {
+    this.mailer.assertReady();
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'Cambiá tu propio correo desde tu perfil',
+    );
+    const user = await this.policy.assertCanManage(tenantId, actorId, id);
+    const inUse =
+      'La cuenta ya se usó: el correo lo cambia la persona desde su perfil';
+    if (user.lastLoginAt) throw new ConflictException(inUse);
+
+    const email = dto.email.trim().toLowerCase();
+    const holder = await this.usersRepository.findByEmailInTenant(
+      tenantId,
+      email,
+    );
+    if (holder && holder.id !== id) {
+      throw new ConflictException('Ese correo ya es de un usuario del sistema');
+    }
+
+    const temp = await newTempPassword();
+    const corrected = await this.usersRepository.correctUnusedEmail(
+      tenantId,
+      id,
+      { email, ...temp.fields, sessionsValidAfter: new Date() },
+    );
+    if (corrected === 0) throw new ConflictException(inUse);
+    this.invalidateSession({ userId: id });
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'user.email_corrected',
+      resourceId: id,
+    });
+
+    const emailDelivery = await this.mailer.sendTempPassword(
+      tenantId,
+      { ...user, email },
+      temp.plain,
+      'created',
+    );
+    return { emailDelivery };
+  }
+
+  async assignRoles(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    dto: AssignUserRolesDto,
+  ) {
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'No podés cambiar tus propios roles',
+    );
+    const target = await this.policy.assertCanManage(tenantId, actorId, id);
+    await this.policy.assertNotOwner(
+      id,
+      'Los roles del Owner no se pueden cambiar',
+    );
 
     const roles = await this.rolesRepository.findManyByIds(
       tenantId,
@@ -194,17 +291,29 @@ export class UsersService {
       );
     }
 
-    const ownerRole = roles.find(
-      (r) => r.name === OWNER_ROLE_NAME && r.isSystem,
-    );
-    if (ownerRole) {
+    if (roles.some((role) => role.isSystem)) {
       throw new ForbiddenException(
         'Cannot assign the Owner role to a regular user',
       );
     }
 
+    const current = target.userRoles.map((ur) => ur.role);
+    const added = roles.filter((r) => !current.some((c) => c.id === r.id));
+    await this.policy.assertCanGrant(
+      actorId,
+      added.flatMap(rolePermissionKeys),
+    );
+
     await this.usersRepository.setRoles(tenantId, id, dto.roleIds);
     this.invalidateSession({ userId: id });
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'user.roles_changed',
+      resourceId: id,
+      before: { roles: current.map((r) => r.name) },
+      after: { roles: roles.map((r) => r.name) },
+    });
     this.eventEmitter.emit('auth.permissions.changed', {
       tenantId,
       userId: id,
@@ -229,7 +338,6 @@ export class UsersService {
     await this.usersRepository.update(user.tenantId, userId, {
       passwordHash: newHash,
       mustChangePassword: false,
-      tempPasswordEncrypted: null,
       tempPasswordExpiresAt: null,
       sessionsValidAfter: new Date(),
     });
@@ -252,7 +360,7 @@ export class UsersService {
 
     const email = dto.email.trim().toLowerCase();
     if (email === user.email.toLowerCase()) {
-      return this.getSessionSafeProfile(tenantId, userId);
+      return this.getById(tenantId, userId);
     }
 
     const existing = await this.usersRepository.findByEmailInsensitive(email);
@@ -284,12 +392,14 @@ export class UsersService {
       after: { email },
     } satisfies AuditLogEvent);
 
-    return this.getSessionSafeProfile(tenantId, userId);
+    return this.getById(tenantId, userId);
   }
 
-  private async getSessionSafeProfile(tenantId: string, userId: string) {
-    const profile = await this.getById(tenantId, userId);
-    return { ...profile, tempPassword: null };
+  private audit(event: Omit<AuditLogEvent, 'module'>) {
+    this.eventEmitter.emit('audit.log', {
+      module: 'users',
+      ...event,
+    } satisfies AuditLogEvent);
   }
 
   private invalidateSession(event: SessionInvalidateEvent) {
@@ -298,10 +408,25 @@ export class UsersService {
 
   async setExtraPermissions(
     tenantId: string,
+    actorId: string,
     id: string,
     permissionKeys: string[],
   ) {
-    await this.getById(tenantId, id);
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'No podés cambiar tus propios permisos',
+    );
+    const target = await this.policy.assertCanManage(tenantId, actorId, id);
+    await this.policy.assertNotOwner(
+      id,
+      'El Owner ya tiene todos los permisos',
+    );
+    const current = target.userPermissions.map((up) => up.permission.key);
+    await this.policy.assertCanGrant(
+      actorId,
+      permissionKeys.filter((key) => !current.includes(key)),
+    );
 
     const permissions =
       await this.rolesRepository.findPermissionsByKeys(permissionKeys);
@@ -315,30 +440,18 @@ export class UsersService {
       permissions.map((p) => p.id),
     );
     this.invalidateSession({ userId: id });
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'user.permissions_changed',
+      resourceId: id,
+      before: { permissions: current },
+      after: { permissions: permissionKeys },
+    });
     this.eventEmitter.emit('auth.permissions.changed', {
       tenantId,
       userId: id,
     });
     return this.getById(tenantId, id);
-  }
-
-  private resolveTempPassword(user: {
-    mustChangePassword: boolean;
-    tempPasswordEncrypted: string | null;
-    tempPasswordExpiresAt: Date | null;
-  }): string | null {
-    if (
-      user.mustChangePassword &&
-      user.tempPasswordEncrypted &&
-      user.tempPasswordExpiresAt &&
-      user.tempPasswordExpiresAt > new Date()
-    ) {
-      try {
-        return decryptTempPassword(user.tempPasswordEncrypted);
-      } catch {
-        return null; // Decryption failed (e.g. secret rotated) — treat as expired
-      }
-    }
-    return null;
   }
 }

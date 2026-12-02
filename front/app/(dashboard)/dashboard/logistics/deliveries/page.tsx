@@ -178,7 +178,7 @@ function AssignModal({ note, onClose }: { note: DeliveryNote; onClose: () => voi
   const [routeDate, setRouteDate] = useState(note.route?.routeDate.slice(0, 10) ?? todayISODate());
   const [error, setError] = useState('');
 
-  const { data: couriers = [] } = useQuery({
+  const { data: couriers = [], isSuccess: couriersLoaded } = useQuery({
     queryKey: ['logistics-couriers'],
     queryFn: logisticsApi.listCouriers,
     enabled: mode !== 'EXTERNAL_COMPANY',
@@ -269,6 +269,12 @@ function AssignModal({ note, onClose }: { note: DeliveryNote; onClose: () => voi
               {mode === 'EXTERNAL_COURIER_USER' && (
                 <p className="text-[11px] text-muted-foreground/70">
                   Debe ser un empleado con usuario propio en el sistema (contrato &quot;Contractor&quot;) para poder ver y actualizar su entrega.
+                </p>
+              )}
+              {couriersLoaded && couriers.length === 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                  Nadie puede repartir todavía. Un administrador tiene que darle a un usuario un rol con el permiso
+                  &quot;Ver y actualizar mis entregas asignadas&quot;.
                 </p>
               )}
             </div>

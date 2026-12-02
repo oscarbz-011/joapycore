@@ -253,7 +253,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       },
       {
         key: "logistics:track",
-        label: "Ver y actualizar mis entregas asignadas (repartidor)",
+        label: "Repartir: ver y actualizar mis entregas asignadas",
       },
     ],
   },
@@ -304,6 +304,12 @@ export function getPermissionLabel(key: string): string {
 export function usePermission(key: string): boolean {
   const { jwtPayload } = useAuth();
   return jwtPayload?.permissions.includes(key) ?? false;
+}
+
+/** Los permisos de quien está conectado. */
+export function useHeldPermissions(): string[] {
+  const { jwtPayload } = useAuth();
+  return jwtPayload?.permissions ?? [];
 }
 
 export function useAnyPermission(keys: string[]): boolean {

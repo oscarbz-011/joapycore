@@ -3,21 +3,10 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
 import { Permissions } from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
-import { IsOptional, IsString } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { CreateAreaDto, UpdateAreaDto } from '../dto/area.dto';
+import { CreatePositionDto, UpdatePositionDto } from '../dto/position.dto';
 import { AreasService } from '../services/areas.service';
-import { PositionsRepository } from '../repositories/positions.repository';
-
-class CreateAreaDto {
-  @ApiProperty() @IsString() name: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() parentId?: string;
-}
-
-class CreatePositionDto {
-  @ApiProperty() @IsString() name: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() areaId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() roleId?: string;
-}
+import { PositionsService } from '../services/positions.service';
 
 @ApiTags('HR')
 @ApiBearerAuth()
@@ -26,7 +15,7 @@ class CreatePositionDto {
 export class AreasController {
   constructor(
     private readonly areasService: AreasService,
-    private readonly positionsRepository: PositionsRepository,
+    private readonly positionsService: PositionsService,
   ) {}
 
   @Get('areas')
@@ -49,7 +38,7 @@ export class AreasController {
   updateArea(
     @CurrentTenant() tenantId: string,
     @Param('id') id: string,
-    @Body() dto: Partial<CreateAreaDto> & { isActive?: boolean },
+    @Body() dto: UpdateAreaDto,
   ) {
     return this.areasService.update(tenantId, id, dto);
   }
@@ -58,7 +47,7 @@ export class AreasController {
   @Permissions('hr:read')
   @ApiOperation({ summary: 'List positions/job titles' })
   listPositions(@CurrentTenant() tenantId: string) {
-    return this.positionsRepository.findAll(tenantId);
+    return this.positionsService.list(tenantId);
   }
 
   @Post('positions')
@@ -68,7 +57,7 @@ export class AreasController {
     @CurrentTenant() tenantId: string,
     @Body() dto: CreatePositionDto,
   ) {
-    return this.positionsRepository.create(tenantId, dto);
+    return this.positionsService.create(tenantId, dto);
   }
 
   @Patch('positions/:id')
@@ -77,8 +66,8 @@ export class AreasController {
   updatePosition(
     @CurrentTenant() tenantId: string,
     @Param('id') id: string,
-    @Body() dto: Partial<CreatePositionDto> & { isActive?: boolean },
+    @Body() dto: UpdatePositionDto,
   ) {
-    return this.positionsRepository.update(tenantId, id, dto);
+    return this.positionsService.update(tenantId, id, dto);
   }
 }

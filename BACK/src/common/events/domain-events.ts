@@ -36,6 +36,9 @@ export interface DomainEvents {
   // sesión. Sin userId alcanza a todos los usuarios de la empresa.
   'auth.permissions.changed': Tenant & { userId?: string };
 
+  // Sin datos: le llega a toda la empresa y solo invita a volver a consultar.
+  'access-request.changed': Tenant;
+
   'tenant.registered': Tenant & { industry: Industry | null | undefined };
   'tenant.module.activated': Tenant & { moduleName: string };
   'user.registered': Tenant & { userId: string };

@@ -17,6 +17,13 @@ enum UserStatus {
   INACTIVE
 }
 
+enum AccessRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 // Rubro del tenant. Era texto libre y solo servía para sembrar categorías por
 // defecto; un typo en el registro dejaba al tenant sin defaults en silencio.
 // Como ahora también decide el ProductKind por defecto, pasó a lista cerrada.
@@ -149,6 +156,7 @@ model Tenant {
   billingRefunds             BillingRefund[]
   billingDocumentEvents      BillingDocumentEvent[]
   remissionNotes             RemissionNote[]
+  accessRequests             AccessRequest[]
 
   @@map("tenants")
 }
@@ -192,6 +200,7 @@ model User {
   phone                 String?    @map("phone")
   status                UserStatus @default(ACTIVE)
   mustChangePassword    Boolean    @default(false) @map("must_change_password")
+  // En desuso: la clave temporal ya no se guarda. Se borra en otra entrega.
   tempPasswordEncrypted String?    @map("temp_password_encrypted")
   tempPasswordExpiresAt DateTime?  @map("temp_password_expires_at")
   lastLoginAt           DateTime?  @map("last_login_at")
@@ -237,6 +246,8 @@ model User {
   deliverySellerDecisions        DeliveryNote[]              @relation("DeliverySellerDecider")
   createdDeliveryRoutes          DeliveryRoute[]             @relation("DeliveryRouteCreatedBy")
   deliveryRouteEvents            DeliveryRouteEvent[]        @relation("DeliveryRouteEventUser")
+  requestedAccess                AccessRequest[]             @relation("AccessRequestRequester")
+  resolvedAccess                 AccessRequest[]             @relation("AccessRequestResolver")
 
   @@index([tenantId])
   @@map("users")
@@ -307,6 +318,34 @@ model UserRole {
   @@index([roleId])
   @@index([tenantId])
   @@map("user_roles")
+}
+
+// Pedido de acceso al sistema para un empleado. Guarda solo la referencia al
+// legajo, que es de RRHH: sus datos se consultan por contrato.
+model AccessRequest {
+  id                String              @id @default(uuid())
+  tenantId          String              @map("tenant_id")
+  employeeId        String              @map("employee_id")
+  // El empleado mientras el pedido está pendiente: impide tener dos a la vez.
+  pendingEmployeeId String?             @unique @map("pending_employee_id")
+  // El de la cuenta: lo asigna quien aprueba.
+  email             String?
+  note              String?
+  status            AccessRequestStatus @default(PENDING)
+  rejectionReason   String?             @map("rejection_reason")
+  requestedById     String              @map("requested_by_id")
+  resolvedById      String?             @map("resolved_by_id")
+  userId            String?             @map("user_id")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  resolvedAt        DateTime?           @map("resolved_at")
+
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  requestedBy User   @relation("AccessRequestRequester", fields: [requestedById], references: [id])
+  resolvedBy  User?  @relation("AccessRequestResolver", fields: [resolvedById], references: [id])
+
+  @@index([tenantId, status])
+  @@index([tenantId, employeeId])
+  @@map("access_requests")
 }
 
 model RefreshToken {
