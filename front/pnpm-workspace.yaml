@@ -7,7 +7,7 @@ packages:
   - .
 
 # Parches de seguridad para dependencias transitivas (pnpm audit, 13/09/2026;
-# sharp y source-map-js, 07/10/2026; follow-redirects, 03/11/2026).
+# sharp y source-map-js, 07/10/2026; follow-redirects, 03/11/2026; ws, 01/12/2026).
 # Cada override queda acotado a la misma versión mayor que ya resolvía el
 # lockfile: `pnpm audit --fix` genera rangos abiertos (">=x") que suben de
 # major (brace-expansion 1→5, js-yaml 4→5, nanoid 3→6) y rompen a quien los usa.
@@ -30,3 +30,4 @@ overrides:
   source-map-js@<1.2.2: ^1.2.2
   baseline-browser-mapping@<2.11.0: ^2.11.0
   undici@>=7.0.0 <7.29.1: ^7.29.1
+  ws@>=8.0.0 <8.23.0: ^8.23.0
