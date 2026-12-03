@@ -141,7 +141,11 @@ describe('Venta deshecha por Facturación → pedido, stock y entrega (PostgreSQ
       select: { id: true },
     });
     const product = await prisma.product.create({
-      data: { tenantId, name: `TEST product ${randomUUID()}`, status: 'ACTIVE' },
+      data: {
+        tenantId,
+        name: `TEST product ${randomUUID()}`,
+        status: 'ACTIVE',
+      },
       select: { id: true },
     });
     await prisma.stockMovement.create({
