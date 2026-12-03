@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -40,6 +41,7 @@ describe('ProductsService', () => {
     softDelete: jest.Mock;
     getStock: jest.Mock;
     getSerializedStock: jest.Mock;
+    findByBarcode: jest.Mock;
   };
   let productUnitsRepository: {
     createMany: jest.Mock;
@@ -80,6 +82,7 @@ describe('ProductsService', () => {
       softDelete: jest.fn(),
       getStock: jest.fn().mockResolvedValue(10),
       getSerializedStock: jest.fn().mockResolvedValue(3),
+      findByBarcode: jest.fn().mockResolvedValue(null),
       // Rubro del tenant — define el ProductKind por defecto al crear.
     };
     productUnitsRepository = {
@@ -487,6 +490,82 @@ describe('ProductsService', () => {
   });
 
   // ── update ─────────────────────────────────────────────────────────────────
+
+  describe('barcode', () => {
+    const dto = {
+      name: 'Gaseosa 500 ml',
+      isSerialized: false,
+      barcode: '7840058000163',
+    };
+
+    it('stores a barcode no other product of the company has', async () => {
+      productsRepository.create.mockResolvedValue(makeProduct());
+
+      await service.create('tenant-1', dto);
+
+      expect(productsRepository.findByBarcode).toHaveBeenCalledWith(
+        'tenant-1',
+        '7840058000163',
+      );
+      expect(productsRepository.create).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ barcode: '7840058000163' }),
+      );
+    });
+
+    it('names the product that already has it', async () => {
+      productsRepository.findByBarcode.mockResolvedValue({
+        id: 'prod-9',
+        name: 'Gaseosa 2 L',
+      });
+
+      await expect(service.create('tenant-1', dto)).rejects.toThrow(
+        new ConflictException(
+          'El código de barras 7840058000163 ya es del producto "Gaseosa 2 L"',
+        ),
+      );
+      expect(productsRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('keeps its own barcode when editing the product', async () => {
+      productsRepository.findById.mockResolvedValue(makeProduct());
+      productsRepository.findByBarcode.mockResolvedValue({
+        id: 'prod-1',
+        name: 'Heladera Samsung',
+      });
+
+      await service.update('tenant-1', 'prod-1', {
+        barcode: '7840058000163',
+      });
+
+      expect(productsRepository.update).toHaveBeenCalledWith(
+        'tenant-1',
+        'prod-1',
+        { barcode: '7840058000163' },
+      );
+    });
+
+    it('clears the barcode without looking for an owner', async () => {
+      productsRepository.findById.mockResolvedValue(makeProduct());
+
+      await service.update('tenant-1', 'prod-1', { barcode: null });
+
+      expect(productsRepository.findByBarcode).not.toHaveBeenCalled();
+      expect(productsRepository.update).toHaveBeenCalledWith(
+        'tenant-1',
+        'prod-1',
+        { barcode: null },
+      );
+    });
+
+    it('turns a race on the unique index into a conflict', async () => {
+      productsRepository.create.mockRejectedValue({ code: 'P2002' });
+
+      await expect(service.create('tenant-1', dto)).rejects.toThrow(
+        ConflictException,
+      );
+    });
+  });
 
   describe('update', () => {
     it('throws NotFoundException if product not found', async () => {

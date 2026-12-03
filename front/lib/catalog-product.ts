@@ -9,6 +9,7 @@ import { DEFAULT_UNIT_CODE } from './units-of-measure';
 /** Datos que se piden para crear un producto desde un ítem del catálogo. */
 export interface CatalogProductForm {
   name: string;
+  barcode: string;
   categoryId: string;
   brandId: string;
   unitCode: number;
@@ -38,6 +39,7 @@ export function catalogProductFormFrom(
 ): CatalogProductForm {
   return {
     name: item.description,
+    barcode: item.barcode ?? '',
     categoryId: '',
     brandId: '',
     unitCode: DEFAULT_UNIT_CODE,
@@ -80,6 +82,7 @@ export function toCatalogProductPayload(
 ): CreateProductPayload {
   return {
     name: form.name.trim(),
+    ...(form.barcode.trim() && { barcode: form.barcode.trim() }),
     categoryId: form.categoryId,
     ...(form.brandId && { brandId: form.brandId }),
     unitCode: form.unitCode,

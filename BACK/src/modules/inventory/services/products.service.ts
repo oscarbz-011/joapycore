@@ -171,27 +171,62 @@ export class ProductsService {
     const salesChannels =
       dto.salesChannels ?? defaultSalesChannelsForKind(kind);
 
-    return this.productsRepository.create(tenantId, {
-      kind,
-      isPurchasable: dto.isPurchasable ?? flags.isPurchasable,
-      // Con sellOnFirstReceipt los canales quedan en espera: los abre el
-      // ingreso de la primera recepción de compra (ver
-      // InventoryOnPurchaseReceiptListener).
-      salesChannels: dto.sellOnFirstReceipt ? [] : salesChannels,
-      salesChannelsOnReceipt: dto.sellOnFirstReceipt ? salesChannels : [],
-      categoryId: dto.categoryId,
-      brandId: dto.brandId,
-      model: dto.model,
-      name: dto.name,
-      description: dto.description,
-      isSerialized: dto.isSerialized,
-      usesLots: dto.usesLots ?? false,
-      stockMin: dto.stockMin,
-      unitCode: dto.unitCode ?? DEFAULT_UNIT_CODE,
-      costPrice: dto.costPrice,
-      salePrice: dto.salePrice,
-      status: missing.length ? ProductStatus.DRAFT : ProductStatus.ACTIVE,
-    });
+    await this.assertBarcodeFree(tenantId, dto.barcode);
+    return this.withBarcodeGuard(() =>
+      this.productsRepository.create(tenantId, {
+        kind,
+        isPurchasable: dto.isPurchasable ?? flags.isPurchasable,
+        // Con sellOnFirstReceipt los canales quedan en espera: los abre el
+        // ingreso de la primera recepción de compra (ver
+        // InventoryOnPurchaseReceiptListener).
+        salesChannels: dto.sellOnFirstReceipt ? [] : salesChannels,
+        salesChannelsOnReceipt: dto.sellOnFirstReceipt ? salesChannels : [],
+        categoryId: dto.categoryId,
+        brandId: dto.brandId,
+        model: dto.model,
+        barcode: dto.barcode,
+        name: dto.name,
+        description: dto.description,
+        isSerialized: dto.isSerialized,
+        usesLots: dto.usesLots ?? false,
+        stockMin: dto.stockMin,
+        unitCode: dto.unitCode ?? DEFAULT_UNIT_CODE,
+        costPrice: dto.costPrice,
+        salePrice: dto.salePrice,
+        status: missing.length ? ProductStatus.DRAFT : ProductStatus.ACTIVE,
+      }),
+    );
+  }
+
+  private async assertBarcodeFree(
+    tenantId: string,
+    barcode: string | null | undefined,
+    productId?: string,
+  ) {
+    if (!barcode) return;
+    const owner = await this.productsRepository.findByBarcode(
+      tenantId,
+      barcode,
+    );
+    if (owner && owner.id !== productId) {
+      throw new ConflictException(
+        `El código de barras ${barcode} ya es del producto "${owner.name}"`,
+      );
+    }
+  }
+
+  // Dos altas simultáneas con el mismo código pasan la consulta previa.
+  private async withBarcodeGuard<T>(save: () => Promise<T>): Promise<T> {
+    try {
+      return await save();
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        throw new ConflictException(
+          'Ese código de barras ya es de otro producto',
+        );
+      }
+      throw error;
+    }
   }
 
   async update(tenantId: string, id: string, dto: UpdateProductDto) {
@@ -213,7 +248,10 @@ export class ProductsService {
       }
     }
 
-    await this.productsRepository.update(tenantId, id, dto);
+    await this.assertBarcodeFree(tenantId, dto.barcode, id);
+    await this.withBarcodeGuard(() =>
+      this.productsRepository.update(tenantId, id, dto),
+    );
     return this.productsRepository.findById(tenantId, id);
   }
 
