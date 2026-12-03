@@ -21,7 +21,11 @@ const NUMBERING = {
 
 describe('PosInvoicingService', () => {
   let seriesRepository: { findById: jest.Mock };
-  let seriesService: { numberForIssue: jest.Mock; formFitProblem: jest.Mock };
+  let seriesService: {
+    numberForIssue: jest.Mock;
+    formFitProblem: jest.Mock;
+    issueProblem: jest.Mock;
+  };
   let invoicesRepository: {
     createPaid: jest.Mock;
     findById: jest.Mock;
@@ -48,6 +52,7 @@ describe('PosInvoicingService', () => {
     seriesService = {
       numberForIssue: jest.fn().mockResolvedValue(NUMBERING),
       formFitProblem: jest.fn().mockResolvedValue(null),
+      issueProblem: jest.fn().mockResolvedValue(null),
     };
     invoicesRepository = {
       createPaid: jest.fn().mockResolvedValue({ id: 'inv-1' }),
@@ -244,6 +249,10 @@ describe('PosInvoicingService', () => {
         validUntil: new Date('2020-12-31T00:00:00.000Z'),
       });
 
+      seriesService.issueProblem.mockResolvedValue(
+        'El timbrado venció el 31/12/2020',
+      );
+
       const summary = await service.findSeries('tenant-1', 'series-1');
 
       expect(seriesRepository.findById).toHaveBeenCalledWith(
@@ -256,6 +265,11 @@ describe('PosInvoicingService', () => {
         nextNumber: 42,
         problem: 'El timbrado venció el 31/12/2020',
       });
+      expect(seriesService.issueProblem).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ id: 'series-1' }),
+        expect.any(Date),
+      );
     });
 
     it('returns null for a series of another tenant', async () => {

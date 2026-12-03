@@ -52,6 +52,20 @@ const DOCUMENT_NAMES: Record<
   REMISSION_NOTE: { one: 'la nota de remisión', many: 'notas de remisión' },
 };
 
+export const MISSING_ACTIVITY =
+  'Cargá la actividad económica de la empresa en Configuración → Mi empresa: tiene que figurar en el documento';
+
+/** Si la empresa tiene al menos una actividad económica con descripción. */
+export function hasEconomicActivity(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.some(
+      (item: { descripcion?: unknown }) =>
+        typeof item?.descripcion === 'string' && item.descripcion.trim() !== '',
+    )
+  );
+}
+
 const formatDay = (value: Date) =>
   value.toISOString().slice(0, 10).split('-').reverse().join('/');
 
@@ -81,6 +95,17 @@ export function seriesProblem(
     return `El timbrado venció el ${formatDay(series.validUntil)}`;
   }
   return null;
+}
+
+// En el talonario la actividad viene impresa por la imprenta; en impresión
+// propia y electrónica la pone el sistema.
+function activityProblem(
+  series: Pick<BillingSeries, 'modality'>,
+  hasActivity: boolean,
+): string | null {
+  return series.modality === BillingModality.PREPRINTED || hasActivity
+    ? null
+    : MISSING_ACTIVITY;
 }
 
 @Injectable()
@@ -333,7 +358,23 @@ export class BillingSeriesService {
       branchId,
       documentType,
     );
-    return series.map((s) => ({ ...s, problem: seriesProblem(s, at) }));
+    const hasActivity = await this.hasActivity(tenantId);
+    return series.map((s) => ({
+      ...s,
+      problem: seriesProblem(s, at) ?? activityProblem(s, hasActivity),
+    }));
+  }
+
+  /** Por qué la serie no puede emitir hoy, contando los datos de la empresa. */
+  async issueProblem(
+    tenantId: string,
+    series: Parameters<typeof seriesProblem>[0],
+    at: Date,
+  ): Promise<string | null> {
+    return (
+      seriesProblem(series, at) ??
+      activityProblem(series, await this.hasActivity(tenantId))
+    );
   }
 
   /**
@@ -358,6 +399,11 @@ export class BillingSeriesService {
       { ...params, documentType },
       tx,
     );
+    const missing = activityProblem(
+      series,
+      await this.hasActivity(tenantId, tx),
+    );
+    if (missing) throw new UnprocessableEntityException(missing);
 
     if (series.modality === BillingModality.PREPRINTED) {
       if (params.documentNumber === undefined) {
@@ -400,13 +446,19 @@ export class BillingSeriesService {
       (s) =>
         s.modality === BillingModality.SELF_PRINTED && !seriesProblem(s, at),
     );
-    if (!series) return null;
+    if (!series || !(await this.hasActivity(tenantId, tx))) return null;
     const number = await this.seriesRepository.claimNextNumber(
       tenantId,
       series.id,
       tx,
     );
     return number === null ? null : this.numbering(series, number);
+  }
+
+  private async hasActivity(tenantId: string, tx?: PrismaClientOrTx) {
+    return hasEconomicActivity(
+      await this.billingSources.findTenantActivities(tenantId, tx),
+    );
   }
 
   private async pickSeries(
