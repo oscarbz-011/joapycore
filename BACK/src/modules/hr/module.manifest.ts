@@ -13,6 +13,7 @@ export const hrManifest = defineModule({
     'Area',
     'Position',
     'Employee',
+    'EmploymentPeriod',
     'Leave',
     'LeaveBalance',
     'PayrollConfig',

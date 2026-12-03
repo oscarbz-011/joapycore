@@ -52,6 +52,7 @@ model Area {
   children  Area[]     @relation("AreaHierarchy")
   employees Employee[]
   positions Position[]
+  periods   EmploymentPeriod[]
 
   @@unique([tenantId, name])
   @@map("areas")
@@ -65,8 +66,9 @@ model Position {
   isActive Boolean @default(true) @map("is_active")
 
   tenant    Tenant     @relation(fields: [tenantId], references: [id])
-  area      Area?      @relation(fields: [areaId], references: [id])
+  area      Area?              @relation(fields: [areaId], references: [id])
   employees Employee[]
+  periods   EmploymentPeriod[]
 
   @@unique([tenantId, name])
   @@map("positions")
@@ -135,10 +137,34 @@ model Employee {
   approvedLeaves     Leave[]             @relation("LeaveApprover")
   assignedDeliveries DeliveryNote[]
   deliveryRoutes     DeliveryRoute[]
+  periods            EmploymentPeriod[]
 
   @@unique([tenantId, employeeNumber])
   @@unique([tenantId, documentType, documentNumber])
   @@map("employees")
+}
+
+// Cada alta del empleado hasta su baja. El legajo guarda los datos del
+// período en curso; los anteriores quedan cerrados como historial.
+model EmploymentPeriod {
+  id              String       @id @default(uuid())
+  tenantId        String       @map("tenant_id")
+  employeeId      String       @map("employee_id")
+  hireDate        DateTime     @map("hire_date")
+  terminationDate DateTime?    @map("termination_date")
+  contractType    ContractType @map("contract_type")
+  areaId          String?      @map("area_id")
+  positionId      String?      @map("position_id")
+  branchId        String?      @map("branch_id")
+  baseSalary      Decimal      @map("base_salary") @db.Decimal(23, 8)
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  employee Employee  @relation(fields: [employeeId], references: [id])
+  area     Area?     @relation(fields: [areaId], references: [id])
+  position Position? @relation(fields: [positionId], references: [id])
+
+  @@index([tenantId, employeeId])
+  @@map("employment_periods")
 }
 
 model Leave {

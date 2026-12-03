@@ -79,6 +79,32 @@ export interface Employee {
   branch?: { id: string; name: string } | null;
   user?: { id: string; email: string; status: string; mustChangePassword: boolean } | null;
   accessRequest?: EmployeeAccessRequest | null;
+  /** Cada alta hasta su baja, la más reciente primero; solo en el detalle. */
+  periods?: EmploymentPeriod[];
+}
+
+export interface EmploymentPeriod {
+  id: string;
+  hireDate: string;
+  terminationDate: string | null;
+  contractType: ContractType;
+  branchId: string | null;
+  baseSalary: string;
+  area: { id: string; name: string } | null;
+  position: { id: string; name: string } | null;
+}
+
+/** Nueva alta en el mismo legajo. */
+export interface RehirePayload {
+  hireDate: string;
+  baseSalary: number;
+  contractType?: ContractType;
+  areaId?: string;
+  positionId?: string;
+  branchId?: string;
+  paymentMethod?: PaymentMethod;
+  bankName?: string;
+  bankAccount?: string;
 }
 
 export interface CreateEmployeePayload {
@@ -190,6 +216,9 @@ export const hrApi = {
 
   terminateEmployee: (id: string, terminationDate?: string): Promise<Employee> =>
     apiClient.post(`/hr/employees/${id}/terminate`, { terminationDate }).then((r) => r.data),
+
+  rehireEmployee: (id: string, dto: RehirePayload): Promise<Employee> =>
+    apiClient.post(`/hr/employees/${id}/rehire`, dto).then((r) => r.data),
 
   requestAccess: (id: string, dto: { note?: string }): Promise<Employee> =>
     apiClient.post(`/hr/employees/${id}/access-request`, dto).then((r) => r.data),

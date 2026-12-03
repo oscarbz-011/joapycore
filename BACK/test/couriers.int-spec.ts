@@ -100,6 +100,7 @@ describe('Couriers come from the user permissions (PostgreSQL)', () => {
 
   afterAll(async () => {
     const where = { tenantId };
+    await prisma.employmentPeriod.deleteMany({ where });
     await prisma.employee.deleteMany({ where });
     await prisma.userPermission.deleteMany({ where });
     await prisma.userRole.deleteMany({ where });

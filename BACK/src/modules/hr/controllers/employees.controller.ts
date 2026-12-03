@@ -9,7 +9,6 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
-  ApiBody,
   ApiOperation,
   ApiParam,
   ApiResponse,
@@ -21,6 +20,7 @@ import { Permissions } from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
 import { CreateEmployeeDto } from '../dto/create-employee.dto';
+import { RehireEmployeeDto, TerminateEmployeeDto } from '../dto/employment.dto';
 import { RequestAccessDto } from '../dto/request-access.dto';
 import { UpdateEmployeeDto } from '../dto/update-employee.dto';
 import { EmployeesService } from '../services/employees.service';
@@ -76,32 +76,36 @@ export class EmployeesController {
     summary: 'Dar de baja a un empleado (desactiva el usuario vinculado)',
   })
   @ApiParam({ name: 'id', description: 'Employee UUID' })
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        terminationDate: {
-          type: 'string',
-          format: 'date',
-          example: '2025-12-31',
-        },
-      },
-    },
-  })
   @ApiResponse({ status: 200, description: 'Empleado dado de baja' })
   @ApiResponse({ status: 422, description: 'El empleado ya fue dado de baja' })
   terminate(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
-    @Body() body: { terminationDate?: string },
+    @Body() dto: TerminateEmployeeDto,
   ) {
     return this.employeesService.terminate(
       tenantId,
       user.sub,
       id,
-      body.terminationDate,
+      dto.terminationDate,
     );
+  }
+
+  @Post(':id/rehire')
+  @HttpCode(200)
+  @Permissions('hr:employees:create')
+  @ApiOperation({
+    summary: 'Reingresar a quien fue dado de baja, en el mismo legajo',
+  })
+  @ApiResponse({ status: 422, description: 'El empleado sigue activo' })
+  rehire(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: RehireEmployeeDto,
+  ) {
+    return this.employeesService.rehire(tenantId, user.sub, id, dto);
   }
 
   @Post(':id/access-request')

@@ -48,6 +48,10 @@ describe('EmployeesService', () => {
     create: jest.Mock;
     terminate: jest.Mock;
     update: jest.Mock;
+    rehire: jest.Mock;
+    createPeriod: jest.Mock;
+    updateCurrentPeriod: jest.Mock;
+    findPeriods: jest.Mock;
   };
   let prisma: {
     $transaction: jest.Mock;
@@ -108,6 +112,10 @@ describe('EmployeesService', () => {
         new EmployeesRepository(prisma as any).terminate(...args),
       ),
       update: jest.fn(),
+      rehire: jest.fn().mockResolvedValue(true),
+      createPeriod: jest.fn().mockResolvedValue({ id: 'period-1' }),
+      updateCurrentPeriod: jest.fn(),
+      findPeriods: jest.fn().mockResolvedValue([]),
     };
     eventEmitter = { emit: jest.fn() };
     access = {
@@ -191,6 +199,15 @@ describe('EmployeesService', () => {
           }),
         }),
       );
+      expect(employeesRepository.createPeriod).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tenantId: 'tenant-1',
+          employeeId: 'emp-1',
+          hireDate: created.hireDate,
+          baseSalary: created.baseSalary,
+        }),
+        prisma,
+      );
       expect(access.request).not.toHaveBeenCalled();
       expect(result.accessRequestId).toBeNull();
       expect(eventEmitter.emit).toHaveBeenCalledWith(
@@ -253,6 +270,7 @@ describe('EmployeesService', () => {
       employeesRepository.findByDocument.mockResolvedValue({
         firstName: 'Ana',
         lastName: 'Huber',
+        isActive: true,
       });
 
       await expect(
@@ -272,6 +290,21 @@ describe('EmployeesService', () => {
         '1234567',
       );
       expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(prisma.employee.create).not.toHaveBeenCalled();
+    });
+
+    it('points to the file of someone who already left, to rehire them', async () => {
+      employeesRepository.findByDocument.mockResolvedValue({
+        firstName: 'Ana',
+        lastName: 'Huber',
+        isActive: false,
+      });
+
+      await expect(
+        service.create('tenant-1', 'actor-1', baseDto),
+      ).rejects.toThrow(
+        'Ana Huber ya trabajó en la empresa con el documento CI 1234567. Reingresalo desde su legajo.',
+      );
       expect(prisma.employee.create).not.toHaveBeenCalled();
     });
 
@@ -300,10 +333,9 @@ describe('EmployeesService', () => {
 
   describe('update', () => {
     it('updates the employee via the repository', async () => {
-      employeesRepository.findById.mockResolvedValue(makeEmployee());
-      employeesRepository.update.mockResolvedValue(
-        makeEmployee({ firstName: 'Andrea' }),
-      );
+      employeesRepository.findById
+        .mockResolvedValueOnce(makeEmployee())
+        .mockResolvedValueOnce(makeEmployee({ firstName: 'Andrea' }));
 
       const result = await service.update('tenant-1', 'emp-1', {
         firstName: 'Andrea',
@@ -313,8 +345,27 @@ describe('EmployeesService', () => {
         'tenant-1',
         'emp-1',
         expect.objectContaining({ firstName: 'Andrea' }),
+        prisma,
       );
-      expect(result?.firstName).toBe('Andrea');
+      expect(employeesRepository.updateCurrentPeriod).not.toHaveBeenCalled();
+      expect(result.firstName).toBe('Andrea');
+    });
+
+    it('keeps the current period in step with a change of job', async () => {
+      employeesRepository.findById.mockResolvedValue(makeEmployee());
+
+      await service.update('tenant-1', 'emp-1', {
+        positionId: 'pos-2',
+        baseSalary: 3_000_000,
+        phone: '0981',
+      });
+
+      expect(employeesRepository.updateCurrentPeriod).toHaveBeenCalledWith(
+        'tenant-1',
+        'emp-1',
+        { positionId: 'pos-2', baseSalary: 3_000_000 },
+        prisma,
+      );
     });
 
     it('mirrors branchId onto the linked user when the employee has one', async () => {
@@ -378,6 +429,12 @@ describe('EmployeesService', () => {
           data: expect.objectContaining({ isActive: false }),
         }),
       );
+      expect(employeesRepository.updateCurrentPeriod).toHaveBeenCalledWith(
+        'tenant-1',
+        'emp-1',
+        { terminationDate: expect.any(Date) },
+        prisma,
+      );
     });
 
     it('also deactivates the linked user account when present', async () => {
@@ -412,6 +469,102 @@ describe('EmployeesService', () => {
       await expect(
         service.terminate('tenant-1', 'actor-1', 'emp-1'),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    });
+  });
+
+  // ── rehire ────────────────────────────────────────────────────────────────
+
+  describe('rehire', () => {
+    const left = makeEmployee({
+      isActive: false,
+      terminationDate: new Date('2025-06-30'),
+      positionId: 'pos-old',
+    });
+    const dto = {
+      hireDate: '2027-02-01',
+      positionId: 'pos-new',
+      branchId: 'branch-2',
+      baseSalary: 3_200_000,
+    };
+
+    it('opens a new period in the same file and closes nothing else', async () => {
+      employeesRepository.findById.mockResolvedValue(left);
+
+      await service.rehire('tenant-1', 'actor-1', 'emp-1', dto);
+
+      expect(employeesRepository.rehire).toHaveBeenCalledWith(
+        'tenant-1',
+        'emp-1',
+        expect.objectContaining({
+          hireDate: new Date('2027-02-01'),
+          positionId: 'pos-new',
+          branchId: 'branch-2',
+          areaId: null,
+          contractType: 'PERMANENT',
+          baseSalary: 3_200_000,
+        }),
+        prisma,
+      );
+      expect(employeesRepository.createPeriod).toHaveBeenCalledWith(
+        {
+          tenantId: 'tenant-1',
+          employeeId: 'emp-1',
+          hireDate: new Date('2027-02-01'),
+          contractType: 'PERMANENT',
+          areaId: null,
+          positionId: 'pos-new',
+          branchId: 'branch-2',
+          baseSalary: 3_200_000,
+        },
+        prisma,
+      );
+      expect(prisma.employee.create).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        'audit.log',
+        expect.objectContaining({ action: 'employee.rehired' }),
+      );
+    });
+
+    it('does not rehire someone who is still working', async () => {
+      employeesRepository.findById.mockResolvedValue(makeEmployee());
+
+      await expect(
+        service.rehire('tenant-1', 'actor-1', 'emp-1', dto),
+      ).rejects.toThrow('solo se reingresa a quien fue dado de baja');
+      expect(employeesRepository.rehire).not.toHaveBeenCalled();
+    });
+
+    it('asks for a date after the last termination', async () => {
+      employeesRepository.findById.mockResolvedValue(left);
+
+      await expect(
+        service.rehire('tenant-1', 'actor-1', 'emp-1', {
+          ...dto,
+          hireDate: '2025-06-30',
+        }),
+      ).rejects.toThrow('después de la baja del 30/06/25');
+    });
+
+    it('fails without a new period when someone else rehired first', async () => {
+      employeesRepository.findById.mockResolvedValue(left);
+      employeesRepository.rehire.mockResolvedValue(false);
+
+      await expect(
+        service.rehire('tenant-1', 'actor-1', 'emp-1', dto),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(employeesRepository.createPeriod).not.toHaveBeenCalled();
+    });
+
+    it('does not find a file of another company', async () => {
+      employeesRepository.findById.mockResolvedValue(null);
+
+      await expect(
+        service.rehire('tenant-2', 'actor-1', 'emp-1', dto),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(employeesRepository.findById).toHaveBeenCalledWith(
+        'tenant-2',
+        'emp-1',
+      );
     });
   });
 

@@ -17,6 +17,22 @@ const WITH_RELATIONS = {
   branch: { select: { id: true, name: true } },
 } as const;
 
+const PERIOD_SELECT = {
+  id: true,
+  hireDate: true,
+  terminationDate: true,
+  contractType: true,
+  branchId: true,
+  baseSalary: true,
+  area: { select: { id: true, name: true } },
+  position: { select: { id: true, name: true } },
+} satisfies Prisma.EmploymentPeriodSelect;
+
+export type PeriodFields = Pick<
+  Prisma.EmploymentPeriodUncheckedCreateInput,
+  'contractType' | 'areaId' | 'positionId' | 'branchId' | 'baseSalary'
+>;
+
 @Injectable()
 export class EmployeesRepository implements EmployeeAccounts {
   constructor(private readonly prisma: PrismaService) {}
@@ -52,7 +68,7 @@ export class EmployeesRepository implements EmployeeAccounts {
   ) {
     return this.prisma.employee.findFirst({
       where: { tenantId, documentType, documentNumber },
-      select: { firstName: true, lastName: true },
+      select: { firstName: true, lastName: true, isActive: true },
     });
   }
 
@@ -83,9 +99,61 @@ export class EmployeesRepository implements EmployeeAccounts {
     tenantId: string,
     id: string,
     data: Prisma.EmployeeUncheckedUpdateInput,
+    client: PrismaClientOrTx = this.prisma,
   ) {
-    await this.prisma.employee.updateMany({ where: { id, tenantId }, data });
-    return this.findById(tenantId, id);
+    await client.employee.updateMany({ where: { id, tenantId }, data });
+  }
+
+  /** Vuelve a dar de alta a quien está de baja; false si ya estaba activo. */
+  async rehire(
+    tenantId: string,
+    id: string,
+    data: Prisma.EmployeeUncheckedUpdateInput,
+    client: PrismaClientOrTx,
+  ): Promise<boolean> {
+    const { count } = await client.employee.updateMany({
+      where: { id, tenantId, isActive: false, deletedAt: null },
+      data: { ...data, isActive: true, terminationDate: null },
+    });
+    return count === 1;
+  }
+
+  createPeriod(
+    data: PeriodFields & {
+      tenantId: string;
+      employeeId: string;
+      hireDate: Date;
+    },
+    client: PrismaClientOrTx = this.prisma,
+  ) {
+    return client.employmentPeriod.create({ data, select: { id: true } });
+  }
+
+  /** El período en curso es el último que empezó. */
+  async updateCurrentPeriod(
+    tenantId: string,
+    employeeId: string,
+    data: Partial<PeriodFields> & { terminationDate?: Date | null },
+    client: PrismaClientOrTx = this.prisma,
+  ) {
+    const current = await client.employmentPeriod.findFirst({
+      where: { tenantId, employeeId },
+      orderBy: [{ hireDate: 'desc' }, { createdAt: 'desc' }],
+      select: { id: true },
+    });
+    if (!current) return;
+    await client.employmentPeriod.updateMany({
+      where: { id: current.id, tenantId },
+      data,
+    });
+  }
+
+  findPeriods(tenantId: string, employeeId: string) {
+    return this.prisma.employmentPeriod.findMany({
+      where: { tenantId, employeeId },
+      orderBy: [{ hireDate: 'desc' }, { createdAt: 'desc' }],
+      select: PERIOD_SELECT,
+    });
   }
 
   async findForAccess(

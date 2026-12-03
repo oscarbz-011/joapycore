@@ -166,6 +166,7 @@ describe('Access requests (PostgreSQL)', () => {
   afterAll(async () => {
     const where = { tenantId: { in: [tenantId, otherTenantId] } };
     await prisma.accessRequest.deleteMany({ where });
+    await prisma.employmentPeriod.deleteMany({ where });
     await prisma.employee.deleteMany({ where });
     await prisma.userPermission.deleteMany({ where });
     await prisma.userRole.deleteMany({ where });

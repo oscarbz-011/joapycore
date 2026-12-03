@@ -14,9 +14,13 @@ import {
   USER_ACCOUNTS,
   type UserAccounts,
 } from '../../../common/contracts/user-accounts.contract';
-import { EmployeesRepository } from '../repositories/employees.repository';
+import {
+  EmployeesRepository,
+  type PeriodFields,
+} from '../repositories/employees.repository';
 import { HrSourcesRepository } from '../repositories/hr-sources.repository';
 import { CreateEmployeeDto } from '../dto/create-employee.dto';
+import { RehireEmployeeDto } from '../dto/employment.dto';
 import { RequestAccessDto } from '../dto/request-access.dto';
 import { UpdateEmployeeDto } from '../dto/update-employee.dto';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -28,6 +32,29 @@ import {
 
 const normalizeEmail = (email?: string | null) =>
   email?.trim().toLowerCase() || null;
+
+// Las fechas del legajo son días calendario guardados a medianoche UTC.
+const formatDay = (value: Date) => {
+  const [year, month, day] = value.toISOString().slice(0, 10).split('-');
+  return `${day}/${month}/${year.slice(2)}`;
+};
+
+const PERIOD_KEYS = [
+  'contractType',
+  'areaId',
+  'positionId',
+  'branchId',
+  'baseSalary',
+] as const;
+
+function periodChanges(dto: Partial<PeriodFields>): Partial<PeriodFields> {
+  return Object.fromEntries(
+    PERIOD_KEYS.filter((key) => dto[key] !== undefined).map((key) => [
+      key,
+      dto[key],
+    ]),
+  );
+}
 
 @Injectable()
 export class EmployeesService {
@@ -55,8 +82,11 @@ export class EmployeesService {
 
   async getById(tenantId: string, id: string) {
     const employee = await this.find(tenantId, id);
-    const requests = await this.access.latestFor(tenantId, [id]);
-    return { ...employee, accessRequest: requests.get(id) ?? null };
+    const [requests, periods] = await Promise.all([
+      this.access.latestFor(tenantId, [id]),
+      this.employeesRepository.findPeriods(tenantId, id),
+    ]);
+    return { ...employee, accessRequest: requests.get(id) ?? null, periods };
   }
 
   async create(tenantId: string, actorId: string, dto: CreateEmployeeDto) {
@@ -66,8 +96,11 @@ export class EmployeesService {
       dto.documentNumber,
     );
     if (holder) {
+      const name = `${holder.firstName} ${holder.lastName}`;
       throw new ConflictException(
-        `Ya hay un empleado con el documento ${dto.documentType} ${dto.documentNumber}: ${holder.firstName} ${holder.lastName}`,
+        holder.isActive
+          ? `Ya hay un empleado con el documento ${dto.documentType} ${dto.documentNumber}: ${name}`
+          : `${name} ya trabajó en la empresa con el documento ${dto.documentType} ${dto.documentNumber}. Reingresalo desde su legajo.`,
       );
     }
 
@@ -120,6 +153,19 @@ export class EmployeesService {
         },
         tx,
       );
+      await this.employeesRepository.createPeriod(
+        {
+          tenantId,
+          employeeId: employee.id,
+          hireDate: employee.hireDate,
+          contractType: employee.contractType,
+          areaId: employee.areaId,
+          positionId: employee.positionId,
+          branchId: employee.branchId,
+          baseSalary: employee.baseSalary,
+        },
+        tx,
+      );
 
       this.eventEmitter.emit('audit.log', {
         tenantId,
@@ -145,14 +191,30 @@ export class EmployeesService {
 
   async update(tenantId: string, id: string, dto: UpdateEmployeeDto) {
     const employee = await this.find(tenantId, id);
-    const updated = await this.employeesRepository.update(tenantId, id, {
-      ...dto,
-      ...(dto.firstName ? { firstName: toTitleCase(dto.firstName) } : {}),
-      ...(dto.lastName ? { lastName: toTitleCase(dto.lastName) } : {}),
-      ...(dto.birthDate ? { birthDate: new Date(dto.birthDate) } : {}),
-      ...(dto.personalEmail !== undefined
-        ? { personalEmail: normalizeEmail(dto.personalEmail) }
-        : {}),
+    const changes = periodChanges(dto);
+    await this.prisma.$transaction(async (tx) => {
+      await this.employeesRepository.update(
+        tenantId,
+        id,
+        {
+          ...dto,
+          ...(dto.firstName ? { firstName: toTitleCase(dto.firstName) } : {}),
+          ...(dto.lastName ? { lastName: toTitleCase(dto.lastName) } : {}),
+          ...(dto.birthDate ? { birthDate: new Date(dto.birthDate) } : {}),
+          ...(dto.personalEmail !== undefined
+            ? { personalEmail: normalizeEmail(dto.personalEmail) }
+            : {}),
+        },
+        tx,
+      );
+      if (Object.keys(changes).length > 0) {
+        await this.employeesRepository.updateCurrentPeriod(
+          tenantId,
+          id,
+          changes,
+          tx,
+        );
+      }
     });
 
     // Las ventas resuelven la sucursal desde User.branchId, no desde
@@ -166,7 +228,7 @@ export class EmployeesService {
       );
     }
 
-    return updated;
+    return this.getById(tenantId, id);
   }
 
   async terminate(
@@ -185,6 +247,12 @@ export class EmployeesService {
 
     await this.prisma.$transaction(async (tx) => {
       await this.employeesRepository.terminate(tenantId, id, date, tx);
+      await this.employeesRepository.updateCurrentPeriod(
+        tenantId,
+        id,
+        { terminationDate: date },
+        tx,
+      );
       await this.access.cancelPending(tx, tenantId, actorId, id);
 
       if (employee.userId) {
@@ -207,6 +275,76 @@ export class EmployeesService {
     });
     this.notifyAccess(tenantId);
 
+    return this.getById(tenantId, id);
+  }
+
+  /**
+   * Reingreso: una nueva alta en el mismo legajo. El período anterior queda
+   * cerrado y la antigüedad vuelve a contar desde la nueva fecha de ingreso.
+   */
+  async rehire(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    dto: RehireEmployeeDto,
+  ) {
+    const employee = await this.find(tenantId, id);
+    if (employee.isActive) {
+      throw new UnprocessableEntityException(
+        employee.terminationDate
+          ? 'La baja todavía no llegó a su fecha: el empleado sigue activo'
+          : 'El empleado está activo: solo se reingresa a quien fue dado de baja',
+      );
+    }
+    const hireDate = new Date(dto.hireDate);
+    if (employee.terminationDate && hireDate <= employee.terminationDate) {
+      throw new UnprocessableEntityException(
+        `El reingreso tiene que ser después de la baja del ${formatDay(employee.terminationDate)}`,
+      );
+    }
+    const period = {
+      contractType: dto.contractType ?? employee.contractType,
+      areaId: dto.areaId ?? null,
+      positionId: dto.positionId ?? null,
+      branchId: dto.branchId ?? null,
+      baseSalary: dto.baseSalary,
+    };
+
+    await this.prisma.$transaction(async (tx) => {
+      const rehired = await this.employeesRepository.rehire(
+        tenantId,
+        id,
+        {
+          ...period,
+          hireDate,
+          managerId: dto.managerId ?? null,
+          ...(dto.paymentMethod ? { paymentMethod: dto.paymentMethod } : {}),
+          ...(dto.bankName !== undefined ? { bankName: dto.bankName } : {}),
+          ...(dto.bankAccount !== undefined
+            ? { bankAccount: dto.bankAccount }
+            : {}),
+        },
+        tx,
+      );
+      if (!rehired) {
+        throw new ConflictException(
+          'El legajo cambió mientras tanto. Recargá la página.',
+        );
+      }
+      await this.employeesRepository.createPeriod(
+        { tenantId, employeeId: id, hireDate, ...period },
+        tx,
+      );
+    });
+
+    this.eventEmitter.emit('audit.log', {
+      tenantId,
+      userId: actorId,
+      module: 'hr',
+      action: 'employee.rehired',
+      resourceId: id,
+      after: { hireDate },
+    });
     return this.getById(tenantId, id);
   }
 
