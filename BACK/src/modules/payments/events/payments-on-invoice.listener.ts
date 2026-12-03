@@ -14,8 +14,11 @@ export class PaymentsOnInvoiceListener {
     private readonly arRepository: AccountsReceivableRepository,
   ) {}
 
-  @OnDomainEvent('invoice.cancelled')
-  async handleCancelled(event: { tenantId: string; invoiceId: string }) {
+  @OnDomainEvent('invoice.cancelled', {
+    consumer: 'payments.cancel-receivable-on-invoice-cancelled',
+    suppressErrors: false,
+  })
+  async handleCancelled(event: DomainEvents['invoice.cancelled']) {
     const ar = await this.arRepository.findByInvoice(
       event.tenantId,
       event.invoiceId,
