@@ -19,7 +19,7 @@ export class SaleOrdersRepository implements QuotePdf {
       seller: userSelect,
       approvedBy: userSelect,
       rejectedBy: userSelect,
-      invoice: { select: { id: true, status: true } },
+      invoice: { select: { id: true, status: true, voidedAt: true } },
       loan: { select: { totalAmount: true, interestRate: true } },
       salePayments: { orderBy: { paymentDate: 'asc' as const } },
       guarantors: { orderBy: { createdAt: 'asc' as const } },
