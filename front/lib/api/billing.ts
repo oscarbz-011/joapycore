@@ -14,6 +14,7 @@ export type BillingEventType =
   | "ISSUED"
   | "NUMBERED"
   | "FORM_PRINTED"
+  | "REPRINTED"
   | "SHEET_VOIDED"
   | "SCAN_ATTACHED"
   | "SCAN_REMOVED"

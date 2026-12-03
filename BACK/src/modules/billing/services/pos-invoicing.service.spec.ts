@@ -30,6 +30,7 @@ describe('PosInvoicingService', () => {
   let billingSources: { findSaleOrderForInvoicing: jest.Mock };
   let outbox: { enqueue: jest.Mock };
   let eventEmitter: { emitAsync: jest.Mock };
+  let events: { record: jest.Mock };
   let service: PosInvoicingService;
 
   const input = {
@@ -72,6 +73,7 @@ describe('PosInvoicingService', () => {
     };
     outbox = { enqueue: jest.fn().mockResolvedValue('event-1') };
     eventEmitter = { emitAsync: jest.fn().mockResolvedValue([]) };
+    events = { record: jest.fn() };
     service = new PosInvoicingService(
       seriesRepository as any,
       seriesService as any,
@@ -79,7 +81,7 @@ describe('PosInvoicingService', () => {
       billingSources as any,
       outbox as any,
       eventEmitter as any,
-      { record: jest.fn() } as any,
+      events as any,
     );
   });
 
@@ -305,12 +307,31 @@ describe('PosInvoicingService', () => {
     });
 
     it('records a print on the talonario sheet', async () => {
-      await service.recordFormPrint('tenant-1', 'inv-1');
+      await service.recordFormPrint('tenant-1', 'inv-1', 'cashier-1');
       expect((invoicesRepository as any).recordFormPrint).toHaveBeenCalledWith(
         'tenant-1',
         'inv-1',
         expect.any(Date),
       );
+      expect(events.record).toHaveBeenCalledWith({
+        tenantId: 'tenant-1',
+        invoiceId: 'inv-1',
+        type: 'FORM_PRINTED',
+        userId: 'cashier-1',
+      });
+    });
+
+    it('records a reprinted copy in the invoice history', async () => {
+      await service.recordReprint('tenant-1', 'inv-1', 'cashier-1');
+      expect(events.record).toHaveBeenCalledWith({
+        tenantId: 'tenant-1',
+        invoiceId: 'inv-1',
+        type: 'REPRINTED',
+        userId: 'cashier-1',
+      });
+      expect(
+        (invoicesRepository as any).recordFormPrint,
+      ).not.toHaveBeenCalled();
     });
 
     it('never throws to the cash register if the PDF fails', async () => {

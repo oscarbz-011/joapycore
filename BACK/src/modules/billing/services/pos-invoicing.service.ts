@@ -135,13 +135,35 @@ export class PosInvoicingService implements BillingGateway {
     void this.generatePdf(tenantId, invoiceId);
   }
 
-  async recordFormPrint(tenantId: string, invoiceId: string): Promise<void> {
+  async recordFormPrint(
+    tenantId: string,
+    invoiceId: string,
+    userId?: string,
+  ): Promise<void> {
     await this.invoicesRepository.recordFormPrint(
       tenantId,
       invoiceId,
       new Date(),
     );
-    await this.events.record({ tenantId, invoiceId, type: 'FORM_PRINTED' });
+    await this.events.record({
+      tenantId,
+      invoiceId,
+      type: 'FORM_PRINTED',
+      userId,
+    });
+  }
+
+  async recordReprint(
+    tenantId: string,
+    invoiceId: string,
+    userId?: string,
+  ): Promise<void> {
+    await this.events.record({
+      tenantId,
+      invoiceId,
+      type: 'REPRINTED',
+      userId,
+    });
   }
 
   async findReceiptBySaleOrder(

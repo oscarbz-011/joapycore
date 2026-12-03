@@ -19,6 +19,7 @@ export const BILLING_EVENT_LABELS: Record<BillingEventType, string> = {
   ISSUED: 'Emitida',
   NUMBERED: 'Numerada',
   FORM_PRINTED: 'Impresa sobre la hoja',
+  REPRINTED: 'Reimpresa (copia)',
   SHEET_VOIDED: 'Hoja inutilizada',
   SCAN_ATTACHED: 'Escaneo adjuntado',
   SCAN_REMOVED: 'Escaneo quitado',
