@@ -39,6 +39,37 @@ export interface AccessRequest {
   employee: AccessRequestEmployee | null;
 }
 
+export type PendingAccessRequest = AccessRequest & Partial<ApprovalContext>;
+
+export interface PreviousAccount {
+  id: string;
+  email: string;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+/** Un rol que ya tienen otros del mismo puesto, y cuántos. */
+export interface ColleagueRole {
+  id: string;
+  name: string;
+  users: number;
+}
+
+export interface LinkableUser {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+}
+
+/** Solo en las pendientes: lo que necesita quien aprueba para decidir. */
+export interface ApprovalContext {
+  /** La cuenta que el empleado tuvo antes de su baja. */
+  previousAccount: PreviousAccount | null;
+  colleagueRoles: ColleagueRole[];
+  /** Cuentas activas de la empresa que todavía no tienen legajo. */
+  linkableUsers: LinkableUser[];
+}
+
 /** Lo que RRHH ve del último pedido en el legajo. */
 export interface EmployeeAccessRequest {
   id: string;
@@ -49,10 +80,22 @@ export interface EmployeeAccessRequest {
   resolvedAt: string | null;
 }
 
+/** Crear una cuenta, reabrir la que tuvo o vincularle una que ya existe. */
+export type AccountChoice = 'NEW' | 'REACTIVATE' | 'LINK';
+
 export interface ApproveAccessRequest {
-  email: string;
+  account: AccountChoice;
+  email?: string;
+  userId?: string;
   roleIds: string[];
   permissions: string[];
+}
+
+export interface ApprovedAccess {
+  userId: string;
+  email: string;
+  /** Null al vincular: la cuenta conserva su contraseña. */
+  emailDelivery: SentPassword['emailDelivery'] | null;
 }
 
 export const ACCESS_REQUESTS_PATH = '/dashboard/settings/access-requests';
@@ -65,13 +108,10 @@ export const accessRequestsApi = {
 
   count: (): Promise<{ count: number }> => apiClient.get('/access-requests/count').then((r) => r.data),
 
-  getById: (id: string): Promise<AccessRequest> =>
+  getById: (id: string): Promise<PendingAccessRequest> =>
     apiClient.get(`/access-requests/${id}`).then((r) => r.data),
 
-  approve: (
-    id: string,
-    dto: ApproveAccessRequest,
-  ): Promise<SentPassword & { userId: string; email: string }> =>
+  approve: (id: string, dto: ApproveAccessRequest): Promise<ApprovedAccess> =>
     apiClient.post(`/access-requests/${id}/approve`, dto).then((r) => r.data),
 
   reject: (id: string, reason: string): Promise<AccessRequest> =>

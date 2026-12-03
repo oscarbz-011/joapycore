@@ -3,12 +3,20 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessSection } from '@/app/(dashboard)/dashboard/hr/_access-section';
 import { AccessRequestDetail } from '@/app/(dashboard)/dashboard/settings/access-requests/_detail';
-import { employeeAccess } from './access-requests';
+import {
+  accountChoices,
+  approvalPayload,
+  approvalProblem,
+  canAskAccess,
+  employeeAccess,
+  type ApprovalDraft,
+} from './access-requests';
 import {
   ACCESS_REQUESTS_PATH,
   RESOLVE_ACCESS_PERMISSIONS,
   type AccessRequest,
   type EmployeeAccessRequest,
+  type PendingAccessRequest,
 } from './api/access-requests';
 import type { Employee } from './api/hr';
 import { checkRouteAccess } from './route-access';
@@ -79,8 +87,73 @@ describe('employeeAccess', () => {
     [{ user: { ...user, status: 'INACTIVE' } }, 'Cuenta desactivada'],
     // Tener cuenta le gana a un pedido viejo.
     [{ user, accessRequest: latest({ status: 'REJECTED' }) }, 'Con acceso'],
+    // Una cuenta cerrada no le gana al pedido de reabrirla.
+    [{ user: { ...user, status: 'INACTIVE' }, accessRequest: latest() }, 'Solicitado'],
+    [{ user: { ...user, status: 'INACTIVE' }, accessRequest: latest({ status: 'REJECTED' }) }, 'Cuenta desactivada'],
   ])('%o → %s', (employee, label) => {
     expect(employeeAccess(employee).label).toBe(label);
+  });
+
+  it('lets HR ask again for who works with a closed account', () => {
+    const closed = employeeAccess({ user: { ...user, status: 'INACTIVE' } });
+
+    expect(canAskAccess({ isActive: true }, closed)).toBe(true);
+    expect(canAskAccess({ isActive: false }, closed)).toBe(false);
+    expect(canAskAccess({ isActive: true }, employeeAccess({ user }))).toBe(false);
+    expect(canAskAccess({ isActive: true }, employeeAccess({ accessRequest: latest() }))).toBe(false);
+  });
+});
+
+describe('choosing the account', () => {
+  const base = { previousAccount: null, colleagueRoles: [], linkableUsers: [] } as unknown as PendingAccessRequest;
+  const draft = (props: Partial<ApprovalDraft>): ApprovalDraft => ({
+    account: 'NEW',
+    email: '',
+    userId: '',
+    roleIds: ['seller'],
+    permissions: [],
+    ...props,
+  });
+
+  it('offers to reopen the old account first, and to link only when there is one to link', () => {
+    expect(accountChoices(base)).toEqual(['NEW']);
+    expect(
+      accountChoices({
+        ...base,
+        previousAccount: { id: 'u0', email: 'ana@old.com', status: 'INACTIVE' },
+        linkableUsers: [{ id: 'u5', firstName: 'Ana', lastName: 'López', email: 'ana@company.com' }],
+      }),
+    ).toEqual(['REACTIVATE', 'NEW', 'LINK']);
+  });
+
+  it('says what is missing for each choice', () => {
+    expect(approvalProblem(draft({ email: 'a@b.com' }))).toBeNull();
+    expect(approvalProblem(draft({}))).toBe('Escribí el correo de la cuenta.');
+    expect(approvalProblem(draft({ email: 'a@b.com', roleIds: [] }))).toBe('Elegí al menos un rol o un permiso.');
+    expect(approvalProblem(draft({ account: 'REACTIVATE' }))).toBeNull();
+    expect(approvalProblem(draft({ account: 'REACTIVATE', roleIds: [] }))).toBe('Elegí al menos un rol o un permiso.');
+    expect(approvalProblem(draft({ account: 'LINK', roleIds: [] }))).toBe('Elegí la cuenta a vincular.');
+    expect(approvalProblem(draft({ account: 'LINK', userId: 'u5', roleIds: [] }))).toBeNull();
+  });
+
+  it('sends the email only when it applies, and the account only when linking', () => {
+    expect(approvalPayload(draft({ email: ' a@b.com ' }))).toEqual({
+      account: 'NEW',
+      email: 'a@b.com',
+      roleIds: ['seller'],
+      permissions: [],
+    });
+    expect(approvalPayload(draft({ account: 'REACTIVATE', email: '  ' }))).toEqual({
+      account: 'REACTIVATE',
+      roleIds: ['seller'],
+      permissions: [],
+    });
+    expect(approvalPayload(draft({ account: 'LINK', email: 'a@b.com', userId: 'u5' }))).toEqual({
+      account: 'LINK',
+      userId: 'u5',
+      roleIds: ['seller'],
+      permissions: [],
+    });
   });
 });
 
@@ -139,7 +212,7 @@ describe('AccessRequestDetail', () => {
       branch: 'Casa Matriz',
     },
   };
-  const render = (props: Partial<AccessRequest> = {}) =>
+  const render = (props: Partial<PendingAccessRequest> = {}) =>
     renderToStaticMarkup(
       createElement(AccessRequestDetail, {
         request: { ...request, ...props },
@@ -195,6 +268,33 @@ describe('AccessRequestDetail', () => {
     expect(without).not.toContain('Usar el correo personal');
   });
 
+  it('proposes reopening the account the employee had, with its email', () => {
+    const html = render({ previousAccount: { id: 'u0', email: 'ana@old.com', status: 'INACTIVE' } });
+
+    expect(html).toContain('Reactivar la cuenta que tuvo');
+    expect(html).toContain('Tuvo la cuenta ana@old.com');
+    expect(html).toContain('placeholder="ana@old.com"');
+    expect(html).toContain('Reactivar cuenta y dar acceso');
+    expect(html).not.toContain('Crear cuenta y dar acceso');
+  });
+
+  it('shows what colleagues of the position have, without choosing it', () => {
+    const html = render({ colleagueRoles: [{ id: 'seller', name: 'Vendedor', users: 3 }] });
+
+    expect(html).toContain('Otros con el puesto VENDEDOR tienen: Vendedor (3)');
+    expect(html).not.toContain('aria-checked="true"');
+    expect(render({ colleagueRoles: [] })).toContain('Nadie más con el puesto VENDEDOR tiene acceso');
+  });
+
+  it('says nothing about a password when an existing account was linked', () => {
+    state.approved = { userId: 'u5', email: 'ana@company.com', emailDelivery: null };
+
+    const html = render();
+
+    expect(html).toContain('Se vinculó la cuenta ana@company.com');
+    expect(html).not.toContain('contraseña temporal');
+  });
+
   it('survives an employee record that is gone', () => {
     expect(render({ employee: null })).toContain('Legajo eliminado');
   });
@@ -219,6 +319,13 @@ describe('AccessSection', () => {
     const html = render({ accessRequest: latest() });
     expect(html).toContain('Cancelar solicitud');
     expect(html).not.toContain('Resolver ahora');
+  });
+
+  it('lets HR ask again for who came back with a closed account', () => {
+    const user = { id: 'u', email: 'ana@old.com', status: 'INACTIVE', mustChangePassword: false };
+
+    expect(render({ user })).toContain('Solicitar acceso');
+    expect(render({ user, accessRequest: latest() })).toContain('Tuvo la cuenta ana@old.com');
   });
 
   it('shows the reason of a rejection and lets HR ask again', () => {

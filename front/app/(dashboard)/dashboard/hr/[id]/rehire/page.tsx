@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { NumericInput } from '@/components/numeric-input';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -16,6 +17,7 @@ import { hrApi, type Employee, type RehirePayload } from '@/lib/api/hr';
 import { formatDatePY } from '@/lib/date';
 import { CONTRACT_LABELS, canRehire, rehireDateProblem, rehireDefaults } from '@/lib/employment';
 import { usePermission } from '@/lib/permissions';
+import { AccessFields } from '../../_access-section';
 
 const NUM_CLS =
   'h-9 w-full min-w-0 rounded-3xl border border-transparent bg-input/50 px-3 text-sm outline-none transition-[color,box-shadow,background-color] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30';
@@ -40,10 +42,12 @@ function RehireForm({ employee, onDone }: Readonly<{ employee: Employee; onDone:
         ...form,
         bankName: form.bankName?.trim() || undefined,
         bankAccount: form.bankAccount?.trim() || undefined,
+        accessNote: form.requestAccess ? form.accessNote?.trim() || undefined : undefined,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['hr-employees'] });
       void queryClient.invalidateQueries({ queryKey: ['hr-employee', employee.id] });
+      void queryClient.invalidateQueries({ queryKey: ['access-requests'] });
       onDone();
     },
     onError: (err: Error) => setError(apiErrorMessage(err, 'No se pudo reingresar')),
@@ -195,6 +199,24 @@ function RehireForm({ employee, onDone }: Readonly<{ employee: Employee; onDone:
             <Input value={form.bankAccount ?? ''} onChange={(e) => set('bankAccount', e.target.value)} />
           </div>
         </div>
+      </section>
+
+      <section className="p-6 space-y-3 border-t border-border">
+        <p className={SECTION_LABEL}>Acceso al sistema</p>
+        <label className="flex cursor-pointer items-center gap-2.5">
+          <Checkbox checked={form.requestAccess ?? false} onCheckedChange={(checked) => set('requestAccess', checked)} />
+          <span className="text-sm font-medium text-foreground">Pedir acceso al sistema</span>
+        </label>
+        {form.requestAccess && (
+          <>
+            {employee.user && (
+              <p className="text-sm text-muted-foreground">
+                Tuvo la cuenta {employee.user.email}: el administrador decide si la reactiva o le da otra.
+              </p>
+            )}
+            <AccessFields note={form.accessNote ?? ''} onNote={(v) => set('accessNote', v)} />
+          </>
+        )}
       </section>
 
       <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-4 bg-muted/10">

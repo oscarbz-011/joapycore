@@ -1,10 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { ContractType, PaymentMethod } from '@prisma/client';
@@ -44,4 +46,15 @@ export class RehireEmployeeDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() bankName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() bankAccount?: string;
+
+  @ApiPropertyOptional({ description: 'Pedir acceso al sistema' })
+  @IsOptional()
+  @IsBoolean()
+  requestAccess?: boolean;
+
+  @ApiPropertyOptional({ description: 'Nota para quien da el acceso' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  accessNote?: string;
 }

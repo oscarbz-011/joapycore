@@ -525,6 +525,45 @@ describe('EmployeesService', () => {
       );
     });
 
+    it('asks for access in the same step, without notifying before saving', async () => {
+      employeesRepository.findById.mockResolvedValue(left);
+      prisma.$transaction.mockImplementationOnce(
+        async (callback: (tx: typeof prisma) => unknown) => {
+          const result = await callback(prisma);
+          expect(eventEmitter.emit).not.toHaveBeenCalled();
+          return result;
+        },
+      );
+
+      await service.rehire('tenant-1', 'actor-1', 'emp-1', {
+        ...dto,
+        requestAccess: true,
+        accessNote: 'Vuelve a caja',
+      });
+
+      expect(access.request).toHaveBeenCalledWith(
+        prisma,
+        'tenant-1',
+        'actor-1',
+        { employeeId: 'emp-1', note: 'Vuelve a caja' },
+      );
+      expect(eventEmitter.emit).toHaveBeenCalledWith('access-request.changed', {
+        tenantId: 'tenant-1',
+      });
+    });
+
+    it('asks for nothing unless told to', async () => {
+      employeesRepository.findById.mockResolvedValue(left);
+
+      await service.rehire('tenant-1', 'actor-1', 'emp-1', dto);
+
+      expect(access.request).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalledWith(
+        'access-request.changed',
+        expect.anything(),
+      );
+    });
+
     it('does not rehire someone who is still working', async () => {
       employeesRepository.findById.mockResolvedValue(makeEmployee());
 
@@ -606,8 +645,24 @@ describe('EmployeesService', () => {
       });
     });
 
+    it('asks again for someone whose account was closed', async () => {
+      employeesRepository.findById.mockResolvedValue(
+        makeEmployee({
+          userId: 'user-1',
+          user: { id: 'user-1', status: 'INACTIVE' },
+        }),
+      );
+
+      await service.requestAccess('tenant-1', 'actor-1', 'emp-1', dto);
+
+      expect(access.request).toHaveBeenCalled();
+    });
+
     it.each([
-      [{ userId: 'user-1' }, ConflictException],
+      [
+        { userId: 'user-1', user: { id: 'user-1', status: 'ACTIVE' } },
+        ConflictException,
+      ],
       [{ isActive: false }, UnprocessableEntityException],
     ])('does not ask for access for %o', async (overrides, error) => {
       employeesRepository.findById.mockResolvedValue(makeEmployee(overrides));

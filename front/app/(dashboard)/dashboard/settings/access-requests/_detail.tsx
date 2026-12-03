@@ -9,10 +9,26 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { ACCESS_STATUS_LABEL, DOCUMENT_LABEL, employeeName, fullName } from '@/lib/access-requests';
+import {
+  ACCESS_STATUS_LABEL,
+  ACCOUNT_CHOICE_LABEL,
+  APPROVE_LABEL,
+  DOCUMENT_LABEL,
+  accountChoices,
+  approvalPayload,
+  approvalProblem,
+  employeeName,
+  fullName,
+} from '@/lib/access-requests';
 import { offeredRoles, roleKeys } from '@/lib/account-policy';
-import { accessRequestsApi, type AccessRequest } from '@/lib/api/access-requests';
+import {
+  accessRequestsApi,
+  type AccessRequest,
+  type AccountChoice,
+  type PendingAccessRequest,
+} from '@/lib/api/access-requests';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { rolesApi } from '@/lib/api/roles';
 import { useHeldPermissions } from '@/lib/permissions';
@@ -88,10 +104,138 @@ function Summary({ request }: { request: AccessRequest }) {
   );
 }
 
-export function AccessRequestDetail({ request, onDone }: { request: AccessRequest; onDone: () => void }) {
+function ColleagueRoles({ request }: { request: PendingAccessRequest }) {
+  const roles = request.colleagueRoles ?? [];
+  const position = request.employee?.position;
+  if (!position) return null;
+  return (
+    <p className="mb-4 text-sm text-muted-foreground">
+      {roles.length === 0
+        ? `Nadie más con el puesto ${position} tiene acceso al sistema.`
+        : `Otros con el puesto ${position} tienen: ${roles
+            .map((r) => `${r.name} (${r.users})`)
+            .join(', ')}. Es solo una referencia: elegí lo que corresponda.`}
+    </p>
+  );
+}
+
+interface AccountSectionProps {
+  request: PendingAccessRequest;
+  choices: AccountChoice[];
+  account: AccountChoice;
+  onAccount: (value: AccountChoice) => void;
+  email: string;
+  onEmail: (value: string) => void;
+  userId: string;
+  onUserId: (value: string) => void;
+}
+
+function AccountSection({
+  request,
+  choices,
+  account,
+  onAccount,
+  email,
+  onEmail,
+  userId,
+  onUserId,
+}: AccountSectionProps) {
+  const personalEmail = request.employee?.personalEmail;
+  const previous = request.previousAccount;
+  const linkable = request.linkableUsers ?? [];
+  const linked = linkable.find((u) => u.id === userId);
+
+  return (
+    <section className={SECTION}>
+      <h3 className={TITLE}>Cuenta</h3>
+      <div className="max-w-md space-y-4">
+        {choices.length > 1 && (
+          <div className="space-y-1.5">
+            <Label htmlFor="access-account">Cómo darle la cuenta</Label>
+            <Select value={account} onValueChange={(v) => v && onAccount(v as AccountChoice)}>
+              <SelectTrigger id="access-account" className="w-full">
+                <span className="flex-1 truncate text-left text-sm">{ACCOUNT_CHOICE_LABEL[account]}</span>
+              </SelectTrigger>
+              <SelectContent>
+                {choices.map((choice) => (
+                  <SelectItem key={choice} value={choice}>
+                    {ACCOUNT_CHOICE_LABEL[choice]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        {account === 'REACTIVATE' && previous && (
+          <p className="rounded-lg bg-muted/30 px-4 py-3 text-sm text-foreground">
+            Tuvo la cuenta {previous.email}, desactivada desde su baja. Vuelve a funcionar con una contraseña temporal
+            nueva y solo con los roles que elijas ahora.
+          </p>
+        )}
+
+        {account === 'LINK' ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="access-user">
+              Cuenta a vincular <span className="text-destructive">*</span>
+            </Label>
+            <Select value={userId || 'none'} onValueChange={(v) => onUserId(v && v !== 'none' ? v : '')}>
+              <SelectTrigger id="access-user" className="w-full">
+                <span className="flex-1 truncate text-left text-sm">
+                  {linked ? `${fullName(linked)} · ${linked.email}` : '— Elegí una cuenta —'}
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">— Elegí una cuenta —</SelectItem>
+                {linkable.map((u) => (
+                  <SelectItem key={u.id} value={u.id}>
+                    {fullName(u)} · {u.email}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Cuentas activas de la empresa que no tienen legajo. Conserva su contraseña y lo que ya podía hacer; se
+              le suma lo que elijas abajo.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <Label htmlFor="access-email">
+              Correo de la cuenta {account === 'NEW' && <span className="text-destructive">*</span>}
+            </Label>
+            <Input
+              id="access-email"
+              type="email"
+              required={account === 'NEW'}
+              value={email}
+              onChange={(e) => onEmail(e.target.value)}
+              placeholder={account === 'REACTIVATE' && previous ? previous.email : 'empleado@empresa.com'}
+            />
+            <p className="text-xs text-muted-foreground">
+              {account === 'NEW'
+                ? 'Con este correo ingresa, y ahí le llega la contraseña temporal. El usuario se genera con su nombre.'
+                : 'Dejalo vacío para seguir con el mismo correo. Ahí le llega la contraseña temporal.'}
+            </p>
+            {personalEmail && email.trim() !== personalEmail && (
+              <Button type="button" variant="outline" size="sm" onClick={() => onEmail(personalEmail)}>
+                Usar el correo personal
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function AccessRequestDetail({ request, onDone }: { request: PendingAccessRequest; onDone: () => void }) {
   const queryClient = useQueryClient();
   const held = useHeldPermissions();
+  const choices = accountChoices(request);
+  const [account, setAccount] = useState<AccountChoice>(choices[0]);
   const [email, setEmail] = useState('');
+  const [userId, setUserId] = useState('');
   const [roleIds, setRoleIds] = useState<Set<string>>(new Set());
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [rejecting, setRejecting] = useState(false);
@@ -107,6 +251,8 @@ export function AccessRequestDetail({ request, onDone }: { request: AccessReques
   const rolePermissions = roles.filter((r) => roleIds.has(r.id)).flatMap(roleKeys);
   // Lo que ya da el rol no hace falta darlo aparte.
   const extras = [...permissions].filter((key) => !rolePermissions.includes(key));
+  const draft = { account, email, userId, roleIds: [...roleIds], permissions: extras };
+  const problem = approvalProblem(draft);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['access-requests'] });
@@ -116,12 +262,7 @@ export function AccessRequestDetail({ request, onDone }: { request: AccessReques
   };
 
   const approve = useMutation({
-    mutationFn: () =>
-      accessRequestsApi.approve(request.id, {
-        email: email.trim(),
-        roleIds: [...roleIds],
-        permissions: extras,
-      }),
+    mutationFn: () => accessRequestsApi.approve(request.id, approvalPayload(draft)),
     onSuccess: refresh,
   });
   const reject = useMutation({
@@ -143,17 +284,22 @@ export function AccessRequestDetail({ request, onDone }: { request: AccessReques
     return (
       <section className={`${SECTION} space-y-4`}>
         <h2 className="text-lg font-semibold text-foreground">{employeeName(request)} ya tiene acceso</h2>
-        <PasswordEmailNotice
-          userId={approve.data.userId}
-          email={approve.data.email}
-          delivery={approve.data.emailDelivery}
-        />
+        {approve.data.emailDelivery ? (
+          <PasswordEmailNotice
+            userId={approve.data.userId}
+            email={approve.data.email}
+            delivery={approve.data.emailDelivery}
+          />
+        ) : (
+          <p role="status" className="text-sm text-muted-foreground">
+            Se vinculó la cuenta {approve.data.email}: entra con su contraseña de siempre.
+          </p>
+        )}
         <Button onClick={onDone}>Volver a solicitudes</Button>
       </section>
     );
   }
 
-  const personalEmail = request.employee?.personalEmail;
   const busy = approve.isPending || reject.isPending;
   const failure = approve.error ?? reject.error;
 
@@ -169,33 +315,20 @@ export function AccessRequestDetail({ request, onDone }: { request: AccessReques
             approve.mutate();
           }}
         >
-          <section className={SECTION}>
-            <h3 className={TITLE}>Cuenta</h3>
-            <div className="max-w-md space-y-1.5">
-              <Label htmlFor="access-email">
-                Correo de la cuenta <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="access-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="empleado@empresa.com"
-              />
-              <p className="text-xs text-muted-foreground">
-                Con este correo ingresa, y ahí le llega la contraseña temporal. El usuario se genera con su nombre.
-              </p>
-              {personalEmail && email.trim() !== personalEmail && (
-                <Button type="button" variant="outline" size="sm" onClick={() => setEmail(personalEmail)}>
-                  Usar el correo personal
-                </Button>
-              )}
-            </div>
-          </section>
+          <AccountSection
+            request={request}
+            choices={choices}
+            account={account}
+            onAccount={setAccount}
+            email={email}
+            onEmail={setEmail}
+            userId={userId}
+            onUserId={setUserId}
+          />
 
           <section className={SECTION}>
             <h3 className={TITLE}>Roles</h3>
+            <ColleagueRoles request={request} />
             {loadingRoles ? (
               <p className="text-sm text-muted-foreground">Cargando roles…</p>
             ) : roles.length === 0 ? (
@@ -257,14 +390,12 @@ export function AccessRequestDetail({ request, onDone }: { request: AccessReques
             </section>
           ) : (
             <div className="flex items-center justify-end gap-2">
-              {roleIds.size + extras.length === 0 && (
-                <p className="mr-auto text-sm text-muted-foreground">Elegí al menos un rol o un permiso.</p>
-              )}
+              {problem && <p className="mr-auto text-sm text-muted-foreground">{problem}</p>}
               <Button type="button" variant="outline" disabled={busy} onClick={() => setRejecting(true)}>
                 Rechazar
               </Button>
-              <Button type="submit" disabled={busy || roleIds.size + extras.length === 0}>
-                {approve.isPending ? 'Creando cuenta…' : 'Crear cuenta y dar acceso'}
+              <Button type="submit" disabled={busy || problem !== null}>
+                {approve.isPending ? 'Guardando…' : APPROVE_LABEL[account]}
               </Button>
             </div>
           )}

@@ -105,6 +105,9 @@ export interface RehirePayload {
   paymentMethod?: PaymentMethod;
   bankName?: string;
   bankAccount?: string;
+  /** Pedir acceso al sistema en el mismo paso. */
+  requestAccess?: boolean;
+  accessNote?: string;
 }
 
 export interface CreateEmployeePayload {

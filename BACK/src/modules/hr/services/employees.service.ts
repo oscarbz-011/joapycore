@@ -310,7 +310,7 @@ export class EmployeesService {
       baseSalary: dto.baseSalary,
     };
 
-    await this.prisma.$transaction(async (tx) => {
+    const requested = await this.prisma.$transaction(async (tx) => {
       const rehired = await this.employeesRepository.rehire(
         tenantId,
         id,
@@ -335,7 +335,14 @@ export class EmployeesService {
         { tenantId, employeeId: id, hireDate, ...period },
         tx,
       );
+      if (!dto.requestAccess) return false;
+      await this.access.request(tx, tenantId, actorId, {
+        employeeId: id,
+        note: dto.accessNote,
+      });
+      return true;
     });
+    if (requested) this.notifyAccess(tenantId);
 
     this.eventEmitter.emit('audit.log', {
       tenantId,
@@ -343,7 +350,7 @@ export class EmployeesService {
       module: 'hr',
       action: 'employee.rehired',
       resourceId: id,
-      after: { hireDate },
+      after: { hireDate, accessRequested: requested },
     });
     return this.getById(tenantId, id);
   }
@@ -358,7 +365,8 @@ export class EmployeesService {
     if (!employee.isActive) {
       throw new UnprocessableEntityException('El empleado ya fue dado de baja');
     }
-    if (employee.userId) {
+    // Una cuenta desactivada no es acceso: se puede reactivar al aprobar.
+    if (employee.user?.status === 'ACTIVE') {
       throw new ConflictException('El empleado ya tiene acceso al sistema');
     }
     await this.prisma.$transaction((tx) =>

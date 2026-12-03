@@ -175,6 +175,7 @@ export class EmployeesRepository implements EmployeeAccounts {
         isActive: true,
         userId: true,
         branchId: true,
+        positionId: true,
         position: { select: { name: true } },
         area: { select: { name: true } },
         branch: { select: { name: true } },
@@ -193,11 +194,53 @@ export class EmployeesRepository implements EmployeeAccounts {
     tenantId: string,
     id: string,
     userId: string,
+    replacing: string | null,
   ): Promise<boolean> {
     const { count } = await client.employee.updateMany({
-      where: { id, tenantId, userId: null, isActive: true, deletedAt: null },
+      where: {
+        id,
+        tenantId,
+        userId: replacing,
+        isActive: true,
+        deletedAt: null,
+      },
       data: { userId },
     });
     return count === 1;
+  }
+
+  findByUser(tenantId: string, userId: string) {
+    return this.prisma.employee.findFirst({
+      where: { tenantId, userId },
+      select: { id: true },
+    });
+  }
+
+  async colleagueUserIds(tenantId: string, employeeId: string) {
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, tenantId },
+      select: { positionId: true },
+    });
+    if (!employee?.positionId) return [];
+    const colleagues = await this.prisma.employee.findMany({
+      where: {
+        tenantId,
+        positionId: employee.positionId,
+        id: { not: employeeId },
+        isActive: true,
+        deletedAt: null,
+        userId: { not: null },
+      },
+      select: { userId: true },
+    });
+    return colleagues.flatMap((c) => (c.userId ? [c.userId] : []));
+  }
+
+  async linkedUserIds(tenantId: string) {
+    const linked = await this.prisma.employee.findMany({
+      where: { tenantId, userId: { not: null } },
+      select: { userId: true },
+    });
+    return linked.flatMap((e) => (e.userId ? [e.userId] : []));
   }
 }

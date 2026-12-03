@@ -387,6 +387,136 @@ describe('Access requests (PostgreSQL)', () => {
     });
   });
 
+  const linkable = (view: object) =>
+    ((view as { linkableUsers?: { id: string }[] }).linkableUsers ?? []).map(
+      (u) => u.id,
+    );
+
+  /** Alguien con cuenta que se fue y vuelve: queda su pedido de acceso. */
+  const leftAndBack = async () => {
+    const { employee, id, email: address } = await hire();
+    const { userId } = await approve(id, address);
+    await hr.terminate(tenantId, owner, employee.id);
+    await hr.rehire(tenantId, clerk, employee.id, {
+      hireDate: '2027-02-01',
+      positionId,
+      baseSalary: 2_700_000,
+      requestAccess: true,
+    });
+    const request = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, status: 'PENDING' },
+    });
+    return { employee, userId, address, id: request.id };
+  };
+
+  it('shows the closed account and what colleagues of the same position have', async () => {
+    const { userId, address, id } = await leftAndBack();
+
+    const view = await access.getById(tenantId, id);
+
+    expect(view).toMatchObject({
+      previousAccount: { id: userId, email: address, status: 'INACTIVE' },
+    });
+    expect('colleagueRoles' in view ? view.colleagueRoles : undefined).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: sellerRole, name: 'Vendedor' }),
+      ]),
+    );
+  });
+
+  it('reopens the old account with a new password and only the roles chosen now', async () => {
+    const { employee, userId, address, id } = await leftAndBack();
+
+    const result = await access.approve(tenantId, owner, id, {
+      account: 'REACTIVATE',
+      roleIds: [managerRole],
+      permissions: [],
+    });
+
+    expect(result).toEqual({ userId, email: address, emailDelivery: 'SENT' });
+    expect(mailer.sendTempPassword).toHaveBeenLastCalledWith(
+      tenantId,
+      expect.objectContaining({ id: userId }),
+      expect.any(String),
+      'reset',
+    );
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      include: { userRoles: true },
+    });
+    expect(user).toMatchObject({ status: 'ACTIVE', mustChangePassword: true });
+    expect(user.userRoles.map((r) => r.roleId)).toEqual([managerRole]);
+    expect((await hr.getById(tenantId, employee.id)).userId).toBe(userId);
+    expect(await prisma.user.count({ where: { email: address } })).toBe(1);
+  });
+
+  it('links an account already in use, keeping its password', async () => {
+    const { employee, id } = await hire();
+    const existing = await createUser(sellerRole);
+
+    const before = await access.getById(tenantId, id);
+    expect(linkable(before)).toContain(existing);
+
+    const result = await access.approve(tenantId, admin, id, {
+      account: 'LINK',
+      userId: existing,
+      roleIds: [],
+      permissions: [],
+    });
+
+    expect(result).toMatchObject({ userId: existing, emailDelivery: null });
+    expect(mailer.sendTempPassword).not.toHaveBeenCalled();
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: existing },
+    });
+    expect(user.passwordHash).toBe('unchanged');
+    expect((await hr.getById(tenantId, employee.id)).userId).toBe(existing);
+  });
+
+  it('does not link the account of another employee', async () => {
+    const first = await hire();
+    const { userId } = await approve(first.id, first.email);
+    const { employee, id } = await hire();
+
+    const view = await access.getById(tenantId, id);
+    expect(linkable(view)).not.toContain(userId);
+    await expect(
+      access.approve(tenantId, admin, id, {
+        account: 'LINK',
+        userId,
+        roleIds: [],
+        permissions: [],
+      }),
+    ).rejects.toThrow('Esa cuenta ya es de otro empleado');
+    expect((await hr.getById(tenantId, employee.id)).userId).toBeNull();
+  });
+
+  it('does not offer or link an account of another company', async () => {
+    const foreign = await prisma.user.create({
+      data: {
+        tenantId: otherTenantId,
+        email: email(),
+        passwordHash: 'unchanged',
+        firstName: 'Ajena',
+        lastName: 'Cuenta',
+      },
+    });
+    const { employee, id } = await hire();
+
+    const view = await access.getById(tenantId, id);
+    expect(linkable(view)).not.toContain(foreign.id);
+    await expect(
+      access.approve(tenantId, owner, id, {
+        account: 'LINK',
+        userId: foreign.id,
+        roleIds: [],
+        permissions: [],
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect((await hr.getById(tenantId, employee.id)).userId).toBeNull();
+    expect((await access.getById(tenantId, id)).status).toBe('PENDING');
+  });
+
   it('never shows or resolves a request of another company', async () => {
     const { employee, id } = await hire();
 

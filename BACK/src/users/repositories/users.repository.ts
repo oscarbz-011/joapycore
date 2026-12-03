@@ -187,6 +187,7 @@ export class UsersRepository {
   ) {
     return client.userRole.createMany({
       data: roleIds.map((roleId) => ({ tenantId, userId, roleId })),
+      skipDuplicates: true,
     });
   }
 
@@ -202,6 +203,44 @@ export class UsersRepository {
         userId,
         permissionId,
       })),
+      skipDuplicates: true,
+    });
+  }
+
+  /** Reemplaza roles y permisos dentro de la transacción de quien llama. */
+  async replaceAccess(
+    tenantId: string,
+    userId: string,
+    access: { roleIds: string[]; permissionIds: string[] },
+    client: PrismaClientOrTx,
+  ) {
+    await client.userRole.deleteMany({ where: { tenantId, userId } });
+    await client.userPermission.deleteMany({ where: { tenantId, userId } });
+    await this.attachRoles(tenantId, userId, access.roleIds, client);
+    await this.attachPermissions(
+      tenantId,
+      userId,
+      access.permissionIds,
+      client,
+    );
+  }
+
+  /** Los roles de esas cuentas, solo de las que están activas. */
+  findRolesOfActive(tenantId: string, userIds: string[]) {
+    return this.prisma.userRole.findMany({
+      where: { tenantId, userId: { in: userIds }, user: { status: 'ACTIVE' } },
+      select: {
+        userId: true,
+        role: { select: { id: true, name: true, isSystem: true } },
+      },
+    });
+  }
+
+  findActiveSummaries(tenantId: string) {
+    return this.prisma.user.findMany({
+      where: { tenantId, status: 'ACTIVE' },
+      select: { id: true, firstName: true, lastName: true, email: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
     });
   }
 
