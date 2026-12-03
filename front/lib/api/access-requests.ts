@@ -3,6 +3,20 @@ import type { SentPassword } from './users';
 
 export type AccessRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
+/** ACCESS: darle cuenta. REVIEW: revisar sus permisos porque cambió de puesto. */
+export type AccessRequestKind = 'ACCESS' | 'REVIEW';
+
+export interface JobSnapshot {
+  position: string | null;
+  area: string | null;
+  branch: string | null;
+}
+
+export interface ReviewDetail {
+  before: JobSnapshot;
+  after: JobSnapshot;
+}
+
 interface Person {
   id: string;
   firstName: string;
@@ -26,7 +40,10 @@ export interface AccessRequestEmployee {
 
 export interface AccessRequest {
   id: string;
+  kind: AccessRequestKind;
   status: AccessRequestStatus;
+  /** Solo en las revisiones. */
+  detail: ReviewDetail | null;
   /** El de la cuenta: lo asigna quien aprueba. */
   email: string | null;
   note: string | null;
@@ -68,11 +85,14 @@ export interface ApprovalContext {
   colleagueRoles: ColleagueRole[];
   /** Cuentas activas de la empresa que todavía no tienen legajo. */
   linkableUsers: LinkableUser[];
+  /** En una revisión, lo que la cuenta puede hacer hoy. */
+  currentAccess: { roleIds: string[]; permissions: string[] } | null;
 }
 
 /** Lo que RRHH ve del último pedido en el legajo. */
 export interface EmployeeAccessRequest {
   id: string;
+  kind: AccessRequestKind;
   status: AccessRequestStatus;
   note: string | null;
   rejectionReason: string | null;
@@ -84,7 +104,8 @@ export interface EmployeeAccessRequest {
 export type AccountChoice = 'NEW' | 'REACTIVATE' | 'LINK';
 
 export interface ApproveAccessRequest {
-  account: AccountChoice;
+  /** No va en una revisión: la cuenta ya existe. */
+  account?: AccountChoice;
   email?: string;
   userId?: string;
   roleIds: string[];

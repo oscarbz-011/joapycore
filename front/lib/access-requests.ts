@@ -1,6 +1,7 @@
 import type {
   AccessRequest,
   PendingAccessRequest,
+  AccessRequestKind,
   AccessRequestStatus,
   AccountChoice,
   ApproveAccessRequest,
@@ -23,7 +24,7 @@ export const employeeName = (request: AccessRequest) =>
   request.employee ? fullName(request.employee) : 'Legajo eliminado';
 
 export type EmployeeAccess =
-  | { kind: 'granted'; label: string; email: string; active: boolean }
+  | { kind: 'granted'; label: string; email: string; active: boolean; review?: EmployeeAccessRequest }
   | { kind: 'pending'; label: string; request: EmployeeAccessRequest }
   | { kind: 'rejected'; label: string; request: EmployeeAccessRequest }
   | { kind: 'none'; label: string };
@@ -38,7 +39,8 @@ export function employeeAccess(employee: {
 }): EmployeeAccess {
   const { user, accessRequest: request } = employee;
   if (user?.status === 'ACTIVE') {
-    return { kind: 'granted', label: 'Con acceso', email: user.email, active: true };
+    const review = request?.status === 'PENDING' && request.kind === 'REVIEW' ? request : undefined;
+    return { kind: 'granted', label: review ? 'Acceso en revisión' : 'Con acceso', email: user.email, active: true, review };
   }
   if (request?.status === 'PENDING') return { kind: 'pending', label: 'Solicitado', request };
   if (user) return { kind: 'granted', label: 'Cuenta desactivada', email: user.email, active: false };
@@ -51,13 +53,25 @@ export function canAskAccess(employee: { isActive: boolean }, access: EmployeeAc
   return employee.isActive && (access.kind === 'none' || access.kind === 'rejected' || (access.kind === 'granted' && !access.active));
 }
 
+export const KIND_LABEL: Record<AccessRequestKind, string> = {
+  ACCESS: 'Acceso',
+  REVIEW: 'Revisión',
+};
+
+export const JOB_FIELDS = [
+  ['position', 'Puesto'],
+  ['area', 'Área'],
+  ['branch', 'Sucursal'],
+] as const;
+
 export const ACCOUNT_CHOICE_LABEL: Record<AccountChoice, string> = {
   NEW: 'Crear una cuenta nueva',
   REACTIVATE: 'Reactivar la cuenta que tuvo',
   LINK: 'Vincular una cuenta existente',
 };
 
-export const APPROVE_LABEL: Record<AccountChoice, string> = {
+export const APPROVE_LABEL: Record<ApprovalDraft['account'], string> = {
+  REVIEW: 'Guardar permisos',
   NEW: 'Crear cuenta y dar acceso',
   REACTIVATE: 'Reactivar cuenta y dar acceso',
   LINK: 'Vincular cuenta',
@@ -73,7 +87,8 @@ export function accountChoices(request: PendingAccessRequest): AccountChoice[] {
 }
 
 export interface ApprovalDraft {
-  account: AccountChoice;
+  /** REVIEW: la cuenta ya existe y solo se eligen roles y permisos. */
+  account: AccountChoice | 'REVIEW';
   email: string;
   userId: string;
   roleIds: string[];
@@ -89,6 +104,7 @@ export function approvalProblem(draft: ApprovalDraft): string | null {
 
 /** Al reactivar, el correo solo viaja si se cambió; al vincular, nunca. */
 export function approvalPayload(draft: ApprovalDraft): ApproveAccessRequest {
+  if (draft.account === 'REVIEW') return { roleIds: draft.roleIds, permissions: draft.permissions };
   const email = draft.email.trim();
   return {
     account: draft.account,

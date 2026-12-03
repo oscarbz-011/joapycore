@@ -64,10 +64,11 @@ export class EmployeesController {
   @ApiOperation({ summary: 'Update employee data' })
   update(
     @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: UpdateEmployeeDto,
   ) {
-    return this.employeesService.update(tenantId, id, dto);
+    return this.employeesService.update(tenantId, user.sub, id, dto);
   }
 
   @Post(':id/terminate')

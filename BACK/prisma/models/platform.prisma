@@ -24,6 +24,13 @@ enum AccessRequestStatus {
   CANCELLED
 }
 
+// ACCESS: darle cuenta a quien no tiene. REVIEW: revisar lo que puede hacer
+// alguien con cuenta al que le cambiaron el puesto, el área o la sucursal.
+enum AccessRequestKind {
+  ACCESS
+  REVIEW
+}
+
 // Rubro del tenant. Era texto libre y solo servía para sembrar categorías por
 // defecto; un typo en el registro dejaba al tenant sin defaults en silencio.
 // Como ahora también decide el ProductKind por defecto, pasó a lista cerrada.
@@ -325,6 +332,9 @@ model AccessRequest {
   employeeId        String              @map("employee_id")
   // El empleado mientras el pedido está pendiente: impide tener dos a la vez.
   pendingEmployeeId String?             @unique @map("pending_employee_id")
+  kind              AccessRequestKind   @default(ACCESS)
+  // REVIEW: el puesto, área y sucursal antes y después del cambio.
+  detail            Json?
   // El de la cuenta: lo asigna quien aprueba.
   email             String?
   note              String?

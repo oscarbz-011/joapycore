@@ -67,6 +67,7 @@ beforeEach(() => {
 
 const latest = (props: Partial<EmployeeAccessRequest> = {}): EmployeeAccessRequest => ({
   id: 'req-1',
+  kind: 'ACCESS',
   status: 'PENDING',
   note: null,
   rejectionReason: null,
@@ -90,6 +91,9 @@ describe('employeeAccess', () => {
     // Una cuenta cerrada no le gana al pedido de reabrirla.
     [{ user: { ...user, status: 'INACTIVE' }, accessRequest: latest() }, 'Solicitado'],
     [{ user: { ...user, status: 'INACTIVE' }, accessRequest: latest({ status: 'REJECTED' }) }, 'Cuenta desactivada'],
+    // Con la cuenta activa, solo una revisión pendiente cambia lo que se ve.
+    [{ user, accessRequest: latest({ kind: 'REVIEW' }) }, 'Acceso en revisión'],
+    [{ user, accessRequest: latest({ kind: 'REVIEW', status: 'APPROVED' }) }, 'Con acceso'],
   ])('%o → %s', (employee, label) => {
     expect(employeeAccess(employee).label).toBe(label);
   });
@@ -134,6 +138,14 @@ describe('choosing the account', () => {
     expect(approvalProblem(draft({ account: 'REACTIVATE', roleIds: [] }))).toBe('Elegí al menos un rol o un permiso.');
     expect(approvalProblem(draft({ account: 'LINK', roleIds: [] }))).toBe('Elegí la cuenta a vincular.');
     expect(approvalProblem(draft({ account: 'LINK', userId: 'u5', roleIds: [] }))).toBeNull();
+  });
+
+  it('sends only roles and permissions in a review', () => {
+    expect(approvalPayload(draft({ account: 'REVIEW', email: 'a@b.com', userId: 'u5' }))).toEqual({
+      roleIds: ['seller'],
+      permissions: [],
+    });
+    expect(approvalProblem(draft({ account: 'REVIEW', roleIds: [] }))).toBe('Elegí al menos un rol o un permiso.');
   });
 
   it('sends the email only when it applies, and the account only when linking', () => {
@@ -189,6 +201,8 @@ describe('access to the inbox', () => {
 describe('AccessRequestDetail', () => {
   const request: AccessRequest = {
     id: 'req-1',
+    kind: 'ACCESS',
+    detail: null,
     status: 'PENDING',
     email: null,
     note: 'Entra el lunes',
@@ -295,6 +309,26 @@ describe('AccessRequestDetail', () => {
     expect(html).not.toContain('contraseña temporal');
   });
 
+  it('shows a review with what changed, starting from what the account has', () => {
+    const html = render({
+      kind: 'REVIEW',
+      detail: {
+        before: { position: 'VENDEDOR', area: 'VENTAS', branch: 'Casa Matriz' },
+        after: { position: 'CAJERO', area: 'VENTAS', branch: 'Casa Matriz' },
+      },
+      previousAccount: { id: 'u0', email: 'ana@company.com', status: 'ACTIVE' },
+      currentAccess: { roleIds: ['seller'], permissions: [] },
+    });
+
+    for (const text of ['Revisión', 'Qué cambió', 'VENDEDOR', 'CAJERO', 'Usa la cuenta ana@company.com']) {
+      expect(html).toContain(text);
+    }
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('Guardar permisos');
+    expect(html).toContain('Descartar revisión');
+    expect(html).not.toContain('Correo de la cuenta');
+  });
+
   it('survives an employee record that is gone', () => {
     expect(render({ employee: null })).toContain('Legajo eliminado');
   });
@@ -319,6 +353,16 @@ describe('AccessSection', () => {
     const html = render({ accessRequest: latest() });
     expect(html).toContain('Cancelar solicitud');
     expect(html).not.toContain('Resolver ahora');
+  });
+
+  it('shows a pending review and a shortcut only to who can resolve it', () => {
+    const user = { id: 'u', email: 'ana@company.com', status: 'ACTIVE', mustChangePassword: false };
+    const html = render({ user, accessRequest: latest({ kind: 'REVIEW' }) });
+
+    expect(html).toContain('revisa sus permisos por el cambio de puesto');
+    expect(html).toContain('Revisar ahora');
+    expect(html).not.toContain('Cancelar solicitud');
+    expect(html).not.toContain('Solicitar acceso');
   });
 
   it('lets HR ask again for who came back with a closed account', () => {

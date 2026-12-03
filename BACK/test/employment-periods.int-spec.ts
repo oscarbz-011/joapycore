@@ -100,7 +100,7 @@ describe('períodos de empleo y reingreso (PostgreSQL)', () => {
     );
 
     await asA(() =>
-      service.update(tenantA, employee.id, { baseSalary: 3_000_000 }),
+      service.update(tenantA, actorId, employee.id, { baseSalary: 3_000_000 }),
     );
     await asA(() =>
       service.terminate(tenantA, actorId, employee.id, '2025-06-30'),

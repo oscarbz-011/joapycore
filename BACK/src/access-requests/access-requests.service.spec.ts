@@ -563,6 +563,184 @@ describe('AccessRequestsService', () => {
     });
   });
 
+  describe('review', () => {
+    const before = {
+      position: 'VENDEDOR',
+      area: 'VENTAS',
+      branch: 'Casa Matriz',
+    };
+    const after = { ...before, position: 'CAJERO' };
+    const review = (input = { employeeId: 'emp-1', before, after }) =>
+      service.review(tx as never, 'tenant-1', 'hr-1', input);
+
+    it('asks the administrator to look at the new job, inside the caller transaction', async () => {
+      await expect(review()).resolves.toBe(true);
+
+      expect(repository.create).toHaveBeenCalledWith(
+        'tenant-1',
+        {
+          employeeId: 'emp-1',
+          requestedById: 'hr-1',
+          kind: 'REVIEW',
+          detail: { before, after },
+        },
+        tx,
+      );
+    });
+
+    it('asks nothing when nothing that matters changed', async () => {
+      await expect(
+        review({ employeeId: 'emp-1', before, after: before }),
+      ).resolves.toBe(false);
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('keeps one review with the job it started from', async () => {
+      repository.findPending.mockResolvedValue({
+        id: 'req-7',
+        kind: 'REVIEW',
+        detail: { before, after },
+      });
+      repository.updateDetail = jest.fn();
+      const later = { ...after, branch: 'Sucursal 2' };
+
+      await review({ employeeId: 'emp-1', before: after, after: later });
+
+      expect(repository.updateDetail).toHaveBeenCalledWith(
+        'tenant-1',
+        'req-7',
+        { before, after: later },
+        tx,
+      );
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('drops the review when the change is undone', async () => {
+      repository.findPending.mockResolvedValue({
+        id: 'req-7',
+        kind: 'REVIEW',
+        detail: { before, after },
+      });
+
+      await expect(
+        review({ employeeId: 'emp-1', before: after, after: before }),
+      ).resolves.toBe(true);
+
+      expect(repository.close).toHaveBeenCalledWith(
+        'tenant-1',
+        'req-7',
+        { status: 'CANCELLED', resolvedById: 'hr-1' },
+        tx,
+      );
+    });
+
+    it('leaves a pending request for access alone', async () => {
+      repository.findPending.mockResolvedValue({ id: 'req-1', kind: 'ACCESS' });
+
+      await expect(review()).resolves.toBe(false);
+      expect(repository.create).not.toHaveBeenCalled();
+      expect(repository.close).not.toHaveBeenCalled();
+    });
+
+    it('cancels only the kind it is asked to', async () => {
+      repository.findPending.mockResolvedValue({ id: 'req-7', kind: 'REVIEW' });
+
+      await expect(
+        service.cancelPending(
+          tx as never,
+          'tenant-1',
+          'hr-1',
+          'emp-1',
+          'ACCESS',
+        ),
+      ).resolves.toBe(false);
+      expect(repository.close).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('approve a review', () => {
+    const account = {
+      id: 'user-0',
+      email: 'ana@company.com',
+      username: 'ana.lopez',
+      firstName: 'Ana',
+      status: 'ACTIVE',
+      userRoles: [{ roleId: 'role-0' }],
+      userPermissions: [{ permission: { key: 'sales:read' } }],
+    };
+
+    beforeEach(() => {
+      repository.findById.mockResolvedValue({ ...request, kind: 'REVIEW' });
+      employees.findForAccess.mockResolvedValue([
+        { ...employee, userId: 'user-0' },
+      ]);
+      users.findById.mockResolvedValue(account);
+    });
+
+    it('sets what the account can do now, without touching its password', async () => {
+      const result = await approve({ roleIds: ['role-1'], permissions: [] });
+
+      expect(mailer.assertReady).not.toHaveBeenCalled();
+      expect(policy.assertCanManage).toHaveBeenCalledWith(
+        'tenant-1',
+        'admin-1',
+        'user-0',
+      );
+      expect(users.update).toHaveBeenCalledWith(
+        'tenant-1',
+        'user-0',
+        { branchId: 'branch-1' },
+        tx,
+      );
+      expect(users.replaceAccess).toHaveBeenCalledWith(
+        'tenant-1',
+        'user-0',
+        { roleIds: ['role-1'], permissionIds: [] },
+        tx,
+      );
+      expect(employees.linkUser).not.toHaveBeenCalled();
+      expect(mailer.sendTempPassword).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        userId: 'user-0',
+        email: 'ana@company.com',
+        emailDelivery: null,
+      });
+      expect(events.emit).toHaveBeenCalledWith(
+        'audit.log',
+        expect.objectContaining({
+          after: expect.objectContaining({ account: 'REVIEW' }),
+        }),
+      );
+    });
+
+    it('needs at least a role or a permission', async () => {
+      await expect(
+        approve({ roleIds: [], permissions: [] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(repository.close).not.toHaveBeenCalled();
+    });
+
+    it('asks to discard it when the account was closed meanwhile', async () => {
+      users.findById.mockResolvedValue({ ...account, status: 'INACTIVE' });
+
+      await expect(
+        approve({ roleIds: ['role-1'], permissions: [] }),
+      ).rejects.toThrow('descartá la revisión');
+      expect(repository.close).not.toHaveBeenCalled();
+    });
+
+    it('starts from what the account can do today', async () => {
+      const view = await service.getById('tenant-1', 'req-1');
+
+      expect(view).toMatchObject({
+        kind: 'REVIEW',
+        currentAccess: { roleIds: ['role-0'], permissions: ['sales:read'] },
+        linkableUsers: [],
+      });
+      expect(users.findActiveSummaries).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getById', () => {
     it('shows who approves what colleagues have, and which accounts can be linked', async () => {
       employees.findForAccess.mockResolvedValue([

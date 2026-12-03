@@ -189,10 +189,15 @@ export class EmployeesService {
     return created;
   }
 
-  async update(tenantId: string, id: string, dto: UpdateEmployeeDto) {
+  async update(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    dto: UpdateEmployeeDto,
+  ) {
     const employee = await this.find(tenantId, id);
     const changes = periodChanges(dto);
-    await this.prisma.$transaction(async (tx) => {
+    const reviewed = await this.prisma.$transaction(async (tx) => {
       await this.employeesRepository.update(
         tenantId,
         id,
@@ -215,7 +220,33 @@ export class EmployeesService {
           tx,
         );
       }
+      // Con otro puesto puede necesitar otros permisos: lo revisa un
+      // administrador, y mientras tanto sigue con los que tiene.
+      const job =
+        'positionId' in changes || 'areaId' in changes || 'branchId' in changes;
+      if (!job || !employee.isActive || employee.user?.status !== 'ACTIVE') {
+        return false;
+      }
+      const [after] = await this.employeesRepository.findForAccess(
+        tenantId,
+        [id],
+        tx,
+      );
+      return this.access.review(tx, tenantId, actorId, {
+        employeeId: id,
+        before: {
+          position: employee.position?.name ?? null,
+          area: employee.area?.name ?? null,
+          branch: employee.branch?.name ?? null,
+        },
+        after: {
+          position: after.position,
+          area: after.area,
+          branch: after.branch,
+        },
+      });
     });
+    if (reviewed) this.notifyAccess(tenantId);
 
     // Las ventas resuelven la sucursal desde User.branchId, no desde
     // Employee.branchId — hay que mantenerlos en sincronía si el empleado
@@ -381,8 +412,9 @@ export class EmployeesService {
 
   async cancelAccessRequest(tenantId: string, actorId: string, id: string) {
     await this.find(tenantId, id);
+    // Una revisión la resuelve el administrador, no RRHH.
     const cancelled = await this.prisma.$transaction((tx) =>
-      this.access.cancelPending(tx, tenantId, actorId, id),
+      this.access.cancelPending(tx, tenantId, actorId, id, 'ACCESS'),
     );
     if (!cancelled) {
       throw new ConflictException('No hay una solicitud pendiente');

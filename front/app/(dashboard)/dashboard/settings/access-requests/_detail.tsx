@@ -16,10 +16,13 @@ import {
   ACCOUNT_CHOICE_LABEL,
   APPROVE_LABEL,
   DOCUMENT_LABEL,
+  JOB_FIELDS,
+  KIND_LABEL,
   accountChoices,
   approvalPayload,
   approvalProblem,
   employeeName,
+  type ApprovalDraft,
   fullName,
 } from '@/lib/access-requests';
 import { offeredRoles, roleKeys } from '@/lib/account-policy';
@@ -69,6 +72,7 @@ function Summary({ request }: { request: AccessRequest }) {
         </Badge>
       </div>
       <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <Datum label="Tipo" value={KIND_LABEL[request.kind]} />
         <Datum label="Puesto" value={employee?.position} />
         <Datum label="Área" value={employee?.area} />
         <Datum label="Sucursal" value={employee?.branch} />
@@ -99,6 +103,53 @@ function Summary({ request }: { request: AccessRequest }) {
           <span className="block text-xs">Motivo del rechazo</span>
           {request.rejectionReason}
         </p>
+      )}
+    </section>
+  );
+}
+
+function ReviewChange({ request }: { request: PendingAccessRequest }) {
+  const { detail, previousAccount } = request;
+  return (
+    <section className={SECTION}>
+      <h3 className={TITLE}>Qué cambió</h3>
+      {previousAccount && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          Usa la cuenta {previousAccount.email}. Sigue con lo que puede hacer hasta que guardes la revisión.
+        </p>
+      )}
+      {detail ? (
+        <table className="w-full max-w-xl text-sm">
+          <thead className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <tr>
+              <th scope="col" className="py-2 pr-4 text-left">
+                Dato
+              </th>
+              <th scope="col" className="py-2 pr-4 text-left">
+                Antes
+              </th>
+              <th scope="col" className="py-2 text-left">
+                Ahora
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {JOB_FIELDS.map(([key, label]) => {
+              const changed = detail.before[key] !== detail.after[key];
+              return (
+                <tr key={key} className={changed ? 'font-medium text-foreground' : 'text-muted-foreground'}>
+                  <th scope="row" className="py-2 pr-4 text-left font-normal text-muted-foreground">
+                    {label}
+                  </th>
+                  <td className="py-2 pr-4">{detail.before[key] ?? '—'}</td>
+                  <td className="py-2">{detail.after[key] ?? '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <p className="text-sm text-muted-foreground">Sin detalle del cambio.</p>
       )}
     </section>
   );
@@ -232,12 +283,14 @@ function AccountSection({
 export function AccessRequestDetail({ request, onDone }: { request: PendingAccessRequest; onDone: () => void }) {
   const queryClient = useQueryClient();
   const held = useHeldPermissions();
+  const review = request.kind === 'REVIEW';
   const choices = accountChoices(request);
-  const [account, setAccount] = useState<AccountChoice>(choices[0]);
+  const [account, setAccount] = useState<ApprovalDraft['account']>(review ? 'REVIEW' : choices[0]);
   const [email, setEmail] = useState('');
   const [userId, setUserId] = useState('');
-  const [roleIds, setRoleIds] = useState<Set<string>>(new Set());
-  const [permissions, setPermissions] = useState<Set<string>>(new Set());
+  // En una revisión se parte de lo que la cuenta puede hacer hoy.
+  const [roleIds, setRoleIds] = useState<Set<string>>(() => new Set(request.currentAccess?.roleIds));
+  const [permissions, setPermissions] = useState<Set<string>>(() => new Set(request.currentAccess?.permissions));
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
 
@@ -283,7 +336,9 @@ export function AccessRequestDetail({ request, onDone }: { request: PendingAcces
   if (approve.data) {
     return (
       <section className={`${SECTION} space-y-4`}>
-        <h2 className="text-lg font-semibold text-foreground">{employeeName(request)} ya tiene acceso</h2>
+        <h2 className="text-lg font-semibold text-foreground">
+          {review ? `Se guardaron los permisos de ${employeeName(request)}` : `${employeeName(request)} ya tiene acceso`}
+        </h2>
         {approve.data.emailDelivery ? (
           <PasswordEmailNotice
             userId={approve.data.userId}
@@ -292,7 +347,9 @@ export function AccessRequestDetail({ request, onDone }: { request: PendingAcces
           />
         ) : (
           <p role="status" className="text-sm text-muted-foreground">
-            Se vinculó la cuenta {approve.data.email}: entra con su contraseña de siempre.
+            {review
+              ? `Sigue entrando con la cuenta ${approve.data.email} y su contraseña de siempre.`
+              : `Se vinculó la cuenta ${approve.data.email}: entra con su contraseña de siempre.`}
           </p>
         )}
         <Button onClick={onDone}>Volver a solicitudes</Button>
@@ -315,16 +372,20 @@ export function AccessRequestDetail({ request, onDone }: { request: PendingAcces
             approve.mutate();
           }}
         >
+          {review ? (
+            <ReviewChange request={request} />
+          ) : (
           <AccountSection
             request={request}
             choices={choices}
-            account={account}
+            account={account as AccountChoice}
             onAccount={setAccount}
             email={email}
             onEmail={setEmail}
             userId={userId}
             onUserId={setUserId}
           />
+          )}
 
           <section className={SECTION}>
             <h3 className={TITLE}>Roles</h3>
@@ -366,7 +427,7 @@ export function AccessRequestDetail({ request, onDone }: { request: PendingAcces
 
           {rejecting ? (
             <section className={`${SECTION} space-y-3`}>
-              <Label htmlFor="access-reason">Motivo del rechazo</Label>
+              <Label htmlFor="access-reason">{review ? 'Por qué se descarta' : 'Motivo del rechazo'}</Label>
               <Textarea
                 id="access-reason"
                 value={reason}
@@ -384,7 +445,7 @@ export function AccessRequestDetail({ request, onDone }: { request: PendingAcces
                   disabled={busy || !reason.trim()}
                   onClick={() => reject.mutate()}
                 >
-                  {reject.isPending ? 'Rechazando…' : 'Confirmar rechazo'}
+                  {reject.isPending ? 'Guardando…' : review ? 'Confirmar descarte' : 'Confirmar rechazo'}
                 </Button>
               </div>
             </section>
@@ -392,7 +453,7 @@ export function AccessRequestDetail({ request, onDone }: { request: PendingAcces
             <div className="flex items-center justify-end gap-2">
               {problem && <p className="mr-auto text-sm text-muted-foreground">{problem}</p>}
               <Button type="button" variant="outline" disabled={busy} onClick={() => setRejecting(true)}>
-                Rechazar
+                {review ? 'Descartar revisión' : 'Rechazar'}
               </Button>
               <Button type="submit" disabled={busy || problem !== null}>
                 {approve.isPending ? 'Guardando…' : APPROVE_LABEL[account]}

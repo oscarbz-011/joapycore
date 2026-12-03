@@ -41,6 +41,7 @@ describe('Access requests (PostgreSQL)', () => {
   let sellerRole: string;
   let managerRole: string;
   let positionId: string;
+  let cashierId: string;
 
   const createRole = async (name: string, keys: string[], isSystem = false) => {
     const role = await prisma.role.create({
@@ -159,6 +160,9 @@ describe('Access requests (PostgreSQL)', () => {
       data: { tenantId, name: 'VENDEDOR' },
     });
     positionId = position.id;
+    cashierId = (
+      await prisma.position.create({ data: { tenantId, name: 'CAJERO' } })
+    ).id;
   });
 
   beforeEach(() => mailer.sendTempPassword.mockClear());
@@ -515,6 +519,52 @@ describe('Access requests (PostgreSQL)', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     expect((await hr.getById(tenantId, employee.id)).userId).toBeNull();
     expect((await access.getById(tenantId, id)).status).toBe('PENDING');
+  });
+
+  it('asks to review the access of who changes position, and keeps it meanwhile', async () => {
+    const { employee, id, email: address } = await hire();
+    const { userId } = await approve(id, address);
+
+    await hr.update(tenantId, clerk, employee.id, { positionId: cashierId });
+
+    const review = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, status: 'PENDING' },
+    });
+    expect(review).toMatchObject({
+      kind: 'REVIEW',
+      detail: {
+        before: { position: 'VENDEDOR' },
+        after: { position: 'CAJERO' },
+      },
+    });
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.status).toBe('ACTIVE');
+    await expect(
+      hr.cancelAccessRequest(tenantId, clerk, employee.id),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    const result = await access.approve(tenantId, owner, review.id, {
+      roleIds: [managerRole],
+      permissions: [],
+    });
+
+    expect(result).toEqual({ userId, email: address, emailDelivery: null });
+    expect(mailer.sendTempPassword).toHaveBeenCalledTimes(1);
+    const roles = await prisma.userRole.findMany({ where: { userId } });
+    expect(roles.map((r) => r.roleId)).toEqual([managerRole]);
+  });
+
+  it('drops the review when the change is undone', async () => {
+    const { employee, id, email: address } = await hire();
+    await approve(id, address);
+
+    await hr.update(tenantId, clerk, employee.id, { positionId: cashierId });
+    await hr.update(tenantId, clerk, employee.id, { positionId });
+
+    const requests = await prisma.accessRequest.findMany({
+      where: { tenantId, employeeId: employee.id, kind: 'REVIEW' },
+    });
+    expect(requests.map((r) => r.status)).toEqual(['CANCELLED']);
   });
 
   it('never shows or resolves a request of another company', async () => {

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { AccessRequestKind, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PrismaClientOrTx } from '../prisma/types';
 
@@ -40,7 +41,7 @@ export class AccessRequestsRepository {
   findPending(tenantId: string, employeeId: string, client: PrismaClientOrTx) {
     return client.accessRequest.findFirst({
       where: { tenantId, employeeId, status: 'PENDING' },
-      select: { id: true },
+      select: { id: true, kind: true, detail: true },
     });
   }
 
@@ -50,6 +51,8 @@ export class AccessRequestsRepository {
       employeeId: string;
       note?: string;
       requestedById: string;
+      kind?: AccessRequestKind;
+      detail?: Prisma.InputJsonValue;
     },
     client: PrismaClientOrTx,
   ) {
@@ -75,6 +78,19 @@ export class AccessRequestsRepository {
     const { count } = await client.accessRequest.updateMany({
       where: { id, tenantId, status: 'PENDING' },
       data: { ...data, pendingEmployeeId: null, resolvedAt: new Date() },
+    });
+    return count;
+  }
+
+  async updateDetail(
+    tenantId: string,
+    id: string,
+    detail: Prisma.InputJsonValue,
+    client: PrismaClientOrTx,
+  ) {
+    const { count } = await client.accessRequest.updateMany({
+      where: { id, tenantId, status: 'PENDING' },
+      data: { detail },
     });
     return count;
   }

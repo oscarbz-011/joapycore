@@ -70,6 +70,11 @@ export function AccessSection({ employee }: { employee: Employee }) {
           </h2>
           <p className="mt-1 text-sm font-medium text-foreground">{access.label}</p>
           {access.kind === 'granted' && <p className="text-sm text-muted-foreground">{access.email}</p>}
+          {access.kind === 'granted' && access.review && (
+            <p className="text-sm text-muted-foreground">
+              Un administrador revisa sus permisos por el cambio de puesto. Mientras tanto sigue con los que tiene.
+            </p>
+          )}
           {access.kind === 'pending' && (
             <p className="text-sm text-muted-foreground">
               {employee.user
@@ -82,6 +87,14 @@ export function AccessSection({ employee }: { employee: Employee }) {
           )}
         </div>
         <div className="flex gap-2">
+          {access.kind === 'granted' && access.review && canResolve && (
+            <Link
+              href={`${ACCESS_REQUESTS_PATH}/${access.review.id}`}
+              className="inline-flex h-9 items-center rounded-3xl bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              Revisar ahora
+            </Link>
+          )}
           {access.kind === 'pending' && (
             <>
               <Button

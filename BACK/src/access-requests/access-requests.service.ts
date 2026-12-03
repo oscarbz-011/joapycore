@@ -6,11 +6,13 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { AccessRequestKind, Prisma } from '@prisma/client';
 import type { AuditLogEvent } from '../audit/audit-log.event';
 import type {
   AccessRequests,
   AccessRequestState,
+  JobSnapshot,
+  ReviewDetail,
 } from '../common/contracts/access-requests.contract';
 import {
   EMPLOYEE_ACCOUNTS,
@@ -39,6 +41,9 @@ type Request = NonNullable<
 >;
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+const sameJob = (a: JobSnapshot, b: JobSnapshot) =>
+  a.position === b.position && a.area === b.area && a.branch === b.branch;
 
 type PreviousAccount = NonNullable<
   Awaited<ReturnType<UsersRepository['findById']>>
@@ -99,19 +104,27 @@ export class AccessRequestsService implements AccessRequests {
     ]);
     const view = this.view(request, employee);
     if (request.status !== 'PENDING' || !employee) return view;
-    return { ...view, ...(await this.approvalContext(tenantId, employee)) };
+    return {
+      ...view,
+      ...(await this.approvalContext(tenantId, employee, request)),
+    };
   }
 
   // Lo que necesita quien aprueba para elegir la cuenta y los roles. Los
   // roles de los compañeros solo orientan: no se marca ninguno.
-  private async approvalContext(tenantId: string, employee: EmployeeForAccess) {
+  private async approvalContext(
+    tenantId: string,
+    employee: EmployeeForAccess,
+    request: Request,
+  ) {
+    const review = request.kind === 'REVIEW';
     const [previous, colleagueIds, linkedIds, active] = await Promise.all([
       employee.userId
         ? this.usersRepository.findById(tenantId, employee.userId)
         : null,
       this.employees.colleagueUserIds(tenantId, employee.id),
-      this.employees.linkedUserIds(tenantId),
-      this.usersRepository.findActiveSummaries(tenantId),
+      review ? null : this.employees.linkedUserIds(tenantId),
+      review ? null : this.usersRepository.findActiveSummaries(tenantId),
     ]);
     const holders = colleagueIds.length
       ? await this.usersRepository.findRolesOfActive(tenantId, colleagueIds)
@@ -130,15 +143,25 @@ export class AccessRequestsService implements AccessRequests {
       entry.users += 1;
       roles.set(role.id, entry);
     }
-    const linked = new Set(linkedIds);
+    const linked = new Set(linkedIds ?? []);
     return {
       previousAccount: previous
         ? { id: previous.id, email: previous.email, status: previous.status }
         : null,
+      // En una revisión, lo que la cuenta puede hacer hoy: es el punto de partida.
+      currentAccess:
+        review && previous
+          ? {
+              roleIds: previous.userRoles.map((r) => r.roleId),
+              permissions: previous.userPermissions.map(
+                (p) => p.permission.key,
+              ),
+            }
+          : null,
       colleagueRoles: [...roles.values()].sort(
         (a, b) => b.users - a.users || a.name.localeCompare(b.name, 'es'),
       ),
-      linkableUsers: active.filter((u) => !linked.has(u.id)),
+      linkableUsers: (active ?? []).filter((u) => !linked.has(u.id)),
     };
   }
 
@@ -172,14 +195,53 @@ export class AccessRequestsService implements AccessRequests {
     return request;
   }
 
+  async review(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    actorId: string,
+    input: { employeeId: string; before: JobSnapshot; after: JobSnapshot },
+  ) {
+    const pending = await this.repository.findPending(
+      tenantId,
+      input.employeeId,
+      tx,
+    );
+    // Un pedido de acceso pendiente ya se resuelve con el puesto nuevo.
+    if (pending && pending.kind !== 'REVIEW') return false;
+    if (pending) {
+      const { before } = pending.detail as unknown as ReviewDetail;
+      if (sameJob(before, input.after)) {
+        return this.cancelPending(tx, tenantId, actorId, input.employeeId);
+      }
+      const detail: ReviewDetail = { before, after: input.after };
+      await this.repository.updateDetail(tenantId, pending.id, detail, tx);
+      return true;
+    }
+    if (sameJob(input.before, input.after)) return false;
+    const detail: ReviewDetail = { before: input.before, after: input.after };
+    const created = await this.repository.create(
+      tenantId,
+      {
+        employeeId: input.employeeId,
+        requestedById: actorId,
+        kind: 'REVIEW',
+        detail,
+      },
+      tx,
+    );
+    this.audit(tenantId, actorId, 'access_request.review_created', created.id);
+    return true;
+  }
+
   async cancelPending(
     tx: Prisma.TransactionClient,
     tenantId: string,
     actorId: string,
     employeeId: string,
+    kind?: AccessRequestKind,
   ) {
     const pending = await this.repository.findPending(tenantId, employeeId, tx);
-    if (!pending) return false;
+    if (!pending || (kind && pending.kind !== kind)) return false;
     const closed = await this.repository.close(
       tenantId,
       pending.id,
@@ -201,6 +263,7 @@ export class AccessRequestsService implements AccessRequests {
         r.employeeId,
         {
           id: r.id,
+          kind: r.kind,
           status: r.status,
           note: r.note,
           rejectionReason: r.rejectionReason,
@@ -223,9 +286,12 @@ export class AccessRequestsService implements AccessRequests {
     id: string,
     dto: ApproveAccessRequestDto,
   ): Promise<ApprovedAccess> {
+    const request = await this.repository.findById(tenantId, id);
+    if (!request) throw new NotFoundException('Solicitud no encontrada');
+    const review = request.kind === 'REVIEW';
     const choice = dto.account ?? 'NEW';
-    if (choice !== 'LINK') {
-      this.mailer.assertReady();
+    if (review || choice !== 'LINK') {
+      if (!review) this.mailer.assertReady();
       if (dto.roleIds.length + dto.permissions.length === 0) {
         throw new BadRequestException('Elegí al menos un rol o un permiso');
       }
@@ -243,8 +309,6 @@ export class AccessRequestsService implements AccessRequests {
       throw new BadRequestException('One or more permission keys are invalid');
     }
 
-    const request = await this.repository.findById(tenantId, id);
-    if (!request) throw new NotFoundException('Solicitud no encontrada');
     const [employee] = await this.employees.findForAccess(tenantId, [
       request.employeeId,
     ]);
@@ -254,7 +318,7 @@ export class AccessRequestsService implements AccessRequests {
     const previous = employee.userId
       ? await this.usersRepository.findById(tenantId, employee.userId)
       : null;
-    if (previous?.status === 'ACTIVE') {
+    if (!review && previous?.status === 'ACTIVE') {
       throw new ConflictException('El empleado ya tiene acceso al sistema');
     }
 
@@ -262,8 +326,13 @@ export class AccessRequestsService implements AccessRequests {
       roleIds: dto.roleIds,
       permissionIds: permissions.map((p) => p.id),
     };
-    const resolved =
-      choice === 'NEW'
+    const account = review ? 'REVIEW' : choice;
+    const resolved = review
+      ? await this.reviewAccount(tenantId, actorId, id, employee, {
+          current: previous,
+          grant,
+        })
+      : choice === 'NEW'
         ? await this.createAccount(tenantId, actorId, id, employee, {
             email: dto.email ?? '',
             grant,
@@ -282,7 +351,7 @@ export class AccessRequestsService implements AccessRequests {
 
     this.audit(tenantId, actorId, 'access_request.approved', id, {
       userId: user.id,
-      account: choice,
+      account,
       roles: roles.map((r) => r.name),
       permissions: dto.permissions,
     });
@@ -377,6 +446,40 @@ export class AccessRequestsService implements AccessRequests {
       await this.repository.setUser(tenantId, id, previous.id, tx);
     });
     return { user: { ...previous, email }, tempPassword: temp.plain };
+  }
+
+  // Sigue con su cuenta y su clave; lo que puede hacer pasa a ser lo elegido.
+  private async reviewAccount(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    employee: EmployeeForAccess,
+    input: { current: PreviousAccount | null; grant: Grant },
+  ): Promise<Resolved> {
+    const { current } = input;
+    if (current?.status !== 'ACTIVE') {
+      throw new ConflictException(
+        'La cuenta del empleado ya no está activa: descartá la revisión',
+      );
+    }
+    await this.policy.assertCanManage(tenantId, actorId, current.id);
+    await this.prisma.$transaction(async (tx) => {
+      await this.closeApproved(tenantId, actorId, id, current.email, tx);
+      await this.usersRepository.update(
+        tenantId,
+        current.id,
+        { branchId: employee.branchId },
+        tx,
+      );
+      await this.usersRepository.replaceAccess(
+        tenantId,
+        current.id,
+        input.grant,
+        tx,
+      );
+      await this.repository.setUser(tenantId, id, current.id, tx);
+    });
+    return { user: current, tempPassword: null };
   }
 
   // Quien ya usa el sistema conserva su clave y lo que tenía; se le suma lo
@@ -493,7 +596,9 @@ export class AccessRequestsService implements AccessRequests {
   private view(request: Request, employee: EmployeeForAccess | undefined) {
     return {
       id: request.id,
+      kind: request.kind,
       status: request.status,
+      detail: request.detail as ReviewDetail | null,
       email: request.email,
       note: request.note,
       rejectionReason: request.rejectionReason,
