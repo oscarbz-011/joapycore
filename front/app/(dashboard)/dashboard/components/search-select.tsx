@@ -112,7 +112,9 @@ export function SearchSelect<T>({
           </>
         ) : selected ? (
           <>
-            <span className="flex-1 truncate text-foreground">{getLabel(selected)}</span>
+            <span className="flex-1 truncate text-foreground" title={getLabel(selected)}>
+              {getLabel(selected)}
+            </span>
             {!disabled && (
               <button
                 type="button"
