@@ -3,8 +3,11 @@ import type { SentPassword } from './users';
 
 export type AccessRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
-/** ACCESS: darle cuenta. REVIEW: revisar sus permisos porque cambió de puesto. */
-export type AccessRequestKind = 'ACCESS' | 'REVIEW';
+/**
+ * ACCESS: darle cuenta. REVIEW: revisar sus permisos porque cambió de puesto.
+ * TERMINATION: aviso de que su cuenta se desactiva por la baja.
+ */
+export type AccessRequestKind = 'ACCESS' | 'REVIEW' | 'TERMINATION';
 
 export interface JobSnapshot {
   position: string | null;
@@ -15,6 +18,12 @@ export interface JobSnapshot {
 export interface ReviewDetail {
   before: JobSnapshot;
   after: JobSnapshot;
+}
+
+export interface TerminationDetail {
+  /** YYYY-MM-DD */
+  terminationDate: string;
+  accountEmail: string;
 }
 
 interface Person {
@@ -42,8 +51,8 @@ export interface AccessRequest {
   id: string;
   kind: AccessRequestKind;
   status: AccessRequestStatus;
-  /** Solo en las revisiones. */
-  detail: ReviewDetail | null;
+  /** El cambio de una revisión o la fecha de un aviso de baja. */
+  detail: ReviewDetail | TerminationDetail | null;
   /** El de la cuenta: lo asigna quien aprueba. */
   email: string | null;
   note: string | null;
@@ -134,6 +143,9 @@ export const accessRequestsApi = {
 
   approve: (id: string, dto: ApproveAccessRequest): Promise<ApprovedAccess> =>
     apiClient.post(`/access-requests/${id}/approve`, dto).then((r) => r.data),
+
+  acknowledge: (id: string): Promise<AccessRequest> =>
+    apiClient.post(`/access-requests/${id}/acknowledge`).then((r) => r.data),
 
   reject: (id: string, reason: string): Promise<AccessRequest> =>
     apiClient.post(`/access-requests/${id}/reject`, { reason }).then((r) => r.data),

@@ -13,6 +13,7 @@ import type {
   AccessRequestState,
   JobSnapshot,
   ReviewDetail,
+  TerminationDetail,
 } from '../common/contracts/access-requests.contract';
 import {
   EMPLOYEE_ACCOUNTS,
@@ -41,6 +42,11 @@ type Request = NonNullable<
 >;
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+const notApprovable = () =>
+  new UnprocessableEntityException(
+    'Un aviso de baja no se aprueba ni se rechaza: marcalo como visto',
+  );
 
 const sameJob = (a: JobSnapshot, b: JobSnapshot) =>
   a.position === b.position && a.area === b.area && a.branch === b.branch;
@@ -103,7 +109,13 @@ export class AccessRequestsService implements AccessRequests {
       request.employeeId,
     ]);
     const view = this.view(request, employee);
-    if (request.status !== 'PENDING' || !employee) return view;
+    if (
+      request.status !== 'PENDING' ||
+      !employee ||
+      request.kind === 'TERMINATION'
+    ) {
+      return view;
+    }
     return {
       ...view,
       ...(await this.approvalContext(tenantId, employee, request)),
@@ -177,6 +189,14 @@ export class AccessRequestsService implements AccessRequests {
     actorId: string,
     input: { employeeId: string; note?: string },
   ) {
+    // El aviso de una baja anterior ya no aplica si vuelve a trabajar.
+    await this.cancelPending(
+      tx,
+      tenantId,
+      actorId,
+      input.employeeId,
+      'TERMINATION',
+    );
     if (await this.repository.findPending(tenantId, input.employeeId, tx)) {
       throw new ConflictException(
         'Este empleado ya tiene una solicitud de acceso pendiente',
@@ -233,10 +253,60 @@ export class AccessRequestsService implements AccessRequests {
     return true;
   }
 
-  async cancelPending(
+  async notifyTermination(
     tx: Prisma.TransactionClient,
     tenantId: string,
     actorId: string,
+    input: { employeeId: string; terminationDate: Date; accountEmail: string },
+  ) {
+    await this.cancelPending(tx, tenantId, actorId, input.employeeId);
+    const detail: TerminationDetail = {
+      terminationDate: input.terminationDate.toISOString().slice(0, 10),
+      accountEmail: input.accountEmail,
+    };
+    const created = await this.repository.create(
+      tenantId,
+      {
+        employeeId: input.employeeId,
+        requestedById: actorId,
+        kind: 'TERMINATION',
+        detail,
+      },
+      tx,
+    );
+    this.audit(
+      tenantId,
+      actorId,
+      'access_request.termination_notice',
+      created.id,
+    );
+  }
+
+  /** El administrador da por visto un aviso de baja. */
+  async acknowledge(tenantId: string, actorId: string, id: string) {
+    const request = await this.repository.findById(tenantId, id);
+    if (!request) throw new NotFoundException('Solicitud no encontrada');
+    if (request.kind !== 'TERMINATION') {
+      throw new UnprocessableEntityException(
+        'Solo los avisos de baja se marcan como vistos',
+      );
+    }
+    const closed = await this.repository.close(tenantId, id, {
+      status: 'APPROVED',
+      resolvedById: actorId,
+    });
+    if (closed === 0) {
+      throw new ConflictException('Esta solicitud ya fue resuelta');
+    }
+    this.audit(tenantId, actorId, 'access_request.acknowledged', id);
+    this.notify(tenantId);
+    return this.getById(tenantId, id);
+  }
+
+  async cancelPending(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    actorId: string | null,
     employeeId: string,
     kind?: AccessRequestKind,
   ) {
@@ -288,6 +358,7 @@ export class AccessRequestsService implements AccessRequests {
   ): Promise<ApprovedAccess> {
     const request = await this.repository.findById(tenantId, id);
     if (!request) throw new NotFoundException('Solicitud no encontrada');
+    if (request.kind === 'TERMINATION') throw notApprovable();
     const review = request.kind === 'REVIEW';
     const choice = dto.account ?? 'NEW';
     if (review || choice !== 'LINK') {
@@ -573,6 +644,7 @@ export class AccessRequestsService implements AccessRequests {
   async reject(tenantId: string, actorId: string, id: string, reason: string) {
     const request = await this.repository.findById(tenantId, id);
     if (!request) throw new NotFoundException('Solicitud no encontrada');
+    if (request.kind === 'TERMINATION') throw notApprovable();
     const closed = await this.repository.close(tenantId, id, {
       status: 'REJECTED',
       resolvedById: actorId,
@@ -598,7 +670,7 @@ export class AccessRequestsService implements AccessRequests {
       id: request.id,
       kind: request.kind,
       status: request.status,
-      detail: request.detail as ReviewDetail | null,
+      detail: request.detail as ReviewDetail | TerminationDetail | null,
       email: request.email,
       note: request.note,
       rejectionReason: request.rejectionReason,
@@ -618,14 +690,14 @@ export class AccessRequestsService implements AccessRequests {
 
   private audit(
     tenantId: string,
-    userId: string,
+    userId: string | null,
     action: string,
     resourceId: string,
     after?: unknown,
   ) {
     this.eventEmitter.emit('audit.log', {
       tenantId,
-      userId,
+      ...(userId && { userId }),
       module: 'users',
       action,
       resourceId,

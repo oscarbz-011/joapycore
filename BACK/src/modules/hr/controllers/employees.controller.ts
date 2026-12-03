@@ -74,7 +74,8 @@ export class EmployeesController {
   @Post(':id/terminate')
   @Permissions('hr:employees:terminate')
   @ApiOperation({
-    summary: 'Dar de baja a un empleado (desactiva el usuario vinculado)',
+    summary:
+      'Dar de baja a un empleado. Con fecha futura queda programada y la cuenta se desactiva ese día',
   })
   @ApiParam({ name: 'id', description: 'Employee UUID' })
   @ApiResponse({ status: 200, description: 'Empleado dado de baja' })
@@ -91,6 +92,21 @@ export class EmployeesController {
       id,
       dto.terminationDate,
     );
+  }
+
+  @Post(':id/cancel-termination')
+  @HttpCode(200)
+  @Permissions('hr:employees:terminate')
+  @ApiOperation({
+    summary: 'Cancelar una baja programada que no llegó a su fecha',
+  })
+  @ApiParam({ name: 'id', description: 'Employee UUID' })
+  cancelTermination(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+  ) {
+    return this.employeesService.cancelTermination(tenantId, user.sub, id);
   }
 
   @Post(':id/rehire')

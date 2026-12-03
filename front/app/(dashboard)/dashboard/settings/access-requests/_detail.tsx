@@ -24,6 +24,8 @@ import {
   employeeName,
   type ApprovalDraft,
   fullName,
+  reviewDetail,
+  terminationDetail,
 } from '@/lib/access-requests';
 import { offeredRoles, roleKeys } from '@/lib/account-policy';
 import {
@@ -109,7 +111,8 @@ function Summary({ request }: { request: AccessRequest }) {
 }
 
 function ReviewChange({ request }: { request: PendingAccessRequest }) {
-  const { detail, previousAccount } = request;
+  const { previousAccount } = request;
+  const detail = reviewDetail(request);
   return (
     <section className={SECTION}>
       <h3 className={TITLE}>Qué cambió</h3>
@@ -150,6 +153,52 @@ function ReviewChange({ request }: { request: PendingAccessRequest }) {
         </table>
       ) : (
         <p className="text-sm text-muted-foreground">Sin detalle del cambio.</p>
+      )}
+    </section>
+  );
+}
+
+// Fecha sin hora, tal cual la cargó RRHH.
+const todayISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Asuncion' });
+
+function TerminationNotice({ request, onDone }: { request: PendingAccessRequest; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const detail = terminationDetail(request);
+  const acknowledge = useMutation({
+    mutationFn: () => accessRequestsApi.acknowledge(request.id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['access-requests'] });
+      onDone();
+    },
+  });
+  const applied = detail ? detail.terminationDate <= todayISO() : false;
+
+  return (
+    <section className={`${SECTION} space-y-4`}>
+      <h3 className={TITLE}>Aviso de baja</h3>
+      {detail ? (
+        <p className="text-sm text-foreground">
+          {applied
+            ? `La cuenta ${detail.accountEmail} se desactivó por la baja del ${formatDay(detail.terminationDate)}.`
+            : `La cuenta ${detail.accountEmail} se desactiva el ${formatDay(detail.terminationDate)}, el día de la baja. Hasta entonces sigue entrando.`}
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">Sin detalle de la baja.</p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Si tenía tareas o documentos a su nombre, es el momento de reasignarlos.
+      </p>
+      {acknowledge.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {apiErrorMessage(acknowledge.error, 'No se pudo marcar como visto')}
+        </p>
+      )}
+      {request.status === 'PENDING' && (
+        <div className="flex justify-end">
+          <Button type="button" disabled={acknowledge.isPending} onClick={() => acknowledge.mutate()}>
+            {acknowledge.isPending ? 'Guardando…' : 'Marcar como visto'}
+          </Button>
+        </div>
       )}
     </section>
   );
@@ -294,7 +343,7 @@ export function AccessRequestDetail({ request, onDone }: { request: PendingAcces
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
 
-  const pending = request.status === 'PENDING';
+  const pending = request.status === 'PENDING' && request.kind !== 'TERMINATION';
   const { data: allRoles = [], isLoading: loadingRoles } = useQuery({
     queryKey: ['roles'],
     queryFn: rolesApi.list,
@@ -332,6 +381,15 @@ export function AccessRequestDetail({ request, onDone }: { request: PendingAcces
       if (!next.delete(key)) next.add(key);
       return next;
     });
+
+  if (request.kind === 'TERMINATION') {
+    return (
+      <div className="space-y-4">
+        <Summary request={request} />
+        <TerminationNotice request={request} onDone={onDone} />
+      </div>
+    );
+  }
 
   if (approve.data) {
     return (

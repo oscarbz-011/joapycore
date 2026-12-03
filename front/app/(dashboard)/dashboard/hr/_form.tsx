@@ -182,6 +182,8 @@ export function EmployeeForm({ initial, onDone }: Props) {
     mutationFn: () => hrApi.terminateEmployee(initial!.id, terminationDate || undefined),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['hr-employees'] });
+      void queryClient.invalidateQueries({ queryKey: ['hr-employee', initial!.id] });
+      void queryClient.invalidateQueries({ queryKey: ['access-requests'] });
       onDone();
     },
     onError: (err: Error) => {
@@ -433,6 +435,9 @@ export function EmployeeForm({ initial, onDone }: Props) {
                   <div className="flex-1 space-y-1.5">
                     <Label>Fecha de baja (opcional)</Label>
                     <DatePicker value={terminationDate} onChange={(v) => setTerminationDate(v)} />
+                    <p className="text-xs text-muted-foreground">
+                      Sin fecha, hoy. Con una fecha futura sigue trabajando, con su cuenta, hasta ese día.
+                    </p>
                   </div>
                   <Button
                     type="button"

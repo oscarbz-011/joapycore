@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Employee } from './api/hr';
-import { canRehire, rehireDateProblem, rehireDefaults } from './employment';
+import { canRehire, rehireDateProblem, rehireDefaults, scheduledTermination } from './employment';
 
 const LEFT = {
   id: 'emp-1',
@@ -20,6 +20,14 @@ describe('rehiring someone who left', () => {
   it('only applies to who no longer works', () => {
     expect(canRehire(LEFT)).toBe(true);
     expect(canRehire({ isActive: true })).toBe(false);
+  });
+
+  it('tells a termination that did not arrive from one that did', () => {
+    expect(scheduledTermination({ isActive: true, terminationDate: '2099-01-31T00:00:00.000Z' })).toBe(
+      '2099-01-31T00:00:00.000Z',
+    );
+    expect(scheduledTermination(LEFT)).toBeNull();
+    expect(scheduledTermination({ isActive: true, terminationDate: null })).toBeNull();
   });
 
   it('asks for a date after the last termination', () => {

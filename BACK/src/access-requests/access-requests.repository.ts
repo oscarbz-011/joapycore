@@ -68,7 +68,8 @@ export class AccessRequestsRepository {
     id: string,
     data: {
       status: 'APPROVED' | 'REJECTED' | 'CANCELLED';
-      resolvedById: string;
+      /** Null cuando lo cierra el sistema. */
+      resolvedById: string | null;
       email?: string;
       userId?: string;
       rejectionReason?: string;

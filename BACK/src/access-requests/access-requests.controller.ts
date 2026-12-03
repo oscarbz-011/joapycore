@@ -63,4 +63,16 @@ export class AccessRequestsController {
   ) {
     return this.service.reject(tenantId, user.sub, id, dto.reason);
   }
+
+  @Post(':id/acknowledge')
+  @HttpCode(200)
+  @Permissions('users:create', 'users:update', 'roles:manage')
+  @ApiOperation({ summary: 'Marcar como visto un aviso de baja' })
+  acknowledge(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+  ) {
+    return this.service.acknowledge(tenantId, user.sub, id);
+  }
 }

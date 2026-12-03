@@ -26,9 +26,11 @@ enum AccessRequestStatus {
 
 // ACCESS: darle cuenta a quien no tiene. REVIEW: revisar lo que puede hacer
 // alguien con cuenta al que le cambiaron el puesto, el área o la sucursal.
+// TERMINATION: aviso de que la cuenta se desactiva por la baja del empleado.
 enum AccessRequestKind {
   ACCESS
   REVIEW
+  TERMINATION
 }
 
 // Rubro del tenant. Era texto libre y solo servía para sembrar categorías por
@@ -334,6 +336,7 @@ model AccessRequest {
   pendingEmployeeId String?             @unique @map("pending_employee_id")
   kind              AccessRequestKind   @default(ACCESS)
   // REVIEW: el puesto, área y sucursal antes y después del cambio.
+  // TERMINATION: la fecha de la baja y el correo de la cuenta.
   detail            Json?
   // El de la cuenta: lo asigna quien aprueba.
   email             String?

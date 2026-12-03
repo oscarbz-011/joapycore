@@ -220,6 +220,9 @@ export const hrApi = {
   terminateEmployee: (id: string, terminationDate?: string): Promise<Employee> =>
     apiClient.post(`/hr/employees/${id}/terminate`, { terminationDate }).then((r) => r.data),
 
+  cancelTermination: (id: string): Promise<Employee> =>
+    apiClient.post(`/hr/employees/${id}/cancel-termination`).then((r) => r.data),
+
   rehireEmployee: (id: string, dto: RehirePayload): Promise<Employee> =>
     apiClient.post(`/hr/employees/${id}/rehire`, dto).then((r) => r.data),
 

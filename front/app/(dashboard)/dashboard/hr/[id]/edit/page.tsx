@@ -1,23 +1,19 @@
 'use client';
 
-import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { hrApi } from '../../../../../../lib/api/hr';
 import { Button } from '@/components/ui/button';
-import { formatDatePY } from '@/lib/date';
-import { canRehire } from '@/lib/employment';
-import { usePermission } from '@/lib/permissions';
 import { AccessSection } from '../../_access-section';
 import { EmployeeForm } from '../../_form';
 import { EmploymentHistory } from '../../_periods';
+import { TerminationBanner } from '../../_termination';
 
 export default function EditEmployeePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const back = () => router.push('/dashboard/hr');
-  const canCreate = usePermission('hr:employees:create');
 
   const { data: employee, isLoading } = useQuery({
     queryKey: ['hr-employee', id],
@@ -56,24 +52,7 @@ export default function EditEmployeePage() {
       </div>
 
       <div className="space-y-4">
-        {canRehire(employee) && (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3"
-          >
-            <p className="text-sm text-foreground">
-              Dado de baja{employee.terminationDate ? ` el ${formatDatePY(employee.terminationDate)}` : ''}.
-            </p>
-            {canCreate && (
-              <Link
-                href={`/dashboard/hr/${employee.id}/rehire`}
-                className="inline-flex h-9 items-center rounded-3xl bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-              >
-                Reingresar
-              </Link>
-            )}
-          </div>
-        )}
+        <TerminationBanner employee={employee} />
         <AccessSection employee={employee} />
         <EmployeeForm key={employee.id} initial={employee} onDone={back} />
         <EmploymentHistory periods={employee.periods ?? []} />

@@ -83,15 +83,72 @@ export class EmployeesRepository implements EmployeeAccounts {
     return client.employee.create({ data, include: WITH_RELATIONS });
   }
 
-  terminate(
+  /** Baja que rige ya. False si ya tenía una. */
+  async terminate(
     tenantId: string,
     id: string,
     terminationDate: Date,
     client: PrismaClientOrTx = this.prisma,
   ) {
-    return client.employee.updateMany({
-      where: { id, tenantId },
+    const { count } = await client.employee.updateMany({
+      where: { id, tenantId, isActive: true, terminationDate: null },
       data: { terminationDate, isActive: false },
+    });
+    return count === 1;
+  }
+
+  /** Baja a fecha futura: sigue activo hasta ese día. False si ya tenía una. */
+  async scheduleTermination(
+    tenantId: string,
+    id: string,
+    terminationDate: Date,
+    client: PrismaClientOrTx,
+  ) {
+    const { count } = await client.employee.updateMany({
+      where: { id, tenantId, isActive: true, terminationDate: null },
+      data: { terminationDate },
+    });
+    return count === 1;
+  }
+
+  async cancelScheduledTermination(
+    tenantId: string,
+    id: string,
+    client: PrismaClientOrTx,
+  ) {
+    const { count } = await client.employee.updateMany({
+      where: { id, tenantId, isActive: true, terminationDate: { not: null } },
+      data: { terminationDate: null },
+    });
+    return count === 1;
+  }
+
+  /** Aplica una baja programada que ya llegó a su fecha. */
+  async applyDueTermination(
+    tenantId: string,
+    id: string,
+    today: Date,
+    client: PrismaClientOrTx,
+  ) {
+    const { count } = await client.employee.updateMany({
+      where: { id, tenantId, isActive: true, terminationDate: { lte: today } },
+      data: { isActive: false },
+    });
+    return count === 1;
+  }
+
+  /** De todas las empresas: solo para el proceso diario, como plataforma. */
+  findDueTerminations(today: Date, take: number, skip: string[]) {
+    return this.prisma.employee.findMany({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        terminationDate: { lte: today },
+        id: { notIn: skip },
+      },
+      select: { id: true, tenantId: true },
+      orderBy: { terminationDate: 'asc' },
+      take,
     });
   }
 

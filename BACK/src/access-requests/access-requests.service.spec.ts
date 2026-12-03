@@ -189,6 +189,22 @@ describe('AccessRequestsService', () => {
       );
     });
 
+    it('drops the notice of an earlier termination', async () => {
+      repository.findPending
+        .mockResolvedValueOnce({ id: 'req-0', kind: 'TERMINATION' })
+        .mockResolvedValueOnce(null);
+
+      await service.request(tx as never, 'tenant-1', 'hr-1', input);
+
+      expect(repository.close).toHaveBeenCalledWith(
+        'tenant-1',
+        'req-0',
+        { status: 'CANCELLED', resolvedById: 'hr-1' },
+        tx,
+      );
+      expect(repository.create).toHaveBeenCalled();
+    });
+
     it('rejects a second pending request', async () => {
       repository.findPending.mockResolvedValue({ id: 'req-0' });
 
@@ -655,6 +671,95 @@ describe('AccessRequestsService', () => {
         ),
       ).resolves.toBe(false);
       expect(repository.close).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('termination notices', () => {
+    it('replaces whatever was pending with the notice', async () => {
+      repository.findPending.mockResolvedValue({ id: 'req-7', kind: 'REVIEW' });
+
+      await service.notifyTermination(tx as never, 'tenant-1', 'hr-1', {
+        employeeId: 'emp-1',
+        terminationDate: new Date('2027-01-31T00:00:00.000Z'),
+        accountEmail: 'ana@company.com',
+      });
+
+      expect(repository.close).toHaveBeenCalledWith(
+        'tenant-1',
+        'req-7',
+        { status: 'CANCELLED', resolvedById: 'hr-1' },
+        tx,
+      );
+      expect(repository.create).toHaveBeenCalledWith(
+        'tenant-1',
+        {
+          employeeId: 'emp-1',
+          requestedById: 'hr-1',
+          kind: 'TERMINATION',
+          detail: {
+            terminationDate: '2027-01-31',
+            accountEmail: 'ana@company.com',
+          },
+        },
+        tx,
+      );
+    });
+
+    it('is only marked as seen', async () => {
+      repository.findById.mockResolvedValue({
+        ...request,
+        kind: 'TERMINATION',
+      });
+
+      await service.acknowledge('tenant-1', 'admin-1', 'req-1');
+
+      expect(repository.close).toHaveBeenCalledWith('tenant-1', 'req-1', {
+        status: 'APPROVED',
+        resolvedById: 'admin-1',
+      });
+      await expect(approve()).rejects.toThrow('marcalo como visto');
+      await expect(
+        service.reject('tenant-1', 'admin-1', 'req-1', 'No'),
+      ).rejects.toThrow('marcalo como visto');
+    });
+
+    it('does not mark as seen anything else', async () => {
+      await expect(
+        service.acknowledge('tenant-1', 'admin-1', 'req-1'),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(repository.close).not.toHaveBeenCalled();
+    });
+
+    it('does not find a notice of another company', async () => {
+      repository.findById.mockResolvedValue(null);
+
+      await expect(
+        service.acknowledge('tenant-2', 'admin-1', 'req-1'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(repository.findById).toHaveBeenCalledWith('tenant-2', 'req-1');
+    });
+
+    it('cancels as the system, auditing no one', async () => {
+      repository.findPending.mockResolvedValue({ id: 'req-7', kind: 'ACCESS' });
+
+      await service.cancelPending(
+        tx as never,
+        'tenant-1',
+        null,
+        'emp-1',
+        'ACCESS',
+      );
+
+      expect(repository.close).toHaveBeenCalledWith(
+        'tenant-1',
+        'req-7',
+        { status: 'CANCELLED', resolvedById: null },
+        tx,
+      );
+      expect(events.emit).toHaveBeenCalledWith(
+        'audit.log',
+        expect.not.objectContaining({ userId: expect.anything() }),
+      );
     });
   });
 

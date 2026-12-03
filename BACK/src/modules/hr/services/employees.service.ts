@@ -24,6 +24,7 @@ import { RehireEmployeeDto } from '../dto/employment.dto';
 import { RequestAccessDto } from '../dto/request-access.dto';
 import { UpdateEmployeeDto } from '../dto/update-employee.dto';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { startOfBusinessDay } from '../../../common/utils/business-date.util';
 import { toTitleCase } from '../../../common/utils/normalize.util';
 import {
   SESSION_INVALIDATE_EVENT,
@@ -262,6 +263,10 @@ export class EmployeesService {
     return this.getById(tenantId, id);
   }
 
+  /**
+   * Da de baja. Con fecha futura queda programada: sigue activo, con su
+   * cuenta, hasta ese día, y la aplica el proceso diario.
+   */
   async terminate(
     tenantId: string,
     actorId: string,
@@ -269,28 +274,50 @@ export class EmployeesService {
     terminationDate?: string,
   ) {
     const employee = await this.find(tenantId, id);
-
-    if (employee.terminationDate) {
+    if (!employee.isActive || employee.terminationDate) {
       throw new UnprocessableEntityException('El empleado ya fue dado de baja');
     }
-
-    const date = terminationDate ? new Date(terminationDate) : new Date();
+    const today = startOfBusinessDay();
+    const date = terminationDate ? new Date(terminationDate) : today;
+    const scheduled = date > today;
+    const account = employee.user?.status === 'ACTIVE' ? employee.user : null;
+    // Antes de guardar: una baja programada no puede fallar recién en su fecha.
+    if (account) await this.accounts.assertCanDeactivate(actorId, account.id);
 
     await this.prisma.$transaction(async (tx) => {
-      await this.employeesRepository.terminate(tenantId, id, date, tx);
+      const saved = scheduled
+        ? await this.employeesRepository.scheduleTermination(
+            tenantId,
+            id,
+            date,
+            tx,
+          )
+        : await this.employeesRepository.terminate(tenantId, id, date, tx);
+      if (!saved) {
+        throw new ConflictException(
+          'El legajo cambió mientras tanto. Recargá la página.',
+        );
+      }
       await this.employeesRepository.updateCurrentPeriod(
         tenantId,
         id,
         { terminationDate: date },
         tx,
       );
-      await this.access.cancelPending(tx, tenantId, actorId, id);
-
-      if (employee.userId) {
+      if (account) {
+        await this.access.notifyTermination(tx, tenantId, actorId, {
+          employeeId: id,
+          terminationDate: date,
+          accountEmail: account.email,
+        });
+      } else if (!scheduled) {
+        await this.access.cancelPending(tx, tenantId, actorId, id);
+      }
+      if (!scheduled && employee.userId) {
         await this.accounts.deactivate(tx, tenantId, actorId, employee.userId);
       }
     });
-    if (employee.userId) {
+    if (!scheduled && employee.userId) {
       this.eventEmitter.emit(SESSION_INVALIDATE_EVENT, {
         userId: employee.userId,
       } satisfies SessionInvalidateEvent);
@@ -300,13 +327,97 @@ export class EmployeesService {
       tenantId,
       userId: actorId,
       module: 'hr',
-      action: 'employee.terminated',
+      action: scheduled
+        ? 'employee.termination_scheduled'
+        : 'employee.terminated',
       resourceId: id,
       after: { terminationDate: date },
     });
     this.notifyAccess(tenantId);
 
     return this.getById(tenantId, id);
+  }
+
+  async cancelTermination(tenantId: string, actorId: string, id: string) {
+    const employee = await this.find(tenantId, id);
+    if (!employee.isActive || !employee.terminationDate) {
+      throw new UnprocessableEntityException(
+        'No hay una baja programada para cancelar',
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const cancelled =
+        await this.employeesRepository.cancelScheduledTermination(
+          tenantId,
+          id,
+          tx,
+        );
+      if (!cancelled) {
+        throw new ConflictException(
+          'La baja ya se aplicó o se canceló. Recargá la página.',
+        );
+      }
+      await this.employeesRepository.updateCurrentPeriod(
+        tenantId,
+        id,
+        { terminationDate: null },
+        tx,
+      );
+      await this.access.cancelPending(tx, tenantId, actorId, id, 'TERMINATION');
+    });
+    this.eventEmitter.emit('audit.log', {
+      tenantId,
+      userId: actorId,
+      module: 'hr',
+      action: 'employee.termination_cancelled',
+      resourceId: id,
+      before: { terminationDate: employee.terminationDate },
+    });
+    this.notifyAccess(tenantId);
+    return this.getById(tenantId, id);
+  }
+
+  /**
+   * La baja programada llegó a su fecha: la aplica el sistema. False si ya
+   * no correspondía (se canceló o se aplicó antes).
+   */
+  async applyScheduledTermination(
+    tenantId: string,
+    id: string,
+    today: Date = startOfBusinessDay(),
+  ) {
+    const employee = await this.find(tenantId, id);
+    const applied = await this.prisma.$transaction(async (tx) => {
+      const done = await this.employeesRepository.applyDueTermination(
+        tenantId,
+        id,
+        today,
+        tx,
+      );
+      if (!done) return false;
+      // El aviso de baja queda para el administrador; lo demás ya no aplica.
+      await this.access.cancelPending(tx, tenantId, null, id, 'ACCESS');
+      await this.access.cancelPending(tx, tenantId, null, id, 'REVIEW');
+      if (employee.userId) {
+        await this.accounts.deactivate(tx, tenantId, null, employee.userId);
+      }
+      return true;
+    });
+    if (!applied) return false;
+    if (employee.userId) {
+      this.eventEmitter.emit(SESSION_INVALIDATE_EVENT, {
+        userId: employee.userId,
+      } satisfies SessionInvalidateEvent);
+    }
+    this.eventEmitter.emit('audit.log', {
+      tenantId,
+      module: 'hr',
+      action: 'employee.terminated',
+      resourceId: id,
+      after: { terminationDate: employee.terminationDate, scheduled: true },
+    });
+    this.notifyAccess(tenantId);
+    return true;
   }
 
   /**

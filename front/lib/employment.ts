@@ -9,6 +9,13 @@ export const CONTRACT_LABELS: Record<EmploymentPeriod['contractType'], string> =
   CONTRACTOR: 'Contratista',
 };
 
+/** La fecha de una baja que todavía no llegó, o null. */
+export function scheduledTermination(
+  employee: Pick<Employee, 'isActive' | 'terminationDate'>,
+): string | null {
+  return employee.isActive && employee.terminationDate ? employee.terminationDate : null;
+}
+
 /** Solo se reingresa a quien ya dejó de trabajar. */
 export function canRehire(employee: Pick<Employee, 'isActive'>): boolean {
   return !employee.isActive;

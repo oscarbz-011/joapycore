@@ -33,6 +33,12 @@ export type ReviewDetail = {
   after: JobSnapshot;
 };
 
+export type TerminationDetail = {
+  /** YYYY-MM-DD */
+  terminationDate: string;
+  accountEmail: string;
+};
+
 export interface AccessRequests {
   /** Rechaza si ya hay un pedido pendiente. */
   request(
@@ -52,11 +58,24 @@ export interface AccessRequests {
     actorId: string,
     input: { employeeId: string; before: JobSnapshot; after: JobSnapshot },
   ): Promise<boolean>;
-  /** Cancela el pedido pendiente del empleado, si hay uno (de ese tipo). */
-  cancelPending(
+  /**
+   * Avisa al administrador que la cuenta del empleado se desactiva por su
+   * baja. Reemplaza cualquier pedido pendiente: ya no tiene sentido.
+   */
+  notifyTermination(
     tx: Prisma.TransactionClient,
     tenantId: string,
     actorId: string,
+    input: { employeeId: string; terminationDate: Date; accountEmail: string },
+  ): Promise<void>;
+  /**
+   * Cancela el pedido pendiente del empleado, si hay uno (de ese tipo). Sin
+   * actor lo cancela el sistema.
+   */
+  cancelPending(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    actorId: string | null,
     employeeId: string,
     kind?: AccessRequestKind,
   ): Promise<boolean>;

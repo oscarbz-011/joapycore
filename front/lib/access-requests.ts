@@ -6,6 +6,8 @@ import type {
   AccountChoice,
   ApproveAccessRequest,
   EmployeeAccessRequest,
+  ReviewDetail,
+  TerminationDetail,
 } from './api/access-requests';
 
 export const ACCESS_STATUS_LABEL: Record<AccessRequestStatus, string> = {
@@ -37,11 +39,13 @@ export function employeeAccess(employee: {
   user?: { email: string; status: string } | null;
   accessRequest?: EmployeeAccessRequest | null;
 }): EmployeeAccess {
-  const { user, accessRequest: request } = employee;
+  const { user, accessRequest: latest } = employee;
   if (user?.status === 'ACTIVE') {
-    const review = request?.status === 'PENDING' && request.kind === 'REVIEW' ? request : undefined;
+    const review = latest?.status === 'PENDING' && latest.kind === 'REVIEW' ? latest : undefined;
     return { kind: 'granted', label: review ? 'Acceso en revisión' : 'Con acceso', email: user.email, active: true, review };
   }
+  // Las revisiones y los avisos de baja son cosa del administrador.
+  const request = latest?.kind === 'ACCESS' ? latest : undefined;
   if (request?.status === 'PENDING') return { kind: 'pending', label: 'Solicitado', request };
   if (user) return { kind: 'granted', label: 'Cuenta desactivada', email: user.email, active: false };
   if (request?.status === 'REJECTED') return { kind: 'rejected', label: 'Rechazado', request };
@@ -56,7 +60,14 @@ export function canAskAccess(employee: { isActive: boolean }, access: EmployeeAc
 export const KIND_LABEL: Record<AccessRequestKind, string> = {
   ACCESS: 'Acceso',
   REVIEW: 'Revisión',
+  TERMINATION: 'Aviso de baja',
 };
+
+export const reviewDetail = (request: AccessRequest): ReviewDetail | null =>
+  request.kind === 'REVIEW' && request.detail && 'before' in request.detail ? request.detail : null;
+
+export const terminationDetail = (request: AccessRequest): TerminationDetail | null =>
+  request.kind === 'TERMINATION' && request.detail && 'terminationDate' in request.detail ? request.detail : null;
 
 export const JOB_FIELDS = [
   ['position', 'Puesto'],

@@ -66,8 +66,8 @@ export default function AccessRequestsPage() {
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Solicitudes de acceso</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Empleados que RRHH cargó y necesitan entrar al sistema, y los que cambiaron de puesto, área o sucursal. Vos
-            elegís qué pueden hacer.
+            Empleados que RRHH cargó y necesitan entrar al sistema, los que cambiaron de puesto, área o sucursal, y los
+            avisos de baja. Vos elegís qué pueden hacer.
           </p>
         </div>
         <Select value={filter} onValueChange={(v) => v && setFilter(v as Filter)}>
@@ -139,7 +139,7 @@ export default function AccessRequestsPage() {
                           variant={request.status === 'PENDING' ? 'default' : 'outline'}
                           onClick={() => router.push(`${ACCESS_REQUESTS_PATH}/${request.id}`)}
                         >
-                          {request.status === 'PENDING' ? 'Resolver' : 'Ver'}
+                          {request.status !== 'PENDING' ? 'Ver' : request.kind === 'TERMINATION' ? 'Ver aviso' : 'Resolver'}
                         </Button>
                       </td>
                     </tr>

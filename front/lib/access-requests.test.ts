@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessSection } from '@/app/(dashboard)/dashboard/hr/_access-section';
+import { TerminationBanner } from '@/app/(dashboard)/dashboard/hr/_termination';
 import { AccessRequestDetail } from '@/app/(dashboard)/dashboard/settings/access-requests/_detail';
 import {
   accountChoices,
@@ -94,6 +95,8 @@ describe('employeeAccess', () => {
     // Con la cuenta activa, solo una revisión pendiente cambia lo que se ve.
     [{ user, accessRequest: latest({ kind: 'REVIEW' }) }, 'Acceso en revisión'],
     [{ user, accessRequest: latest({ kind: 'REVIEW', status: 'APPROVED' }) }, 'Con acceso'],
+    // El aviso de baja es para el administrador: RRHH ve la cuenta cerrada.
+    [{ user: { ...user, status: 'INACTIVE' }, accessRequest: latest({ kind: 'TERMINATION' }) }, 'Cuenta desactivada'],
   ])('%o → %s', (employee, label) => {
     expect(employeeAccess(employee).label).toBe(label);
   });
@@ -329,8 +332,50 @@ describe('AccessRequestDetail', () => {
     expect(html).not.toContain('Correo de la cuenta');
   });
 
+  it('shows a termination notice to mark as seen, with nothing to grant', () => {
+    const notice = (terminationDate: string) =>
+      render({ kind: 'TERMINATION', detail: { terminationDate, accountEmail: 'ana@company.com' } });
+
+    const past = notice('2020-01-31');
+    expect(past).toContain('Aviso de baja');
+    expect(past).toContain('La cuenta ana@company.com se desactivó por la baja del 31/01/2020');
+    expect(past).toContain('Marcar como visto');
+    expect(past).not.toContain('Roles');
+    expect(past).not.toContain('Rechazar');
+    expect(notice('2099-01-31')).toContain('se desactiva el 31/01/2099, el día de la baja');
+  });
+
   it('survives an employee record that is gone', () => {
     expect(render({ employee: null })).toContain('Legajo eliminado');
+  });
+});
+
+describe('TerminationBanner', () => {
+  const render = (props: Partial<Employee>) =>
+    renderToStaticMarkup(
+      createElement(TerminationBanner, {
+        employee: { id: 'emp-1', isActive: true, terminationDate: null, user: null, ...props } as Employee,
+      }),
+    );
+
+  it('lets HR take back a termination that did not arrive', () => {
+    state.permissions = ['hr:employees:terminate'];
+    const user = { id: 'u', email: 'ana@company.com', status: 'ACTIVE', mustChangePassword: false };
+
+    const html = render({ terminationDate: '2099-01-31T00:00:00.000Z', user });
+
+    expect(html).toContain('Baja programada para el 31/01/2099');
+    expect(html).toContain('y entra al sistema');
+    expect(html).toContain('Cancelar la baja');
+    state.permissions = [];
+    expect(render({ terminationDate: '2099-01-31T00:00:00.000Z' })).not.toContain('Cancelar la baja');
+  });
+
+  it('offers rehiring who already left, and nothing for who works', () => {
+    state.permissions = ['hr:employees:create'];
+
+    expect(render({ isActive: false, terminationDate: '2020-01-31T00:00:00.000Z' })).toContain('Reingresar');
+    expect(render({})).toBe('');
   });
 });
 

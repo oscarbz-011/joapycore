@@ -18,6 +18,7 @@ import { AccessRequestsService } from '../src/access-requests/access-requests.se
 import { EventBus } from '../src/common/events/event-bus';
 import { EmployeesRepository } from '../src/modules/hr/repositories/employees.repository';
 import { HrSourcesRepository } from '../src/modules/hr/repositories/hr-sources.repository';
+import { EmployeeTerminationsScheduler } from '../src/modules/hr/services/employee-terminations.scheduler';
 import { EmployeesService } from '../src/modules/hr/services/employees.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { RolesRepository } from '../src/users/repositories/roles.repository';
@@ -565,6 +566,92 @@ describe('Access requests (PostgreSQL)', () => {
       where: { tenantId, employeeId: employee.id, kind: 'REVIEW' },
     });
     expect(requests.map((r) => r.status)).toEqual(['CANCELLED']);
+  });
+
+  it('tells the administrator when an account closes because its employee left', async () => {
+    const { employee, id, email: address } = await hire();
+    await approve(id, address);
+
+    await hr.terminate(tenantId, owner, employee.id);
+
+    const notice = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, status: 'PENDING' },
+    });
+    expect(notice).toMatchObject({
+      kind: 'TERMINATION',
+      detail: { accountEmail: address },
+    });
+    await expect(
+      access.acknowledge(otherTenantId, admin, notice.id),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await access.acknowledge(tenantId, admin, notice.id);
+    expect((await access.getById(tenantId, notice.id)).status).toBe('APPROVED');
+  });
+
+  it('keeps who leaves later working until the date, and lets HR take it back', async () => {
+    const { employee, id, email: address } = await hire();
+    const { userId } = await approve(id, address);
+
+    await hr.terminate(tenantId, owner, employee.id, '2099-01-31');
+
+    const scheduled = await prisma.employee.findUniqueOrThrow({
+      where: { id: employee.id },
+      include: { user: true },
+    });
+    expect(scheduled).toMatchObject({ isActive: true });
+    expect(scheduled.terminationDate).toEqual(new Date('2099-01-31'));
+    expect(scheduled.user?.status).toBe('ACTIVE');
+    const notice = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, status: 'PENDING' },
+    });
+    expect(notice.kind).toBe('TERMINATION');
+
+    await hr.cancelTermination(tenantId, clerk, employee.id);
+
+    const after = await prisma.employee.findUniqueOrThrow({
+      where: { id: employee.id },
+    });
+    expect(after.terminationDate).toBeNull();
+    expect(
+      (
+        await prisma.accessRequest.findUniqueOrThrow({
+          where: { id: notice.id },
+        })
+      ).status,
+    ).toBe('CANCELLED');
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).status,
+    ).toBe('ACTIVE');
+  });
+
+  it('closes the account on the date of a scheduled termination', async () => {
+    const { employee, id, email: address } = await hire();
+    const { userId } = await approve(id, address);
+    await hr.terminate(tenantId, owner, employee.id, '2099-01-31');
+    const scheduler = new EmployeeTerminationsScheduler(
+      new EmployeesRepository(prisma),
+      hr,
+    );
+
+    await scheduler.applyDue(new Date('2099-01-30'));
+    expect(
+      (await prisma.employee.findUniqueOrThrow({ where: { id: employee.id } }))
+        .isActive,
+    ).toBe(true);
+
+    const result = await scheduler.applyDue(new Date('2099-01-31'));
+
+    expect(result.applied).toBeGreaterThanOrEqual(1);
+    const after = await prisma.employee.findUniqueOrThrow({
+      where: { id: employee.id },
+      include: { user: true },
+    });
+    expect(after.isActive).toBe(false);
+    expect(after.user).toMatchObject({ id: userId, status: 'INACTIVE' });
+    const notice = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, kind: 'TERMINATION' },
+    });
+    expect(notice.status).toBe('PENDING');
   });
 
   it('never shows or resolves a request of another company', async () => {

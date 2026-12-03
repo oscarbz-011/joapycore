@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -47,6 +48,9 @@ describe('EmployeesService', () => {
     nextEmployeeNumber: jest.Mock;
     create: jest.Mock;
     terminate: jest.Mock;
+    scheduleTermination: jest.Mock;
+    cancelScheduledTermination: jest.Mock;
+    applyDueTermination: jest.Mock;
     update: jest.Mock;
     rehire: jest.Mock;
     createPeriod: jest.Mock;
@@ -73,9 +77,11 @@ describe('EmployeesService', () => {
     };
   };
   let eventEmitter: { emit: jest.Mock };
+  let accountPolicy: { assertNotSelf: jest.Mock; assertNotOwner: jest.Mock };
   let access: {
     request: jest.Mock;
     review: jest.Mock;
+    notifyTermination: jest.Mock;
     cancelPending: jest.Mock;
     latestFor: jest.Mock;
   };
@@ -95,7 +101,7 @@ describe('EmployeesService', () => {
       },
       employee: {
         create: jest.fn(),
-        updateMany: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       branch: {
         findMany: jest.fn().mockResolvedValue([{ id: 'branch-1' }]),
@@ -113,6 +119,17 @@ describe('EmployeesService', () => {
       terminate: jest.fn((...args: [string, string, Date, any]) =>
         new EmployeesRepository(prisma as any).terminate(...args),
       ),
+      scheduleTermination: jest.fn((...args: [string, string, Date, any]) =>
+        new EmployeesRepository(prisma as any).scheduleTermination(...args),
+      ),
+      cancelScheduledTermination: jest.fn((...args: [string, string, any]) =>
+        new EmployeesRepository(prisma as any).cancelScheduledTermination(
+          ...args,
+        ),
+      ),
+      applyDueTermination: jest.fn((...args: [string, string, Date, any]) =>
+        new EmployeesRepository(prisma as any).applyDueTermination(...args),
+      ),
       update: jest.fn(),
       rehire: jest.fn().mockResolvedValue(true),
       createPeriod: jest.fn().mockResolvedValue({ id: 'period-1' }),
@@ -125,9 +142,11 @@ describe('EmployeesService', () => {
         ]),
     };
     eventEmitter = { emit: jest.fn() };
+    accountPolicy = { assertNotSelf: jest.fn(), assertNotOwner: jest.fn() };
     access = {
       request: jest.fn().mockResolvedValue({ id: 'request-1' }),
       review: jest.fn().mockResolvedValue(true),
+      notifyTermination: jest.fn(),
       cancelPending: jest.fn().mockResolvedValue(false),
       latestFor: jest.fn().mockResolvedValue(new Map()),
     };
@@ -136,10 +155,10 @@ describe('EmployeesService', () => {
       employeesRepository as any,
       prisma as any,
       eventEmitter as any,
-      new UserAccountsService(new UsersRepository(prisma as any), {
-        assertNotSelf: jest.fn(),
-        assertNotOwner: jest.fn(),
-      } as any),
+      new UserAccountsService(
+        new UsersRepository(prisma as any),
+        accountPolicy as any,
+      ),
       access,
       new HrSourcesRepository(prisma as any),
     );
@@ -572,6 +591,186 @@ describe('EmployeesService', () => {
       await expect(
         service.terminate('tenant-1', 'actor-1', 'emp-1'),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    });
+
+    const withAccount = makeEmployee({
+      userId: 'user-1',
+      user: { id: 'user-1', email: 'ana@company.com', status: 'ACTIVE' },
+    });
+
+    it('tells the administrator, instead of leaving a pending request', async () => {
+      employeesRepository.findById.mockResolvedValue(withAccount);
+
+      await service.terminate('tenant-1', 'actor-1', 'emp-1', '2020-01-31');
+
+      expect(access.notifyTermination).toHaveBeenCalledWith(
+        prisma,
+        'tenant-1',
+        'actor-1',
+        {
+          employeeId: 'emp-1',
+          terminationDate: new Date('2020-01-31'),
+          accountEmail: 'ana@company.com',
+        },
+      );
+      expect(access.cancelPending).not.toHaveBeenCalled();
+    });
+
+    it('keeps who leaves later working, with their account, until the date', async () => {
+      employeesRepository.findById.mockResolvedValue(withAccount);
+
+      await service.terminate('tenant-1', 'actor-1', 'emp-1', '2099-01-31');
+
+      expect(prisma.employee.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'emp-1',
+          tenantId: 'tenant-1',
+          isActive: true,
+          terminationDate: null,
+        },
+        data: { terminationDate: new Date('2099-01-31') },
+      });
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalledWith(
+        'auth.session.invalidate',
+        expect.anything(),
+      );
+      expect(access.notifyTermination).toHaveBeenCalled();
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        'audit.log',
+        expect.objectContaining({ action: 'employee.termination_scheduled' }),
+      );
+    });
+
+    it('does not schedule what could not be applied on the date', async () => {
+      employeesRepository.findById.mockResolvedValue(withAccount);
+      accountPolicy.assertNotOwner.mockRejectedValue(
+        new ForbiddenException('La cuenta del Owner no se puede desactivar'),
+      );
+
+      await expect(
+        service.terminate('tenant-1', 'actor-1', 'emp-1', '2099-01-31'),
+      ).rejects.toThrow('La cuenta del Owner no se puede desactivar');
+      expect(prisma.employee.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('fails without side effects when someone else terminated first', async () => {
+      employeesRepository.findById.mockResolvedValue(withAccount);
+      prisma.employee.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.terminate('tenant-1', 'actor-1', 'emp-1'),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(access.notifyTermination).not.toHaveBeenCalled();
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('cancelTermination', () => {
+    it('undoes a termination that did not reach its date', async () => {
+      employeesRepository.findById.mockResolvedValue(
+        makeEmployee({ terminationDate: new Date('2099-01-31') }),
+      );
+
+      await service.cancelTermination('tenant-1', 'actor-1', 'emp-1');
+
+      expect(prisma.employee.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'emp-1',
+          tenantId: 'tenant-1',
+          isActive: true,
+          terminationDate: { not: null },
+        },
+        data: { terminationDate: null },
+      });
+      expect(employeesRepository.updateCurrentPeriod).toHaveBeenCalledWith(
+        'tenant-1',
+        'emp-1',
+        { terminationDate: null },
+        prisma,
+      );
+      expect(access.cancelPending).toHaveBeenCalledWith(
+        prisma,
+        'tenant-1',
+        'actor-1',
+        'emp-1',
+        'TERMINATION',
+      );
+    });
+
+    it.each([
+      ['nothing scheduled', makeEmployee()],
+      [
+        'already applied',
+        makeEmployee({
+          isActive: false,
+          terminationDate: new Date('2020-01-31'),
+        }),
+      ],
+    ])('refuses when there is %s', async (_, employee) => {
+      employeesRepository.findById.mockResolvedValue(employee);
+
+      await expect(
+        service.cancelTermination('tenant-1', 'actor-1', 'emp-1'),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    });
+  });
+
+  describe('applyScheduledTermination', () => {
+    beforeEach(() =>
+      employeesRepository.findById.mockResolvedValue(
+        makeEmployee({
+          userId: 'user-1',
+          terminationDate: new Date('2020-01-31'),
+        }),
+      ),
+    );
+
+    it('closes the account on the date, as the system', async () => {
+      await expect(
+        service.applyScheduledTermination('tenant-1', 'emp-1'),
+      ).resolves.toBe(true);
+
+      expect(prisma.employee.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'emp-1',
+          tenantId: 'tenant-1',
+          isActive: true,
+          terminationDate: { lte: expect.any(Date) },
+        },
+        data: { isActive: false },
+      });
+      expect(accountPolicy.assertNotSelf).not.toHaveBeenCalled();
+      expect(accountPolicy.assertNotOwner).toHaveBeenCalled();
+      expect(prisma.user.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { status: 'INACTIVE', sessionsValidAfter: expect.any(Date) },
+        }),
+      );
+      expect(access.cancelPending).toHaveBeenCalledWith(
+        prisma,
+        'tenant-1',
+        null,
+        'emp-1',
+        'ACCESS',
+      );
+      expect(access.cancelPending).not.toHaveBeenCalledWith(
+        prisma,
+        'tenant-1',
+        null,
+        'emp-1',
+        'TERMINATION',
+      );
+    });
+
+    it('does nothing when it was cancelled or applied before', async () => {
+      prisma.employee.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.applyScheduledTermination('tenant-1', 'emp-1'),
+      ).resolves.toBe(false);
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
   });
 
