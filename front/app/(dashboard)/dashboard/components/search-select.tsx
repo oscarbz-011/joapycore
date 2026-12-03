@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, Plus, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { TruncatedText } from '@/components/truncated-text';
 
 interface SearchSelectProps<T> {
   items: T[];
@@ -112,9 +113,7 @@ export function SearchSelect<T>({
           </>
         ) : selected ? (
           <>
-            <span className="flex-1 truncate text-foreground" title={getLabel(selected)}>
-              {getLabel(selected)}
-            </span>
+            <TruncatedText text={getLabel(selected)} className="flex-1 text-foreground" />
             {!disabled && (
               <button
                 type="button"
@@ -159,7 +158,7 @@ export function SearchSelect<T>({
                     getKey(item) === value ? 'bg-muted/30 font-medium' : '',
                   )}
                 >
-                  <p className="text-sm text-foreground truncate">{getLabel(item)}</p>
+                  <TruncatedText text={getLabel(item)} className="text-sm text-foreground" />
                   {getDescription && getDescription(item) && (
                     <p className="text-xs text-muted-foreground/60 truncate">{getDescription(item)}</p>
                   )}
