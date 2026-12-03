@@ -101,7 +101,6 @@ describe('JoapyCore API (e2e)', () => {
       .expect(200);
     tenantId = (me.body as { tenantId: string }).tenantId;
     expect(me.body).not.toHaveProperty('passwordHash');
-    expect(me.body).not.toHaveProperty('tempPasswordEncrypted');
   });
 
   it('gives the new tenant its headquarters and default warehouse', async () => {
@@ -244,7 +243,6 @@ describe('JoapyCore API (e2e)', () => {
       where: { id: created.id },
     });
     expect(JSON.stringify(stored)).not.toContain(tempPassword);
-    expect(stored.tempPasswordEncrypted).toBeNull();
 
     const reset = await request(http)
       .post(`/users/${created.id}/reset-password`)

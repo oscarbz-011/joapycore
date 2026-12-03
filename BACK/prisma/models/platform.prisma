@@ -200,8 +200,6 @@ model User {
   phone                 String?    @map("phone")
   status                UserStatus @default(ACTIVE)
   mustChangePassword    Boolean    @default(false) @map("must_change_password")
-  // En desuso: la clave temporal ya no se guarda. Se borra en otra entrega.
-  tempPasswordEncrypted String?    @map("temp_password_encrypted")
   tempPasswordExpiresAt DateTime?  @map("temp_password_expires_at")
   lastLoginAt           DateTime?  @map("last_login_at")
   // Tokens (access y refresh) emitidos antes de este momento dejan de valer:
@@ -276,7 +274,6 @@ model Role {
   tenant          Tenant           @relation(fields: [tenantId], references: [id])
   userRoles       UserRole[]
   rolePermissions RolePermission[]
-  positions       Position[]
 
   @@unique([tenantId, name])
   @@map("roles")

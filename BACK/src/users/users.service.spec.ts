@@ -28,7 +28,6 @@ function makeUser(overrides = {}) {
     phone: null,
     status: UserStatus.ACTIVE,
     mustChangePassword: false,
-    tempPasswordEncrypted: null,
     tempPasswordExpiresAt: null,
     lastLoginAt: null,
     sessionsValidAfter: null,
@@ -137,7 +136,6 @@ describe('UsersService', () => {
 
       expect(usersRepository.findAll).toHaveBeenCalledWith('tenant-1');
       expect(result[0]).not.toHaveProperty('passwordHash');
-      expect(result[0]).not.toHaveProperty('tempPasswordEncrypted');
       expect(result[0].roles).toEqual([{ id: 'role-1', name: 'Staff' }]);
       expect(result[0].extraPermissions).toEqual(['users:read']);
     });
@@ -153,14 +151,12 @@ describe('UsersService', () => {
 
       expect(result.id).toBe('user-1');
       expect(result).not.toHaveProperty('passwordHash');
-      expect(result).not.toHaveProperty('tempPasswordEncrypted');
     });
 
     it('never returns the temporary password, not even a pending one', async () => {
       usersRepository.findById.mockResolvedValue(
         makeUser({
           mustChangePassword: true,
-          tempPasswordEncrypted: 'left-over',
           tempPasswordExpiresAt: new Date(Date.now() + 60_000),
         }),
       );
@@ -168,7 +164,6 @@ describe('UsersService', () => {
       const result = await service.getById('tenant-1', 'user-1');
 
       expect(result).not.toHaveProperty('tempPassword');
-      expect(result).not.toHaveProperty('tempPasswordEncrypted');
       expect(result.mustChangePassword).toBe(true);
     });
 
@@ -260,7 +255,6 @@ describe('UsersService', () => {
         makeUser({
           email: 'new@example.com',
           mustChangePassword: true,
-          tempPasswordEncrypted: 'left-over',
           tempPasswordExpiresAt: new Date(Date.now() + 60_000),
         }),
       );
@@ -278,7 +272,6 @@ describe('UsersService', () => {
       );
       expect(result.email).toBe('new@example.com');
       expect(result).not.toHaveProperty('passwordHash');
-      expect(result).not.toHaveProperty('tempPasswordEncrypted');
       expect(result).not.toHaveProperty('sessionsValidAfter');
       expect(result).not.toHaveProperty('tempPassword');
       expect(eventEmitter.emit).toHaveBeenCalledWith('audit.log', {
@@ -331,7 +324,6 @@ describe('UsersService', () => {
       usersRepository.findById.mockResolvedValue(
         makeUser({
           mustChangePassword: true,
-          tempPasswordEncrypted: 'left-over',
           tempPasswordExpiresAt: new Date(Date.now() + 60_000),
         }),
       );
