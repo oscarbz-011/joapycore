@@ -59,28 +59,6 @@ export class StockSourcesRepository {
     });
   }
 
-  findInvoiceItemsForReversal(tenantId: string, invoiceId: string) {
-    return this.prisma.invoice.findFirst({
-      where: { id: invoiceId, tenantId },
-      select: {
-        saleOrderId: true,
-        saleOrder: {
-          select: {
-            items: {
-              select: {
-                id: true,
-                productId: true,
-                quantity: true,
-                warehouseId: true,
-                product: { select: { isSerialized: true } },
-              },
-            },
-          },
-        },
-      },
-    });
-  }
-
   findSaleOrderItemsForFifo(tenantId: string, saleOrderId: string) {
     return this.prisma.saleOrder.findFirst({
       where: { id: saleOrderId, tenantId },

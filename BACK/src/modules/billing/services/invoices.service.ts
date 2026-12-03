@@ -612,20 +612,28 @@ export class InvoicesService {
       );
     }
 
-    const cancelled = await this.invoicesRepository.cancelIfAllowed(
-      tenantId,
-      id,
-      'PENDING',
-      invoice.updatedAt,
-      new Date(),
-    );
-    if (cancelled.count !== 1) {
-      throw new UnprocessableEntityException(
-        'La factura está siendo emitida o cambió de estado. Recargá antes de cancelarla.',
+    const cancelledEvent = await this.prisma.$transaction(async (tx) => {
+      const cancelled = await this.invoicesRepository.cancelIfAllowed(
+        tenantId,
+        id,
+        'PENDING',
+        invoice.updatedAt,
+        new Date(),
+        tx,
       );
-    }
+      if (cancelled.count !== 1) {
+        throw new UnprocessableEntityException(
+          'La factura está siendo emitida o cambió de estado. Recargá antes de cancelarla.',
+        );
+      }
+      return this.outbox.enqueue(tx, tenantId, 'invoice.cancelled', {
+        tenantId,
+        invoiceId: id,
+        saleOrderId: invoice.saleOrderId ?? null,
+      });
+    });
 
-    this.eventEmitter.emit('invoice.cancelled', { tenantId, invoiceId: id });
+    await this.outbox.dispatch(cancelledEvent);
     this.eventEmitter.emit('audit.log', {
       tenantId,
       userId,

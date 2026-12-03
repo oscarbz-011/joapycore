@@ -18,6 +18,7 @@ import { ProductsRepository } from '../src/modules/inventory/repositories/produc
 import { StockMovementsRepository } from '../src/modules/inventory/repositories/stock-movements.repository';
 import { StockLedgerService } from '../src/modules/inventory/services/stock-ledger.service';
 import { DeliveryNotesRepository } from '../src/modules/logistics/repositories/delivery-notes.repository';
+import { DeliveryRoutesRepository } from '../src/modules/logistics/repositories/delivery-routes.repository';
 import { LogisticsSourcesRepository } from '../src/modules/logistics/repositories/logistics-sources.repository';
 import { DeliveryNotesService } from '../src/modules/logistics/services/delivery-notes.service';
 import { SalesOnDeliveryListener } from '../src/modules/sales/events/sales-on-delivery.listener';
@@ -74,6 +75,7 @@ describe('Entrega → descuento de stock (PostgreSQL)', () => {
       new LogisticsSourcesRepository(prisma),
       prisma,
       outbox,
+      new DeliveryRoutesRepository(prisma),
     );
     const listener = new SalesOnDeliveryListener(sales);
     durable.consume(
