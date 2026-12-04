@@ -1232,6 +1232,171 @@ describe('SaleOrdersService', () => {
 
       expect(tx.stockMovement.create).not.toHaveBeenCalled();
     });
+
+    it('tells Logistics through the outbox, so the delivery does not go out', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ status: 'PENDING', items: [makeOrderItem()] }),
+      );
+
+      await service.cancel('tenant-1', 'order-1');
+
+      expect(outbox.enqueue).toHaveBeenCalledWith(
+        tx,
+        'tenant-1',
+        'sale.order.cancelled',
+        { tenantId: 'tenant-1', saleOrderId: 'order-1' },
+      );
+      expect(outbox.dispatch).toHaveBeenCalledWith('event-1');
+    });
+  });
+
+  // ── cancelUndoneSale ───────────────────────────────────────────────────────
+
+  describe('cancelUndoneSale', () => {
+    const voided = { invoiceId: 'inv-1', creditNote: false };
+    const movements = () =>
+      tx.stockMovement.create.mock.calls.map(
+        (c: [{ data: { type: string; quantity: number } }]) => [
+          c[0].data.type,
+          c[0].data.quantity,
+        ],
+      );
+
+    it.each(['CONFIRMED', 'INVOICED', 'PAYMENT_RECEIVED'])(
+      'cancels an undelivered %s order and only releases its reservation',
+      async (status) => {
+        saleOrdersRepository.findById.mockResolvedValue(
+          makeOrder({ status, items: [makeOrderItem()] }),
+        );
+        tx.stockMovement.groupBy.mockResolvedValue([
+          { referenceId: 'item-1', _sum: { quantity: -2 } },
+        ]);
+
+        await service.cancelUndoneSale('tenant-1', 'order-1', voided);
+
+        expect(prisma.saleOrder.updateMany).toHaveBeenCalledWith({
+          where: { id: 'order-1', tenantId: 'tenant-1', status },
+          data: { status: 'CANCELLED' },
+        });
+        // Antes la anulación sumaba una entrada sin que hubiera salido nada.
+        expect(movements()).toEqual([['RESERVED', 2]]);
+        expect(outbox.enqueue).toHaveBeenCalledWith(
+          tx,
+          'tenant-1',
+          'sale.order.cancelled',
+          { tenantId: 'tenant-1', saleOrderId: 'order-1' },
+        );
+        expect(outbox.dispatch).toHaveBeenCalledWith('event-1');
+      },
+    );
+
+    it('frees the serial numbers assigned to an undelivered order', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({
+          status: 'INVOICED',
+          items: [
+            makeOrderItem({ id: 'item-s', product: { isSerialized: true } }),
+            makeOrderItem({ id: 'item-p' }),
+          ],
+        }),
+      );
+
+      await service.cancelUndoneSale('tenant-1', 'order-1', voided);
+
+      expect(tx.productUnit.updateMany).toHaveBeenCalledWith({
+        where: { saleOrderItemId: { in: ['item-s'] } },
+        data: { saleOrderItemId: null },
+      });
+    });
+
+    it('brings a delivered order back to stock', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ status: 'DELIVERED', items: [makeOrderItem()] }),
+      );
+      tx.saleOrderItem.findMany.mockResolvedValue([
+        {
+          id: 'item-1',
+          productId: 'prod-1',
+          quantity: 2,
+          unitCode: null,
+          unitFactor: null,
+          warehouseId: 'wh-1',
+          product: { name: 'Heladera', unitCode: 77, isSerialized: false },
+        },
+      ]);
+
+      await service.cancelUndoneSale('tenant-1', 'order-1', voided);
+
+      expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
+      expect(tx.stockMovement.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'IN',
+          quantity: 2,
+          productId: 'prod-1',
+          warehouseId: 'wh-1',
+          referenceId: 'inv-1',
+        }),
+      });
+      expect(outbox.enqueue).toHaveBeenCalledWith(
+        tx,
+        'tenant-1',
+        'sale.order.cancelled',
+        expect.anything(),
+      );
+    });
+
+    it('leaves a delivered order alone when a credit note undid it: the note decided what came back', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ status: 'DELIVERED', items: [makeOrderItem()] }),
+      );
+
+      await service.cancelUndoneSale('tenant-1', 'order-1', {
+        invoiceId: 'inv-1',
+        creditNote: true,
+      });
+
+      expect(prisma.saleOrder.updateMany).not.toHaveBeenCalled();
+      expect(tx.stockMovement.create).not.toHaveBeenCalled();
+    });
+
+    it('cancels an undelivered order undone by a total credit note', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ status: 'INVOICED', items: [makeOrderItem()] }),
+      );
+
+      await service.cancelUndoneSale('tenant-1', 'order-1', {
+        invoiceId: 'inv-1',
+        creditNote: true,
+      });
+
+      expect(prisma.saleOrder.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: 'CANCELLED' } }),
+      );
+    });
+
+    it('is harmless when the event repeats', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ status: 'CANCELLED', items: [makeOrderItem()] }),
+      );
+
+      await service.cancelUndoneSale('tenant-1', 'order-1', voided);
+
+      expect(prisma.saleOrder.updateMany).not.toHaveBeenCalled();
+      expect(outbox.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('fails, to be retried, when the order changed meanwhile', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ status: 'INVOICED', items: [makeOrderItem()] }),
+      );
+      prisma.saleOrder.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.cancelUndoneSale('tenant-1', 'order-1', voided),
+      ).rejects.toThrow('cambió mientras se cancelaba');
+      expect(tx.stockMovement.create).not.toHaveBeenCalled();
+      expect(outbox.enqueue).not.toHaveBeenCalled();
+    });
   });
 
   // ── deliver ────────────────────────────────────────────────────────────────

@@ -13,6 +13,7 @@ import { DeliveryRoutesRepository } from './repositories/delivery-routes.reposit
 import { DeliveryRoutesService } from './services/delivery-routes.service';
 import { DeliveryRouteCustomerStopsService } from './services/delivery-route-customer-stops.service';
 import { LogisticsOnSaleCompletedListener } from './events/logistics-on-sale-completed.listener';
+import { LogisticsOnSaleCancelledListener } from './events/logistics-on-sale-cancelled.listener';
 import { LogisticsRouteProgressListener } from './events/logistics-route-progress.listener';
 import { LogisticsOnModuleActivatedListener } from './events/logistics-on-module-activated.listener';
 import { TenantsModule } from '../../tenants/tenants.module';
@@ -45,6 +46,7 @@ import { TenantContext } from '../../prisma/tenant-context';
     DeliveryTrackingEventsRepository,
     LogisticsSourcesRepository,
     LogisticsOnSaleCompletedListener,
+    LogisticsOnSaleCancelledListener,
     LogisticsRouteProgressListener,
     LogisticsOnModuleActivatedListener,
   ],

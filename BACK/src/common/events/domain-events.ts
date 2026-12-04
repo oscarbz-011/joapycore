@@ -52,6 +52,7 @@ export interface DomainEvents {
   'sale.order.quoted': SaleOrderRef & { issuedById?: string };
   'sale.order.quote_pdf.requested': SaleOrderRef & { issuedById?: string };
   'sale.order.stock_out': SaleOrderRef;
+  'sale.order.cancelled': SaleOrderRef;
   'sale.payment.collected': SaleOrderRef;
   'sale.credit.requested': SaleOrderRef;
   'sale.credit.approved': SaleOrderRef;
@@ -70,7 +71,17 @@ export interface DomainEvents {
     paymentReceiptId: string | null;
     total: number;
   };
-  'invoice.cancelled': Tenant & { invoiceId: string };
+  // Factura anulada o borrador descartado: Ventas cancela el pedido.
+  'invoice.cancelled': Tenant & {
+    invoiceId: string;
+    saleOrderId: string | null;
+  };
+  'credit-note.issued': Tenant & {
+    creditNoteId: string;
+    invoiceId: string;
+    saleOrderId: string | null;
+    kind: 'TOTAL' | 'ITEMS' | 'AMOUNT';
+  };
   'credit-note.pdf.requested': Tenant & {
     creditNoteId: string;
     requestedById: string | null;

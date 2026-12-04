@@ -22,6 +22,7 @@ import {
   type CreditDraftLine,
   creditDraftProblem,
   creditDraftTotal,
+  creditNoteKindsFor,
   creditSplit,
 } from '@/lib/credit-notes';
 import { printPreprintedForm } from '@/lib/preprinted-form';
@@ -43,7 +44,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 
 const SECTION_LABEL = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground/60';
-const KINDS: CreditNoteKind[] = ['TOTAL', 'ITEMS', 'AMOUNT'];
 const KIND_HELP: Record<CreditNoteKind, string> = {
   TOTAL: 'Anula toda la operación.',
   ITEMS: 'El cliente devolvió ítems de la factura.',
@@ -86,7 +86,7 @@ function IssueCreditNote() {
   });
 
   const initialKind = searchParams.get('kind') === 'TOTAL' ? 'TOTAL' : 'ITEMS';
-  const [kind, setKind] = useState<CreditNoteKind>(initialKind);
+  const [chosenKind, setKind] = useState<CreditNoteKind>(initialKind);
   const [reason, setReason] = useState('');
   const [lines, setLines] = useState<Record<string, CreditDraftLine>>({});
   const [amount, setAmount] = useState('');
@@ -138,6 +138,8 @@ function IssueCreditNote() {
   }
 
   const { invoice, items, balance, customer } = options;
+  const kinds = creditNoteKindsFor(invoice.awaitingDelivery);
+  const kind = kinds.includes(chosenKind) ? chosenKind : 'TOTAL';
   const lineOf = (itemId: string): CreditDraftLine =>
     lines[itemId] ?? { quantity: 0, restockQuantity: 0, serialNumbers: [] };
   const setLine = (itemId: string, patch: Partial<CreditDraftLine>) =>
@@ -239,8 +241,12 @@ function IssueCreditNote() {
         <div className="min-w-0 space-y-6">
           <Card className="space-y-4 p-6">
             <h2 className={SECTION_LABEL}>Qué se acredita</h2>
-            <div role="group" aria-label="Tipo de nota de crédito" className="grid gap-2 sm:grid-cols-3">
-              {KINDS.map((k) => (
+            <div
+              role="group"
+              aria-label="Tipo de nota de crédito"
+              className={cn('grid gap-2', kinds.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}
+            >
+              {kinds.map((k) => (
                 <button
                   key={k}
                   type="button"
@@ -258,7 +264,14 @@ function IssueCreditNote() {
             </div>
             {totalBlocked && (
               <p role="alert" className="text-xs text-warn">
-                La factura ya tiene notas de crédito: acreditá lo que queda por ítems o por importe.
+                La factura ya tiene notas de crédito: acreditá lo que queda{' '}
+                {invoice.awaitingDelivery ? 'por importe' : 'por ítems o por importe'}.
+              </p>
+            )}
+            {invoice.awaitingDelivery && (
+              <p className="text-xs text-muted-foreground">
+                El pedido todavía no se entregó: no hay mercadería que devolver. Una nota por el total cancela el
+                pedido y su entrega.
               </p>
             )}
             {invoice.isCreditSale && (

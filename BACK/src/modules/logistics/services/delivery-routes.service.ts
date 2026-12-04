@@ -65,7 +65,7 @@ const assignedTo = (driver: Driver): StopChange => ({
 });
 
 // Fuera de la ruta la entrega queda sin repartidor: se lo daba la ruta.
-const OUT_OF_ROUTE: StopChange = {
+export const OUT_OF_ROUTE: StopChange = {
   routeId: null,
   routeOrder: null,
   assignmentMode: null,

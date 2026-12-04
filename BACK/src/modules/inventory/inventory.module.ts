@@ -6,7 +6,6 @@ import { MovementsController } from './controllers/movements.controller';
 import { ProductsController } from './controllers/products.controller';
 import { StockEntryController } from './controllers/stock-entry.controller';
 import { StockController } from './controllers/stock.controller';
-import { InventoryOnInvoiceListener } from './events/inventory-on-invoice.listener';
 import { InventoryOnPurchaseReceiptListener } from './events/inventory-on-purchase-receipt.listener';
 import { InventoryOnProductionListener } from './events/inventory-on-production.listener';
 import { InventoryOnSaleDeliveredListener } from './events/inventory-on-sale-delivered.listener';
@@ -61,7 +60,6 @@ import { ProductPresentationsRepository } from './repositories/product-presentat
     StockRepository,
     StockSourcesRepository,
     InventoryCategoriesInitialData,
-    InventoryOnInvoiceListener,
     InventoryOnPurchaseReceiptListener,
     InventoryOnProductionListener,
     InventoryOnSaleDeliveredListener,

@@ -10,6 +10,7 @@ import {
 import {
   BillingDocumentType,
   BillingEventType,
+  type CreditNoteKind,
   CustomerCreditSource,
   Prisma,
 } from '@prisma/client';
@@ -94,6 +95,29 @@ export function assertCreditable(invoice: InvoiceForCredit) {
   }
 }
 
+/** Un pedido sin entregar no tiene mercadería afuera: no hay qué devolver. */
+export function isUndelivered(invoice: InvoiceForCredit) {
+  return Boolean(invoice.saleOrder && invoice.saleOrder.status !== 'DELIVERED');
+}
+
+export function assertReturnable(
+  invoice: InvoiceForCredit,
+  kind: CreditNoteKind,
+  restocks: boolean,
+) {
+  if (!isUndelivered(invoice)) return;
+  if (kind === 'ITEMS') {
+    throw new UnprocessableEntityException(
+      'El pedido todavía no se entregó: no hay mercadería que devolver. Anulá la factura o acreditá el total.',
+    );
+  }
+  if (restocks) {
+    throw new UnprocessableEntityException(
+      'El pedido todavía no se entregó: no vuelve nada al stock',
+    );
+  }
+}
+
 /**
  * Notas de crédito fiscales (art. 11 del Decreto 6539/05): anulan la
  * operación, aceptan devoluciones o conceden descuentos sobre una factura ya
@@ -168,6 +192,7 @@ export class CreditNotesService {
       },
     );
     const customer = customerOf(invoice);
+    const undelivered = isUndelivered(invoice);
     const series = await this.seriesService.findIssueOptions(
       tenantId,
       branchOf(invoice),
@@ -184,6 +209,7 @@ export class CreditNotesService {
         creditedTotal: Number(invoice.creditedTotal),
         remaining,
         isCreditSale: invoice.saleOrder?.saleType === 'CREDIT',
+        awaitingDelivery: undelivered,
       },
       customer: customer
         ? {
@@ -202,7 +228,7 @@ export class CreditNotesService {
           : undefined;
         return {
           ...item,
-          restockable: Boolean(stock?.stocked),
+          restockable: Boolean(stock?.stocked) && !undelivered,
           isSerialized: Boolean(stock?.isSerialized),
           soldSerials: stock?.soldSerials ?? [],
         };
@@ -218,7 +244,12 @@ export class CreditNotesService {
     userId?: string,
   ) {
     const now = new Date();
-    let created: { id: string; pdfEvent: string | null; number: string };
+    let created: {
+      id: string;
+      pdfEvent: string | null;
+      issuedEvent: string;
+      number: string;
+    };
     try {
       created = await this.prisma.$transaction(async (tx) => {
         const invoice = await this.invoicesRepository.findForCredit(
@@ -251,6 +282,7 @@ export class CreditNotesService {
           remaining,
         );
         const restock = this.restockLines(dto, lines, available);
+        assertReturnable(invoice, dto.kind, restock.length > 0);
 
         const balance = await this.balanceOf(tx, tenantId, invoice, remaining);
         const { applied, excess } = splitAgainstBalance(
@@ -401,7 +433,20 @@ export class CreditNotesService {
                 },
               )
             : null;
-        return { id: note.id, pdfEvent, number };
+        // Una nota por el total de un pedido sin entregar lo cancela en Ventas.
+        const issuedEvent = await this.outbox.enqueue(
+          tx,
+          tenantId,
+          'credit-note.issued',
+          {
+            tenantId,
+            creditNoteId: note.id,
+            invoiceId,
+            saleOrderId: invoice.saleOrderId,
+            kind: dto.kind,
+          },
+        );
+        return { id: note.id, pdfEvent, issuedEvent, number };
       });
     } catch (error) {
       if (isDuplicate(error)) {
@@ -412,6 +457,7 @@ export class CreditNotesService {
       throw error;
     }
 
+    await this.outbox.dispatch(created.issuedEvent);
     if (created.pdfEvent) await this.outbox.dispatch(created.pdfEvent);
     this.eventBus.emit('audit.log', {
       tenantId,
@@ -438,7 +484,7 @@ export class CreditNotesService {
     userId?: string,
   ) {
     const now = new Date();
-    await this.prisma.$transaction(async (tx) => {
+    const cancelledEvent = await this.prisma.$transaction(async (tx) => {
       const invoice = await this.invoicesRepository.findForCredit(
         tenantId,
         invoiceId,
@@ -515,10 +561,15 @@ export class CreditNotesService {
         },
         tx,
       );
+      // Ventas cancela el pedido (y devuelve el stock) y Pagos la cuenta por cobrar.
+      return this.outbox.enqueue(tx, tenantId, 'invoice.cancelled', {
+        tenantId,
+        invoiceId,
+        saleOrderId: invoice.saleOrderId,
+      });
     });
 
-    // Inventario devuelve el stock y Pagos cancela la cuenta por cobrar.
-    this.eventBus.emit('invoice.cancelled', { tenantId, invoiceId });
+    await this.outbox.dispatch(cancelledEvent);
     this.eventBus.emit('audit.log', {
       tenantId,
       userId,
