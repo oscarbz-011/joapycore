@@ -361,6 +361,9 @@ export class AccessRequestsService implements AccessRequests {
     if (request.kind === 'TERMINATION') throw notApprovable();
     const review = request.kind === 'REVIEW';
     const choice = dto.account ?? 'NEW';
+    if (!review && choice === 'NEW' && !dto.email?.trim()) {
+      throw new BadRequestException('Escribí el correo de la cuenta');
+    }
     if (review || choice !== 'LINK') {
       if (!review) this.mailer.assertReady();
       if (dto.roleIds.length + dto.permissions.length === 0) {

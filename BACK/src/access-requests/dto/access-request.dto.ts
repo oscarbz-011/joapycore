@@ -31,14 +31,12 @@ export class ApproveAccessRequestDto {
 
   @ApiPropertyOptional({
     description:
-      'El correo de la cuenta: ahí llega la contraseña temporal. Obligatorio al crear; al reactivar, solo si cambia.',
+      'El correo de la cuenta: ahí llega la contraseña temporal. Obligatorio al crear; al reactivar, solo si cambia; no va en una revisión.',
   })
-  @ValidateIf(
-    (dto: ApproveAccessRequestDto) =>
-      (dto.account ?? 'NEW') === 'NEW' || dto.email !== undefined,
-  )
-  @IsEmail()
-  @MaxLength(320)
+  // Si hace falta depende de la solicitud (una revisión no lo lleva): lo decide el servicio.
+  @ValidateIf((dto: ApproveAccessRequestDto) => dto.email !== undefined)
+  @IsEmail({}, { message: 'El correo de la cuenta no es válido' })
+  @MaxLength(320, { message: 'El correo de la cuenta es demasiado largo' })
   email?: string;
 
   @ApiPropertyOptional({ description: 'La cuenta a vincular (LINK)' })

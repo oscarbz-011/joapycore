@@ -315,6 +315,13 @@ describe('AccessRequestsService', () => {
       expect(events.emit).not.toHaveBeenCalled();
     };
 
+    it('asks for the email of a new account', async () => {
+      await expect(approve({ ...approval, email: undefined })).rejects.toThrow(
+        'Escribí el correo de la cuenta',
+      );
+      expectNothingDone();
+    });
+
     it('needs at least a role or a permission', async () => {
       await expect(
         approve({ ...approval, roleIds: [], permissions: [] }),
