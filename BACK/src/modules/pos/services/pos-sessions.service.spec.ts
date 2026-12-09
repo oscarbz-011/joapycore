@@ -61,6 +61,27 @@ describe('PosSessionsService', () => {
     );
   });
 
+  describe('findAll', () => {
+    it('limits a cashier to the sessions they opened', async () => {
+      await service.findAll(
+        'tenant-1',
+        { kind: 'own', userId: 'cashier-1' },
+        { status: 'OPEN' },
+      );
+      expect(posSessionsRepository.findAll).toHaveBeenCalledWith('tenant-1', {
+        status: 'OPEN',
+        cashierId: 'cashier-1',
+      });
+    });
+
+    it('lists every session for whoever manages them', async () => {
+      await service.findAll('tenant-1', { kind: 'all' });
+      expect(posSessionsRepository.findAll).toHaveBeenCalledWith('tenant-1', {
+        cashierId: undefined,
+      });
+    });
+  });
+
   describe('getActive', () => {
     it('includes the invoice series of the cash register', async () => {
       posSessionsRepository.findActiveByCashier.mockResolvedValue(

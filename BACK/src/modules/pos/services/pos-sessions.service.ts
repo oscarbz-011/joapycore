@@ -5,6 +5,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import type { RowScope } from '../../../common/access/row-scope';
 import { EventBus } from '../../../common/events/event-bus';
 import { PosSessionStatus } from '@prisma/client';
 import type { AuditLogEvent } from '../../../audit/audit-log.event';
@@ -17,6 +18,10 @@ import { OpenPosSessionDto } from '../dto/open-pos-session.dto';
 import { PosSessionsRepository } from '../repositories/pos-sessions.repository';
 import { PosSourcesRepository } from '../repositories/pos-sources.repository';
 import { PosTerminalsService } from './pos-terminals.service';
+
+/** El cajero al que se limita la consulta; nadie si ve todo. */
+const cashierOf = (scope: RowScope) =>
+  scope.kind === 'own' ? scope.userId : undefined;
 
 @Injectable()
 export class PosSessionsService {
@@ -89,9 +94,13 @@ export class PosSessionsService {
 
   findAll(
     tenantId: string,
+    scope: RowScope,
     filters: { terminalId?: string; status?: PosSessionStatus } = {},
   ) {
-    return this.posSessionsRepository.findAll(tenantId, filters);
+    return this.posSessionsRepository.findAll(tenantId, {
+      ...filters,
+      cashierId: cashierOf(scope),
+    });
   }
 
   async close(

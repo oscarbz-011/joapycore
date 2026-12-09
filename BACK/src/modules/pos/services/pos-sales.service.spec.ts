@@ -66,7 +66,13 @@ describe('PosSalesService', () => {
   let prisma: { $transaction: jest.Mock };
   let outbox: { dispatch: jest.Mock };
   let sessions: { findActiveByCashier: jest.Mock };
-  let sales: { findForReceipt: jest.Mock };
+  let sales: {
+    findForReceipt: jest.Mock;
+    findBySession: jest.Mock;
+    findHistory: jest.Mock;
+  };
+  const ALL = { kind: 'all' } as const;
+  const OWN = { kind: 'own', userId: 'cashier-1' } as const;
   let eventEmitter: { emit: jest.Mock };
   let service: PosSalesService;
   const order: string[] = [];
@@ -108,6 +114,8 @@ describe('PosSalesService', () => {
       findActiveByCashier: jest.fn().mockResolvedValue(makeSession()),
     };
     sales = {
+      findBySession: jest.fn().mockResolvedValue([]),
+      findHistory: jest.fn().mockResolvedValue([]),
       findForReceipt: jest.fn().mockResolvedValue({
         id: 'order-1',
         salePayments: [
@@ -281,9 +289,40 @@ describe('PosSalesService', () => {
     });
   });
 
+  describe('alcance del cajero', () => {
+    it('lists the sales of a session only if the cashier opened it', async () => {
+      await service.listBySession('tenant-1', 'session-1', OWN);
+      expect(sales.findBySession).toHaveBeenCalledWith(
+        'tenant-1',
+        'session-1',
+        'cashier-1',
+      );
+    });
+
+    it('limits the history to the cashier own sessions', async () => {
+      await service.listHistory('tenant-1', OWN, { terminalId: 'term-1' });
+      expect(sales.findHistory).toHaveBeenCalledWith('tenant-1', {
+        terminalId: 'term-1',
+        cashierId: 'cashier-1',
+      });
+    });
+
+    it('shows the whole history to whoever manages the sessions', async () => {
+      await service.listHistory('tenant-1', ALL, {});
+      expect(sales.findHistory).toHaveBeenCalledWith('tenant-1', {
+        cashierId: undefined,
+      });
+    });
+  });
+
   describe('reprint', () => {
     it('always prints a copy and audits it', async () => {
-      const receipt = await service.reprint('tenant-1', 'order-1', 'cashier-1');
+      const receipt = await service.reprint(
+        'tenant-1',
+        'order-1',
+        ALL,
+        'cashier-1',
+      );
 
       expect(receipt.copy).toBe(true);
       expect(eventEmitter.emit).toHaveBeenCalledWith(
@@ -302,13 +341,13 @@ describe('PosSalesService', () => {
         modality: 'PREPRINTED',
       });
 
-      await service.reprint('tenant-1', 'order-1');
+      await service.reprint('tenant-1', 'order-1', ALL);
 
       expect(billing.recordFormPrint).toHaveBeenCalledWith('tenant-1', 'inv-1');
     });
 
     it('does not count prints of a self-printed invoice as sheets', async () => {
-      await service.reprint('tenant-1', 'order-1');
+      await service.reprint('tenant-1', 'order-1', ALL);
       expect(billing.recordFormPrint).not.toHaveBeenCalled();
     });
 
@@ -316,15 +355,29 @@ describe('PosSalesService', () => {
       sales.findForReceipt.mockResolvedValue(null);
 
       await expect(
-        service.reprint('tenant-2', 'order-1'),
+        service.reprint('tenant-2', 'order-1', ALL),
       ).rejects.toBeInstanceOf(NotFoundException);
-      expect(sales.findForReceipt).toHaveBeenCalledWith('tenant-2', 'order-1');
+      expect(sales.findForReceipt).toHaveBeenCalledWith(
+        'tenant-2',
+        'order-1',
+        undefined,
+      );
+    });
+
+    it('a cashier only reprints what was sold in their own sessions', async () => {
+      await service.reprint('tenant-1', 'order-1', OWN);
+
+      expect(sales.findForReceipt).toHaveBeenCalledWith(
+        'tenant-1',
+        'order-1',
+        'cashier-1',
+      );
     });
 
     it('explains when the sale has no invoice', async () => {
       billing.findReceiptBySaleOrder.mockResolvedValue(null);
 
-      await expect(service.reprint('tenant-1', 'order-1')).rejects.toThrow(
+      await expect(service.reprint('tenant-1', 'order-1', ALL)).rejects.toThrow(
         'La venta no tiene factura emitida',
       );
       expect(eventEmitter.emit).not.toHaveBeenCalledWith(

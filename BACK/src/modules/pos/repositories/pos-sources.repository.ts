@@ -3,6 +3,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 
 export interface PosSalesHistoryFilters {
   terminalId?: string;
+  cashierId?: string;
   from?: Date;
   to?: Date;
 }
@@ -28,9 +29,13 @@ export class PosSourcesRepository {
     };
   }
 
-  findBySession(tenantId: string, posSessionId: string) {
+  findBySession(tenantId: string, posSessionId: string, cashierId?: string) {
     return this.prisma.saleOrder.findMany({
-      where: { tenantId, posSessionId },
+      where: {
+        tenantId,
+        posSessionId,
+        ...(cashierId && { posSession: { cashierId } }),
+      },
       include: this.include,
       orderBy: { createdAt: 'desc' },
     });
@@ -41,8 +46,11 @@ export class PosSourcesRepository {
       where: {
         tenantId,
         channel: 'POS',
-        ...(filters.terminalId && {
-          posSession: { terminalId: filters.terminalId },
+        ...((filters.terminalId || filters.cashierId) && {
+          posSession: {
+            ...(filters.terminalId && { terminalId: filters.terminalId }),
+            ...(filters.cashierId && { cashierId: filters.cashierId }),
+          },
         }),
         ...(filters.from || filters.to
           ? {
@@ -58,9 +66,14 @@ export class PosSourcesRepository {
     });
   }
 
-  findForReceipt(tenantId: string, saleOrderId: string) {
+  findForReceipt(tenantId: string, saleOrderId: string, cashierId?: string) {
     return this.prisma.saleOrder.findFirst({
-      where: { id: saleOrderId, tenantId, channel: 'POS' },
+      where: {
+        id: saleOrderId,
+        tenantId,
+        channel: 'POS',
+        ...(cashierId && { posSession: { cashierId } }),
+      },
       select: {
         id: true,
         salePayments: { select: { paymentMethod: true, amount: true } },

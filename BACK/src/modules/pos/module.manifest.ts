@@ -1,4 +1,5 @@
 import { defineModule } from '../../common/modules/module-manifest';
+import { POS_SESSIONS_SCOPE } from './pos.row-scopes';
 
 export const posManifest = defineModule({
   key: 'pos',
@@ -10,4 +11,5 @@ export const posManifest = defineModule({
   category: 'Punto de Venta',
   depends: ['sales', 'inventory', 'billing'],
   owns: ['PosTerminal', 'PosSession'],
+  rowScopes: [POS_SESSIONS_SCOPE],
 });

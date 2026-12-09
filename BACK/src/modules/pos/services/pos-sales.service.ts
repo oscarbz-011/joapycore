@@ -7,6 +7,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { EventBus } from '../../../common/events/event-bus';
+import type { RowScope } from '../../../common/access/row-scope';
 import { PaymentMethod, Prisma } from '@prisma/client';
 import type { AuditLogEvent } from '../../../audit/audit-log.event';
 import {
@@ -40,6 +41,10 @@ function mainPaymentMethod(
   const main = [...payments].sort((a, b) => b.amount - a.amount)[0];
   return main?.paymentMethod ?? null;
 }
+
+/** El cajero al que se limita la consulta; nadie si ve todo. */
+const cashierOf = (scope: RowScope) =>
+  scope.kind === 'own' ? scope.userId : undefined;
 
 @Injectable()
 export class PosSalesService {
@@ -160,8 +165,18 @@ export class PosSalesService {
    * Reimpresión: siempre sale como copia (RG 27/19, art. 3) y queda en la
    * auditoría. El original solo viaja en la respuesta del cobro.
    */
-  async reprint(tenantId: string, saleOrderId: string, userId?: string) {
-    const receipt = await this.buildReceipt(tenantId, saleOrderId, true);
+  async reprint(
+    tenantId: string,
+    saleOrderId: string,
+    scope: RowScope,
+    userId?: string,
+  ) {
+    const receipt = await this.buildReceipt(
+      tenantId,
+      saleOrderId,
+      true,
+      cashierOf(scope),
+    );
     this.eventEmitter.emit('audit.log', {
       tenantId,
       userId,
@@ -176,8 +191,13 @@ export class PosSalesService {
     tenantId: string,
     saleOrderId: string,
     copy: boolean,
+    cashierId?: string,
   ) {
-    const sale = await this.sources.findForReceipt(tenantId, saleOrderId);
+    const sale = await this.sources.findForReceipt(
+      tenantId,
+      saleOrderId,
+      cashierId,
+    );
     if (!sale?.posSession) throw new NotFoundException('Venta no encontrada');
     const fiscal = await this.billing.findReceiptBySaleOrder(
       tenantId,
@@ -210,11 +230,18 @@ export class PosSalesService {
     };
   }
 
-  listBySession(tenantId: string, sessionId: string) {
-    return this.sources.findBySession(tenantId, sessionId);
+  listBySession(tenantId: string, sessionId: string, scope: RowScope) {
+    return this.sources.findBySession(tenantId, sessionId, cashierOf(scope));
   }
 
-  listHistory(tenantId: string, filters: PosSalesHistoryFilters) {
-    return this.sources.findHistory(tenantId, filters);
+  listHistory(
+    tenantId: string,
+    scope: RowScope,
+    filters: Omit<PosSalesHistoryFilters, 'cashierId'>,
+  ) {
+    return this.sources.findHistory(tenantId, {
+      ...filters,
+      cashierId: cashierOf(scope),
+    });
   }
 }
