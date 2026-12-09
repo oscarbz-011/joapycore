@@ -1,3 +1,4 @@
+import { scopeWhere, type RowScope } from '../../../common/access/row-scope';
 import {
   qty,
   type Quantity,
@@ -30,6 +31,12 @@ export interface ProductFilters {
   salesChannel?: OrderChannel;
   search?: string;
 }
+
+// La sucursal de un movimiento es la de su depósito.
+const movementScope = (scope: RowScope) =>
+  scopeWhere<Prisma.StockMovementWhereInput>(scope, {
+    branch: 'warehouse.branchId',
+  });
 
 @Injectable()
 export class ProductsRepository {
@@ -224,10 +231,12 @@ export class ProductsRepository {
       take?: number;
       skip?: number;
     } = {},
+    scope: RowScope,
   ) {
     return this.prisma.stockMovement.findMany({
       where: {
         tenantId,
+        ...movementScope(scope),
         ...(filters.productId && { productId: filters.productId }),
         ...(filters.warehouseId && { warehouseId: filters.warehouseId }),
         ...(filters.reason && { reason: filters.reason }),
@@ -254,9 +263,11 @@ export class ProductsRepository {
       skip: number;
       take: number;
     },
+    scope: RowScope,
   ) {
     const where: Prisma.StockMovementWhereInput = {
       tenantId,
+      ...movementScope(scope),
       ...(query.productId && { productId: query.productId }),
       ...(query.warehouseId && { warehouseId: query.warehouseId }),
       ...(query.reason && { reason: query.reason }),

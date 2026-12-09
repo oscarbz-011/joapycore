@@ -1,3 +1,4 @@
+import type { RowScope } from '../../../common/access/row-scope';
 import { assertQuantityForUnit } from '../../../common/units/quantity';
 import { DEFAULT_UNIT_CODE } from '../../../common/units/units-of-measure';
 import {
@@ -255,12 +256,20 @@ export class ProductsService {
     return this.productBatchesRepository.findAll(tenantId, filters);
   }
 
-  listMovements(tenantId: string, filters: FilterStockMovementDto) {
-    return this.productsRepository.findMovements(tenantId, filters);
+  listMovements(
+    tenantId: string,
+    filters: FilterStockMovementDto,
+    scope: RowScope,
+  ) {
+    return this.productsRepository.findMovements(tenantId, filters, scope);
   }
 
   /** Una página del historial de movimientos, filtrada y ordenada en la base. */
-  async pageMovements(tenantId: string, query: PageStockMovementsDto) {
+  async pageMovements(
+    tenantId: string,
+    query: PageStockMovementsDto,
+    scope: RowScope,
+  ) {
     const window = pageWindow(query);
     const { items, total } = await this.productsRepository.findMovementsPage(
       tenantId,
@@ -273,6 +282,7 @@ export class ProductsService {
         skip: window.skip,
         take: window.take,
       },
+      scope,
     );
     return paginated(items, total, window);
   }

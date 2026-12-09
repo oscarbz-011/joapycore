@@ -23,9 +23,9 @@ export class StockSourcesRepository {
     });
   }
 
-  findWarehouses(tenantId: string) {
+  findWarehouses(tenantId: string, branchIds?: string[]) {
     return this.prisma.warehouse.findMany({
-      where: { tenantId },
+      where: { tenantId, ...(branchIds && { branchId: { in: branchIds } }) },
       select: { id: true, name: true, isActive: true },
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
     });

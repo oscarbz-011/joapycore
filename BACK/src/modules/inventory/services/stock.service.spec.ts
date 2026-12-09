@@ -18,6 +18,7 @@ const row = (id: string, stockMin: number) => ({
 });
 
 const WAREHOUSES = [{ id: 'wh-1', name: 'Central', isActive: true }];
+const ALL = { kind: 'all' } as const;
 
 describe('StockService', () => {
   const setup = (threshold: number | null) => {
@@ -48,13 +49,18 @@ describe('StockService', () => {
   it('delegates tenant and filters to the stock repository', async () => {
     const { service, repository, alerts, sources } = setup(null);
 
-    await service.findAll('tenant-1', { warehouseId: 'wh-1', search: 'tv' });
+    await service.findAll(
+      'tenant-1',
+      { warehouseId: 'wh-1', search: 'tv' },
+      ALL,
+    );
 
-    expect(sources.findWarehouses).toHaveBeenCalledWith('tenant-1');
+    expect(sources.findWarehouses).toHaveBeenCalledWith('tenant-1', undefined);
     expect(repository.findAll).toHaveBeenCalledWith(
       'tenant-1',
       { warehouseId: 'wh-1', search: 'tv' },
       WAREHOUSES,
+      false,
     );
     expect(alerts.findActiveThreshold).toHaveBeenCalledWith(
       'tenant-1',
@@ -62,10 +68,28 @@ describe('StockService', () => {
     );
   });
 
+  it('counts only the warehouses of the branches the user sees', async () => {
+    const { service, repository, sources } = setup(null);
+
+    await service.findAll(
+      'tenant-1',
+      {},
+      { kind: 'branch', branchIds: ['br-1'] },
+    );
+
+    expect(sources.findWarehouses).toHaveBeenCalledWith('tenant-1', ['br-1']);
+    expect(repository.findAll).toHaveBeenCalledWith(
+      'tenant-1',
+      {},
+      WAREHOUSES,
+      true,
+    );
+  });
+
   it('uses the product minimum first and the stock alert threshold otherwise', async () => {
     const { service } = setup(5);
 
-    const { items } = await service.findAll('tenant-1', {});
+    const { items } = await service.findAll('tenant-1', {}, ALL);
 
     expect(items.map((item) => item.product)).toEqual([
       expect.objectContaining({
@@ -84,7 +108,7 @@ describe('StockService', () => {
   it('has no reorder point without a product minimum or an active alert', async () => {
     const { service } = setup(null);
 
-    const { items } = await service.findAll('tenant-1', {});
+    const { items } = await service.findAll('tenant-1', {}, ALL);
 
     expect(items[1].product).toMatchObject({
       reorderPoint: 0,
