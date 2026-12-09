@@ -1,6 +1,8 @@
 'use client';
 
 import { RequirePermission } from '@/components/require-permission';
+import { branchesApi } from '@/lib/api/branches';
+import { usePermission } from '@/lib/permissions';
 
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { leadTimeLabel, paymentConditionLabel } from '@/lib/suppliers';
@@ -99,6 +101,14 @@ function CreateOrderModal({
 }) {
   const queryClient = useQueryClient();
   const [supplierId, setSupplierId] = useState('');
+  const [branchId, setBranchId] = useState('');
+  const canReadBranches = usePermission('branches:read');
+  const { data: branches = [] } = useQuery({
+    queryKey: ['branches'],
+    queryFn: branchesApi.listBranches,
+    enabled: open && canReadBranches,
+  });
+  const activeBranches = branches.filter((b) => b.isActive);
   const [purchaseType, setPurchaseType] = useState<PurchaseType>('LOCAL');
   const [expectedDate, setExpectedDate] = useState('');
   const [expectedByHand, setExpectedByHand] = useState(false);
@@ -161,6 +171,7 @@ function CreateOrderModal({
         customsRef: customsRef.trim() || undefined,
         notes: notes.trim() || undefined,
         advanceAmount: advance.amount,
+        branchId: branchId || undefined,
         items: toOrderItems(items),
       }),
     onSuccess: () => {
@@ -220,6 +231,28 @@ function CreateOrderModal({
               </Select>
             </div>
           </div>
+
+          {canReadBranches && activeBranches.length > 0 && (
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label>Sucursal</Label>
+                <Select value={branchId || 'none'} onValueChange={(v) => setBranchId(v && v !== 'none' ? v : '')}>
+                  <SelectTrigger className="w-full">
+                    <span className="flex-1 text-left text-sm truncate">
+                      {activeBranches.find((b) => b.id === branchId)?.name ?? '— Sin sucursal —'}
+                    </span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">— Sin sucursal —</SelectItem>
+                    {activeBranches.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Quien ve solo las compras de sus sucursales ve las órdenes de la sucursal elegida.
+                </p>
+              </div>
+            </div>
+          )}
 
           {supplier && (
             <p className="rounded-xl bg-muted/20 px-3 py-2 text-sm text-foreground">

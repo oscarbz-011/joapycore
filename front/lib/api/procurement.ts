@@ -247,6 +247,8 @@ export interface CreatePurchaseOrderPayload {
   notes?: string;
   /** Si se omite, el porcentaje habitual del proveedor. */
   advanceAmount?: number;
+  /** Sucursal para la que se compra; quien ve una sola no la elige. */
+  branchId?: string;
   items: CreatePurchaseOrderItem[];
 }
 
