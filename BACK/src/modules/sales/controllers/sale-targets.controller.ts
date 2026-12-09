@@ -12,9 +12,15 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
-import { Permissions } from '../../../common/decorators/permissions.decorator';
+import {
+  AnyPermission,
+  Permissions,
+} from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
+import type { RowScope } from '../../../common/access/row-scope';
+import { ReadScope } from '../../../common/access/scope.decorator';
+import { SALE_ORDERS_SCOPE, SALES_READ } from '../sales.row-scopes';
 import { UpsertSaleTargetDto } from '../dto/upsert-sale-target.dto';
 import { SaleTargetsService } from '../services/sale-targets.service';
 
@@ -26,7 +32,7 @@ export class SaleTargetsController {
   constructor(private readonly saleTargetsService: SaleTargetsService) {}
 
   @Get('performance')
-  @Permissions('sales:read')
+  @AnyPermission(...SALES_READ)
   @ApiOperation({
     summary: 'Rendimiento de ventas por vendedor para un período',
   })
@@ -34,13 +40,14 @@ export class SaleTargetsController {
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Query('period') period: string,
+    @ReadScope(SALE_ORDERS_SCOPE) scope: RowScope,
   ) {
     const p = period ?? this.currentPeriod();
     const canManage = user.permissions.includes('sales:manage');
     return this.saleTargetsService.getPerformance(
       tenantId,
       p,
-      user.sub,
+      scope,
       canManage,
     );
   }

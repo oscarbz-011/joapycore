@@ -10,7 +10,11 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
-import { Permissions } from '../../../common/decorators/permissions.decorator';
+import {
+  AnyPermission,
+  Permissions,
+} from '../../../common/decorators/permissions.decorator';
+import { NoRowScope } from '../../../common/access/scope.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
 import { RecordBureauCheckDto } from '../dto/record-bureau-check.dto';
@@ -30,7 +34,8 @@ export class CreditBureauController {
   ) {}
 
   @Get('config')
-  @Permissions('sales:read')
+  @AnyPermission('sales:read', 'sales:read:branch', 'sales:read:own')
+  @NoRowScope('configuración del buró')
   @ApiOperation({
     summary: 'Obtener configuración de la integración con buró de crédito',
   })

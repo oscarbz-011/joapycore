@@ -1,5 +1,6 @@
 import { money, sumMoney } from '../../../common/money/money';
 import { Injectable } from '@nestjs/common';
+import { scopeAllows, type RowScope } from '../../../common/access/row-scope';
 import { SaleTargetsRepository } from '../repositories/sale-targets.repository';
 
 interface SellerInfo {
@@ -24,7 +25,7 @@ export class SaleTargetsService {
   async getPerformance(
     tenantId: string,
     period: string,
-    requestingUserId?: string,
+    scope: RowScope,
     canManage = false,
   ) {
     const [year, month] = period.split('-').map(Number);
@@ -38,6 +39,7 @@ export class SaleTargetsService {
 
     // Aggregate actual sales per effective seller (sellerId ?? createdById)
     const sellerActuals = new Map<string, SellerEntry>();
+    const orderTotals: number[] = [];
 
     for (const order of orders) {
       const effectiveSellerId = order.sellerId ?? order.createdById;
@@ -47,6 +49,13 @@ export class SaleTargetsService {
       const orderTotal = sumMoney(
         order.items.map((item) => money(item.unitPrice).mul(item.quantity)),
       ).toNumber();
+      orderTotals.push(orderTotal);
+      // El total de la empresa es de todos; por vendedor, solo lo que ve.
+      const visible = scopeAllows(scope, {
+        branchId: order.branchId,
+        ownerId: effectiveSellerId,
+      });
+      if (!visible) continue;
       const isCash = order.saleType === 'CASH';
 
       const entry = sellerActuals.get(effectiveSellerId);
@@ -76,23 +85,20 @@ export class SaleTargetsService {
     }
 
     const companyTargetRow = targets.find((t) => t.userId === null);
-    const companyActual = sumMoney(
-      [...sellerActuals.values()].map((v) => v.actual),
-    ).toNumber();
+    const companyActual = sumMoney(orderTotals).toNumber();
 
     const sellerTargetMap = new Map(
       targets.filter((t) => t.userId !== null).map((t) => [t.userId!, t]),
     );
 
+    // Por sucursal se listan los vendedores con ventas en ellas, sin las metas.
     const allSellerIds = new Set([
       ...sellerActuals.keys(),
-      ...sellerTargetMap.keys(),
+      ...(scope.kind === 'branch' ? [] : sellerTargetMap.keys()),
     ]);
-
-    // Non-managers only see their own stat
-    const visibleIds = canManage
-      ? [...allSellerIds]
-      : [...allSellerIds].filter((id) => id === requestingUserId);
+    const visibleIds = [...allSellerIds].filter(
+      (id) => scope.kind !== 'own' || id === scope.userId,
+    );
 
     const sellers = visibleIds
       .map((userId) => {

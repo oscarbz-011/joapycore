@@ -123,7 +123,12 @@ describe('SaleTargetsService (PostgreSQL)', () => {
   });
 
   it('counts paid, delivered, confirmed and invoiced sales, and nothing else', async () => {
-    const result = await service.getPerformance(tenantA, PERIOD, seller, true);
+    const result = await service.getPerformance(
+      tenantA,
+      PERIOD,
+      { kind: 'all' },
+      true,
+    );
 
     expect(result.companyActual).toBe(1_500);
     expect(result.sellers).toEqual([
@@ -142,7 +147,7 @@ describe('SaleTargetsService (PostgreSQL)', () => {
     const result = await service.getPerformance(
       tenantB,
       PERIOD,
-      foreignSeller,
+      { kind: 'all' },
       true,
     );
 

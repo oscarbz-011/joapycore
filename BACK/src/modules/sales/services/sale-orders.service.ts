@@ -50,6 +50,8 @@ import { NO_PROSPECT, resolveOrderParty } from '../quote-party.util';
 import { GuarantorsRepository } from '../repositories/guarantors.repository';
 import { SaleOrdersRepository } from '../repositories/sale-orders.repository';
 import { SalesSourcesRepository } from '../repositories/sales-sources.repository';
+import { scopeAllows, type RowScope } from '../../../common/access/row-scope';
+import { SALES_READ } from '../sales.row-scopes';
 import { CreditEvaluationService } from './credit-evaluation.service';
 import type { AuditLogEvent } from '../../../audit/audit-log.event';
 import { OutboxService } from '../../../outbox/outbox.service';
@@ -125,35 +127,42 @@ export class SaleOrdersService implements SalesGateway {
   ) {}
 
   /**
-   * Qué órdenes puede leer el usuario: todas (sales:read), solo presupuestos
-   * (sales:quotes:read) o ninguna.
+   * Qué órdenes puede leer el usuario: pedidos y presupuestos (algún
+   * sales:read), solo presupuestos (sales:quotes:read) o ninguna.
    */
-  readScope(permissions: string[]): 'ALL' | 'QUOTES' {
-    if (permissions.includes('sales:read')) return 'ALL';
+  readableTypes(permissions: string[]): 'ALL' | 'QUOTES' {
+    if (SALES_READ.some((p) => permissions.includes(p))) return 'ALL';
     if (permissions.includes('sales:quotes:read')) return 'QUOTES';
     throw new ForbiddenException('Insufficient permissions');
   }
 
-  findAll(
-    tenantId: string,
-    sellerId?: string,
-    scope: 'ALL' | 'QUOTES' = 'ALL',
-  ) {
+  findAll(tenantId: string, scope: RowScope, types: 'ALL' | 'QUOTES' = 'ALL') {
     return this.saleOrdersRepository.findAll(
       tenantId,
-      sellerId,
-      scope === 'QUOTES' ? 'QUOTE' : undefined,
+      scope,
+      types === 'QUOTES' ? 'QUOTE' : undefined,
     );
+  }
+
+  /** Lo que no ve, tampoco lo toca: fuera de su alcance no existe. */
+  async findOneInScope(tenantId: string, id: string, scope: RowScope) {
+    const order = await this.findOne(tenantId, id);
+    const ownerId = order.sellerId ?? order.createdById;
+    if (!scopeAllows(scope, { branchId: order.branchId, ownerId })) {
+      throw new NotFoundException('Sale order not found');
+    }
+    return order;
   }
 
   async findOneForReader(
     tenantId: string,
     id: string,
-    scope: 'ALL' | 'QUOTES',
+    types: 'ALL' | 'QUOTES',
+    scope: RowScope,
   ) {
-    const order = await this.findOne(tenantId, id);
+    const order = await this.findOneInScope(tenantId, id, scope);
     // Sin sales:read, una orden que no es presupuesto se trata como inexistente.
-    if (scope === 'QUOTES' && order.orderType !== 'QUOTE') {
+    if (types === 'QUOTES' && order.orderType !== 'QUOTE') {
       throw new NotFoundException('Pedido no encontrado');
     }
     return order;

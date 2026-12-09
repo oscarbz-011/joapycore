@@ -15,9 +15,11 @@ import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentTenant } from '../../common/decorators/current-tenant.decorator';
 import {
+  AnyPermission,
   Authenticated,
   Permissions,
 } from '../../common/decorators/permissions.decorator';
+import { NoRowScope } from '../../common/access/scope.decorator';
 import { CreateCreditPlanDto } from '../dto/create-credit-plan.dto';
 import { CreateInterestComponentDto } from '../dto/create-interest-component.dto';
 import { ToggleTenantModuleDto } from '../dto/toggle-tenant-module.dto';
@@ -143,7 +145,8 @@ export class TenantsController {
   // ─── Credit config ────────────────────────────────────────────────────────
 
   @Get('credit')
-  @Permissions('sales:read')
+  @AnyPermission('sales:read', 'sales:read:branch', 'sales:read:own')
+  @NoRowScope('configuración de crédito')
   @ApiOperation({ summary: 'Get the credit configuration with all plans' })
   getCreditConfig(@CurrentTenant() tenantId: string) {
     return this.creditConfigService.get(tenantId);
@@ -237,7 +240,8 @@ export class TenantsController {
   // ─── Sales config ─────────────────────────────────────────────────────────
 
   @Get('sales-config')
-  @Permissions('sales:read')
+  @AnyPermission('sales:read', 'sales:read:branch', 'sales:read:own')
+  @NoRowScope('configuración de ventas')
   @ApiOperation({
     summary: 'Get the sales sub-feature configuration (combos, etc.)',
   })

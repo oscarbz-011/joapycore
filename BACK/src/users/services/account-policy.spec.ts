@@ -24,8 +24,10 @@ describe('AccountPolicy', () => {
     admin: access(['users:read', 'users:update', 'sales:read']),
     seller: access(['sales:read']),
     accountant: access(['sales:read', 'reports:read']),
+    ownSeller: access(['sales:read:own']),
+    zoneAdmin: access(['users:update', 'sales:read:branch']),
   };
-  let users: { findById: jest.Mock };
+  let users: { findById: jest.Mock; findVisibleBranchIds: jest.Mock };
   let roles: { findManyByIds: jest.Mock };
   let policy: AccountPolicy;
 
@@ -34,6 +36,7 @@ describe('AccountPolicy', () => {
       findById: jest.fn((tenantId: string, id: string) =>
         Promise.resolve(tenantId === 'tenant-1' && people[id] ? { id } : null),
       ),
+      findVisibleBranchIds: jest.fn().mockResolvedValue(['b1', 'b2']),
     };
     roles = { findManyByIds: jest.fn() };
     policy = new AccountPolicy(
@@ -41,6 +44,41 @@ describe('AccountPolicy', () => {
       users as never,
       roles as never,
     );
+  });
+
+  describe('narrower read scopes', () => {
+    it('counts seeing everything as covering seeing only one’s own', async () => {
+      await expect(
+        policy.assertCanManage('tenant-1', 'admin', 'ownSeller'),
+      ).resolves.toEqual({ id: 'ownSeller' });
+      await expect(
+        policy.assertCanGrant('admin', ['sales:read:branch', 'sales:read:own']),
+      ).resolves.toBeUndefined();
+    });
+
+    it('does not let a narrower scope grant a wider one', async () => {
+      await expect(
+        policy.assertCanGrant('zoneAdmin', ['sales:read']),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('assertCanGrantBranches', () => {
+    it('lets who sees everything give any branch', async () => {
+      await expect(
+        policy.assertCanGrantBranches('admin', ['b9']),
+      ).resolves.toBeUndefined();
+      expect(users.findVisibleBranchIds).not.toHaveBeenCalled();
+    });
+
+    it('limits who sees only some branches to those', async () => {
+      await expect(
+        policy.assertCanGrantBranches('zoneAdmin', ['b2']),
+      ).resolves.toBeUndefined();
+      await expect(
+        policy.assertCanGrantBranches('zoneAdmin', ['b2', 'b9']),
+      ).rejects.toThrow('No podés dar acceso a sucursales que vos no ves');
+    });
   });
 
   describe('assertCanManage', () => {

@@ -2,6 +2,7 @@ import {
   createParamDecorator,
   ExecutionContext,
   ForbiddenException,
+  SetMetadata,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { JwtPayload } from '../types/jwt-payload.interface';
@@ -42,3 +43,9 @@ export const ReadScope = (rule: RowScopeRule) =>
  */
 export const ActScope = (rule: RowScopeRule, whenNone: 'own' | 'all') =>
   scopeParam({ rule, whenNone });
+
+export const NO_ROW_SCOPE_KEY = 'noRowScope';
+
+/** La ruta no devuelve registros de nadie: configuración, catálogos. */
+export const NoRowScope = (reason: string) =>
+  SetMetadata(NO_ROW_SCOPE_KEY, reason);

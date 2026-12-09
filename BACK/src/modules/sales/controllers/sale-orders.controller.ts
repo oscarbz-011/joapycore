@@ -17,6 +17,9 @@ import {
 } from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
+import type { RowScope } from '../../../common/access/row-scope';
+import { ActScope } from '../../../common/access/scope.decorator';
+import { SALE_ORDERS_SCOPE, SALES_READ } from '../sales.row-scopes';
 import { AdjustOrderDto } from '../dto/adjust-order.dto';
 import { CollectPaymentDto } from '../dto/collect-payment.dto';
 import { CreateGuarantorDto } from '../dto/create-guarantor.dto';
@@ -38,15 +41,17 @@ export class SaleOrdersController {
 
   // Con solo sales:quotes:read se listan únicamente los presupuestos.
   @Get()
-  @AnyPermission('sales:read', 'sales:quotes:read')
+  @AnyPermission(...SALES_READ, 'sales:quotes:read')
   @ApiOperation({ summary: 'Listar órdenes de venta' })
-  findAll(@CurrentTenant() tenantId: string, @CurrentUser() user: JwtPayload) {
-    const canManage = user.permissions.includes('sales:manage');
-    const sellerId = canManage ? undefined : user.sub;
+  findAll(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
+  ) {
     return this.saleOrdersService.findAll(
       tenantId,
-      sellerId,
-      this.saleOrdersService.readScope(user.permissions),
+      scope,
+      this.saleOrdersService.readableTypes(user.permissions),
     );
   }
 
@@ -60,17 +65,19 @@ export class SaleOrdersController {
   }
 
   @Get(':id')
-  @AnyPermission('sales:read', 'sales:quotes:read')
+  @AnyPermission(...SALES_READ, 'sales:quotes:read')
   @ApiOperation({ summary: 'Obtener orden de venta por ID' })
   findOne(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
     return this.saleOrdersService.findOneForReader(
       tenantId,
       id,
-      this.saleOrdersService.readScope(user.permissions),
+      this.saleOrdersService.readableTypes(user.permissions),
+      scope,
     );
   }
 
@@ -99,11 +106,13 @@ export class SaleOrdersController {
   @ApiOperation({
     summary: 'Confirmar orden de venta (ajusta stock y genera factura)',
   })
-  confirm(
+  async confirm(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.confirm(tenantId, id, user.sub);
   }
 
@@ -111,11 +120,13 @@ export class SaleOrdersController {
   @HttpCode(HttpStatus.OK)
   @Permissions('sales:cancel')
   @ApiOperation({ summary: 'Cancelar orden de venta' })
-  cancel(
+  async cancel(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.cancel(tenantId, id, user.sub);
   }
 
@@ -185,12 +196,14 @@ export class SaleOrdersController {
   @ApiOperation({
     summary: 'Agregar un garante a un pedido que necesita ajustes',
   })
-  addGuarantor(
+  async addGuarantor(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: CreateGuarantorDto,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.addGuarantor(tenantId, id, dto, user.sub);
   }
 
@@ -200,12 +213,14 @@ export class SaleOrdersController {
     summary:
       'Cambiar ítems y/o plan de cuotas de un pedido que necesita ajustes',
   })
-  adjust(
+  async adjust(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: AdjustOrderDto,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.adjustOrder(tenantId, id, dto, user.sub);
   }
 
@@ -216,11 +231,13 @@ export class SaleOrdersController {
     summary:
       'Reenviar a evaluación un pedido que necesitaba ajustes, una vez resueltos',
   })
-  resubmit(
+  async resubmit(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.resubmitForApproval(tenantId, id, user.sub);
   }
 
@@ -246,11 +263,13 @@ export class SaleOrdersController {
   @HttpCode(HttpStatus.OK)
   @Permissions('sales:quotes:manage')
   @ApiOperation({ summary: 'Regenerar el PDF faltante de un presupuesto' })
-  retryQuotePdf(
+  async retryQuotePdf(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.retryQuotePdf(tenantId, id, user.sub);
   }
 
@@ -258,12 +277,14 @@ export class SaleOrdersController {
   @HttpCode(HttpStatus.OK)
   @Permissions('sales:quotes:manage')
   @ApiOperation({ summary: 'Convertir presupuesto (QUOTE) en pedido real' })
-  convertQuote(
+  async convertQuote(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: ConvertQuoteDto,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.convertQuoteToOrder(
       tenantId,
       id,
@@ -278,11 +299,13 @@ export class SaleOrdersController {
   @ApiOperation({
     summary: 'Marcar pedido como entregado (CONFIRMED → DELIVERED)',
   })
-  deliver(
+  async deliver(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.deliver(tenantId, id, user.sub);
   }
 
@@ -293,12 +316,14 @@ export class SaleOrdersController {
     summary:
       'Registrar cobro de una venta al contado (PENDING → PAYMENT_RECEIVED)',
   })
-  collectPayment(
+  async collectPayment(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: CollectPaymentDto,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.collectPayment(tenantId, id, dto, user.sub);
   }
 
@@ -308,12 +333,14 @@ export class SaleOrdersController {
   @ApiOperation({
     summary: 'Registrar entrega inicial (pie) de una venta a crédito aprobada',
   })
-  registerDownPayment(
+  async registerDownPayment(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: RegisterDownPaymentDto,
+    @ActScope(SALE_ORDERS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.saleOrdersService.findOneInScope(tenantId, id, scope);
     return this.saleOrdersService.registerDownPayment(
       tenantId,
       id,

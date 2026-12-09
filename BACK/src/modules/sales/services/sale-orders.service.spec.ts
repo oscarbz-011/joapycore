@@ -270,31 +270,33 @@ describe('SaleOrdersService', () => {
 
   // ── findAll ────────────────────────────────────────────────────────────────
 
-  describe('readScope', () => {
-    it('lets sales:read see every order', () => {
-      expect(service.readScope(['sales:read', 'sales:quotes:read'])).toBe(
-        'ALL',
-      );
+  describe('readableTypes', () => {
+    it('lets any sales read permission see orders and quotes', () => {
+      for (const p of ['sales:read', 'sales:read:branch', 'sales:read:own']) {
+        expect(service.readableTypes([p])).toBe('ALL');
+      }
     });
 
     it('limits sales:quotes:read to quotes', () => {
-      expect(service.readScope(['sales:quotes:read'])).toBe('QUOTES');
+      expect(service.readableTypes(['sales:quotes:read'])).toBe('QUOTES');
     });
 
     it('rejects users without either permission', () => {
-      expect(() => service.readScope(['billing:read'])).toThrow(
+      expect(() => service.readableTypes(['billing:read'])).toThrow(
         ForbiddenException,
       );
     });
   });
 
   describe('findOneForReader', () => {
+    const all = { kind: 'all' } as const;
+
     it('hides non-quote orders from quote-only readers', async () => {
       saleOrdersRepository.findById.mockResolvedValue(
         makeOrder({ orderType: 'STANDARD' }),
       );
       await expect(
-        service.findOneForReader('tenant-1', 'order-1', 'QUOTES'),
+        service.findOneForReader('tenant-1', 'order-1', 'QUOTES', all),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
@@ -303,38 +305,70 @@ describe('SaleOrdersService', () => {
         makeOrder({ orderType: 'QUOTE' }),
       );
       await expect(
-        service.findOneForReader('tenant-1', 'order-1', 'QUOTES'),
+        service.findOneForReader('tenant-1', 'order-1', 'QUOTES', all),
       ).resolves.toMatchObject({ orderType: 'QUOTE' });
     });
 
     it('filters the list to quotes for quote-only readers', async () => {
       saleOrdersRepository.findAll.mockResolvedValue([]);
-      await service.findAll('tenant-1', 'user-1', 'QUOTES');
+      await service.findAll('tenant-1', all, 'QUOTES');
       expect(saleOrdersRepository.findAll).toHaveBeenCalledWith(
         'tenant-1',
-        'user-1',
+        all,
         'QUOTE',
       );
     });
   });
 
-  describe('findAll', () => {
-    it('delegates to repository without seller filter for managers', async () => {
-      saleOrdersRepository.findAll.mockResolvedValue([makeOrder()]);
-      await service.findAll('tenant-1');
-      expect(saleOrdersRepository.findAll).toHaveBeenCalledWith(
-        'tenant-1',
-        undefined,
-        undefined,
+  describe('findOneInScope', () => {
+    it('hides another seller’s order from who only sees their own', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ sellerId: 'seller-2', createdById: 'user-1' }),
       );
+      await expect(
+        service.findOneInScope('tenant-1', 'order-1', {
+          kind: 'own',
+          userId: 'user-1',
+        }),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('passes sellerId filter for non-managers', async () => {
+    it('takes who loaded an order without seller as its owner', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ sellerId: null, createdById: 'user-1' }),
+      );
+      await expect(
+        service.findOneInScope('tenant-1', 'order-1', {
+          kind: 'own',
+          userId: 'user-1',
+        }),
+      ).resolves.toBeDefined();
+    });
+
+    it('shows only orders of the user’s branches', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ branchId: 'branch-2' }),
+      );
+      const branch = (ids: string[]) =>
+        service.findOneInScope('tenant-1', 'order-1', {
+          kind: 'branch',
+          branchIds: ids,
+        });
+      await expect(branch(['branch-1'])).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(branch(['branch-1', 'branch-2'])).resolves.toBeDefined();
+    });
+  });
+
+  describe('findAll', () => {
+    it('passes the scope to the repository', async () => {
+      const own = { kind: 'own', userId: 'user-42' } as const;
       saleOrdersRepository.findAll.mockResolvedValue([makeOrder()]);
-      await service.findAll('tenant-1', 'user-42');
+      await service.findAll('tenant-1', own);
       expect(saleOrdersRepository.findAll).toHaveBeenCalledWith(
         'tenant-1',
-        'user-42',
+        own,
         undefined,
       );
     });

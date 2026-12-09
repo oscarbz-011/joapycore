@@ -7,7 +7,7 @@ import {
 } from '../guards/controller-routes.testing';
 import { MODULE_REGISTRY } from '../modules/module-registry';
 import type { RowScopeRule } from './row-scope';
-import type { ScopeParam } from './scope.decorator';
+import { NO_ROW_SCOPE_KEY, type ScopeParam } from './scope.decorator';
 
 const RULES = MODULE_REGISTRY.flatMap((m) => m.rowScopes ?? []);
 
@@ -44,6 +44,7 @@ describe('alcance de filas en los endpoints', () => {
     const unscoped = routes.flatMap((route) => {
       const access = resolveAccessRule(route.handler, route.controller);
       if (!access || !('permissions' in access)) return [];
+      if (Reflect.getMetadata(NO_ROW_SCOPE_KEY, route.handler)) return [];
       const params = scopeParams(route);
       return access.permissions
         .filter((p) => narrower.has(p))
