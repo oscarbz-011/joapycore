@@ -35,6 +35,12 @@ export class ProcurementSourcesRepository {
     });
   }
 
+  branchExists(tenantId: string, id: string) {
+    return this.prisma.branch
+      .count({ where: { tenantId, id, isActive: true } })
+      .then((count) => count > 0);
+  }
+
   findWarehouse(tenantId: string, id: string) {
     return this.prisma.warehouse.findFirst({
       where: { tenantId, id },

@@ -9,6 +9,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { EventBus } from '../../../common/events/event-bus';
+import { scopeAllows, type RowScope } from '../../../common/access/row-scope';
 import { ProductStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { OutboxService } from '../../../outbox/outbox.service';
@@ -39,6 +40,15 @@ export class PurchaseReceiptsService {
       id,
     );
     if (!receipt) throw new NotFoundException('Purchase receipt not found');
+    return receipt;
+  }
+
+  /** Lo que no ve, tampoco lo toca: fuera de su alcance no existe. */
+  async findOneInScope(tenantId: string, id: string, scope: RowScope) {
+    const receipt = await this.findOne(tenantId, id);
+    if (!scopeAllows(scope, { branchId: receipt.purchaseOrder.branchId })) {
+      throw new NotFoundException('Purchase receipt not found');
+    }
     return receipt;
   }
 

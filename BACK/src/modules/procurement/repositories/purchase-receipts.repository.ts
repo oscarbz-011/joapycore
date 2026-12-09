@@ -8,6 +8,7 @@ const WITH_RELATIONS = {
     include: { product: { select: { id: true, name: true, model: true } } },
   },
   warehouse: { select: { id: true, name: true } },
+  purchaseOrder: { select: { branchId: true } },
   createdBy: { select: { id: true, firstName: true, lastName: true } },
 } as const;
 

@@ -96,6 +96,30 @@ describe('PurchaseReceiptsService', () => {
     );
   });
 
+  describe('findOneInScope', () => {
+    const SCOPE = { kind: 'branch' as const, branchIds: ['br-1'] };
+
+    it('opens a receipt of an order of a branch the user sees', async () => {
+      purchaseReceiptsRepository.findById.mockResolvedValue({
+        id: 'receipt-1',
+        purchaseOrder: { branchId: 'br-1' },
+      });
+      await expect(
+        service.findOneInScope('tenant-1', 'receipt-1', SCOPE),
+      ).resolves.toMatchObject({ id: 'receipt-1' });
+    });
+
+    it('hides a receipt of an order of another branch', async () => {
+      purchaseReceiptsRepository.findById.mockResolvedValue({
+        id: 'receipt-1',
+        purchaseOrder: { branchId: 'br-9' },
+      });
+      await expect(
+        service.findOneInScope('tenant-1', 'receipt-1', SCOPE),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   it('throws UnprocessableEntityException when order is not CONFIRMED/PARTIALLY_RECEIVED', async () => {
     purchaseOrdersRepository.findById.mockResolvedValue(
       makeOrder({ status: 'PENDING' }),

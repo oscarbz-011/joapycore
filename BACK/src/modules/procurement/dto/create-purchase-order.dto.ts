@@ -77,6 +77,14 @@ export class CreatePurchaseOrderDto {
 
   @ApiPropertyOptional({
     description:
+      'Sucursal para la que se compra. Quien ve una sola sucursal no necesita elegirla',
+  })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
+  @ApiPropertyOptional({
+    description:
       'Anticipo que pide esta orden antes de despachar. Si se omite, el porcentaje habitual del proveedor',
   })
   @IsOptional()
