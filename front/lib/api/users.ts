@@ -14,6 +14,9 @@ export interface UserResponse {
   tenantId: string;
   roles: Array<{ id: string; name: string; isSystem: boolean }>;
   extraPermissions: string[];
+  branchId: string | null;
+  /** Además de la suya, para los permisos "mi sucursal". */
+  visibleBranchIds: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -138,4 +141,7 @@ export const usersApi = {
 
   setExtraPermissions: (id: string, permissions: string[]): Promise<UserResponse> =>
     apiClient.put(`/users/${id}/permissions`, { permissions }).then((r) => r.data),
+
+  setVisibleBranches: (id: string, branchIds: string[]): Promise<UserResponse> =>
+    apiClient.put(`/users/${id}/branches`, { branchIds }).then((r) => r.data),
 };

@@ -1,4 +1,5 @@
 import { Monitor } from 'lucide-react';
+import { readPermissions } from '@/lib/row-scopes';
 import type { FrontModuleManifest } from '../types';
 
 export const posManifest: FrontModuleManifest = {
@@ -17,7 +18,7 @@ export const posManifest: FrontModuleManifest = {
   ],
   routes: [
     { prefix: '/dashboard/pos', anyPermission: ['pos:sell'] },
-    { prefix: '/dashboard/pos/history', anyPermission: ['pos:session:manage'] },
+    { prefix: '/dashboard/pos/history', anyPermission: readPermissions('pos:session:manage') },
     { prefix: '/dashboard/settings/pos-terminals', anyPermission: ['pos:terminals:manage'] },
   ],
 };

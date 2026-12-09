@@ -42,17 +42,22 @@ describe("findRouteRule", () => {
   });
 
   it.each([
-    ['/dashboard/inventory/products', 'inventory:products:read'],
-    ['/dashboard/inventory/stock', 'inventory:products:read'],
-    ['/dashboard/inventory/categories', 'inventory:categories:read'],
-    ['/dashboard/inventory/brands', 'inventory:brands:read'],
-    ['/dashboard/inventory/movements', 'inventory:movements:read'],
-    ['/dashboard/inventory/stock-entries/initial', 'inventory:movements:create'],
-  ])('protects %s with its specific permission', (path, permission) => {
-    expect(findRouteRule(path)?.anyPermission).toEqual([permission]);
-    expect(checkRouteAccess(path, ['inventory'], [permission]).allowed).toBe(
-      true,
-    );
+    ['/dashboard/inventory/products', ['inventory:products:read']],
+    ['/dashboard/inventory/stock', ['inventory:stock:read', 'inventory:stock:read:branch']],
+    ['/dashboard/inventory/categories', ['inventory:categories:read']],
+    ['/dashboard/inventory/brands', ['inventory:brands:read']],
+    [
+      '/dashboard/inventory/movements',
+      ['inventory:movements:read', 'inventory:movements:read:branch'],
+    ],
+    ['/dashboard/inventory/stock-entries/initial', ['inventory:movements:create']],
+  ])('protects %s with its specific permissions', (path, permissions) => {
+    expect(findRouteRule(path)?.anyPermission).toEqual(permissions);
+    for (const permission of permissions) {
+      expect(checkRouteAccess(path, ['inventory'], [permission]).allowed).toBe(
+        true,
+      );
+    }
     expect(checkRouteAccess(path, ['inventory'], [])).toEqual({
       allowed: false,
       reason: 'permission',
@@ -130,9 +135,22 @@ describe("checkRouteAccess", () => {
       checkRouteAccess(
         "/dashboard/inventory/stock",
         ["inventory"],
-        ["inventory:products:read"],
+        ["inventory:stock:read:branch"],
       ).allowed,
     ).toBe(true);
+  });
+
+  it.each([
+    ["/dashboard/sales", "sales", "sales:read:own"],
+    ["/dashboard/sales", "sales", "sales:read:branch"],
+    ["/dashboard/cobranzas", "collections", "collections:read:own"],
+    ["/dashboard/logistics", "logistics", "logistics:read:own"],
+    ["/dashboard/pos/history", "pos", "pos:session:read:own"],
+    ["/dashboard/procurement", "procurement", "procurement:read:branch"],
+    ["/dashboard/inventory/movements", "inventory", "inventory:movements:read:branch"],
+    ["/dashboard/hr", "hr", "hr:read:branch"],
+  ])("opens %s with the narrower read %s", (path, module, permission) => {
+    expect(checkRouteAccess(path, [module], [permission]).allowed).toBe(true);
   });
 
   it("protects the legacy email redirect with Communications access", () => {
