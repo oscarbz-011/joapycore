@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PERMISSIONS } from '../../common/constants/permissions.constant';
+import { MODULE_REGISTRY } from '../../common/modules/module-registry';
 import { RolesRepository } from '../repositories/roles.repository';
 import { UsersRepository } from '../repositories/users.repository';
 import {
@@ -18,6 +19,17 @@ interface RoleWithPermissions {
 }
 
 const CATALOG = new Set<string>(PERMISSIONS);
+const ROW_SCOPES = MODULE_REGISTRY.flatMap((m) => m.rowScopes ?? []);
+
+// Ver todo incluye ver lo de las sucursales y lo propio.
+function withNarrowerScopes(permissions: string[]): Set<string> {
+  const held = new Set(permissions);
+  for (const { all, branch, own } of ROW_SCOPES) {
+    if (held.has(all)) [branch, own].forEach((p) => p && held.add(p));
+    if (branch && own && held.has(branch)) held.add(own);
+  }
+  return held;
+}
 
 export function rolePermissionKeys(role: RoleWithPermissions): string[] {
   return role.rolePermissions.map((rp) => rp.permission.key);
@@ -114,9 +126,35 @@ export class AccountPolicy {
   }
 
   // Un permiso que ya salió del catálogo no habilita nada: no cuenta.
+  /**
+   * Sumar sucursales amplía lo que ve con "mi sucursal": quien tiene algún
+   * alcance limitado solo da las que él mismo ve.
+   */
+  async assertCanGrantBranches(
+    actorId: string,
+    branchIds: string[],
+  ): Promise<void> {
+    if (branchIds.length === 0) return;
+    const actor = await this.resolver.resolve(actorId);
+    if (actor.isOwner) return;
+    const held = new Set(actor.permissions);
+    const limited = ROW_SCOPES.some(
+      (rule) =>
+        !held.has(rule.all) &&
+        [rule.branch, rule.own].some((p) => p !== undefined && held.has(p)),
+    );
+    if (!limited) return;
+    const visible = await this.usersRepository.findVisibleBranchIds(actorId);
+    if (branchIds.some((id) => !visible.includes(id))) {
+      throw new ForbiddenException(
+        'No podés dar acceso a sucursales que vos no ves',
+      );
+    }
+  }
+
   private exceeds(actor: ResolvedAccess, permissions: string[]): boolean {
     if (actor.isOwner) return false;
-    const held = new Set(actor.permissions);
+    const held = withNarrowerScopes(actor.permissions);
     return permissions.some((key) => CATALOG.has(key) && !held.has(key));
   }
 }

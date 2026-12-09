@@ -15,6 +15,10 @@
 //   aceptable como catch-all de escritura cuando no hace falta esa
 //   distinción.
 //
+// - `<permiso de lectura>:branch` y `:own` dan menos que el de lectura:
+//   solo lo de las sucursales del usuario o solo lo suyo. Cada módulo los
+//   declara en `rowScopes` de su manifiesto (ver common/access/row-scope.ts).
+//
 // Cada permiso nuevo acá también necesita su entrada en
 // `front/lib/permissions.ts` (PERMISSION_GROUPS) para que sea asignable
 // desde la UI de Roles/Usuarios — si no aparece ahí, existe en el backend
@@ -51,6 +55,9 @@ export const PERMISSIONS = [
   'inventory:brands:read',
   'inventory:brands:manage',
   'inventory:movements:read',
+  'inventory:movements:read:branch',
+  'inventory:stock:read',
+  'inventory:stock:read:branch',
   'inventory:movements:create',
   // Customers & Suppliers
   'customers:read',
@@ -66,6 +73,7 @@ export const PERMISSIONS = [
   'production:orders:manage',
   // Procurement
   'procurement:read',
+  'procurement:read:branch',
   'procurement:create',
   'procurement:update',
   'procurement:receive',
@@ -74,6 +82,8 @@ export const PERMISSIONS = [
   'procurement:payables:approve',
   // Sales
   'sales:read',
+  'sales:read:branch',
+  'sales:read:own',
   'sales:create',
   'sales:update',
   'sales:cancel',
@@ -125,12 +135,14 @@ export const PERMISSIONS = [
   'finance:advance:manage',
   // Logistics
   'logistics:read',
+  'logistics:read:own',
   'logistics:manage',
   'logistics:assign',
   'logistics:authorize',
   'logistics:track',
   // Collections
   'collections:read',
+  'collections:read:own',
   'collections:manage',
   'collections:collect',
   // Reports
@@ -140,6 +152,7 @@ export const PERMISSIONS = [
   'sifen:manage',
   // HR
   'hr:read',
+  'hr:read:branch',
   'hr:employees:create',
   'hr:employees:update',
   'hr:employees:terminate',
@@ -152,6 +165,7 @@ export const PERMISSIONS = [
   'pos:session:open',
   'pos:session:close',
   'pos:session:manage',
+  'pos:session:read:own',
   'pos:sell',
 ] as const;
 

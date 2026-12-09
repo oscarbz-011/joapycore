@@ -39,6 +39,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         'La sesión fue cerrada. Iniciá sesión de nuevo.',
       );
     }
-    return { ...payload, roles: state.roles, permissions: state.permissions };
+    return {
+      ...payload,
+      roles: state.roles,
+      permissions: state.permissions,
+      branchIds: state.branchIds,
+    };
   }
 }

@@ -46,6 +46,7 @@ function makeUser(overrides = {}) {
 describe('UsersService', () => {
   let service: UsersService;
   let eventEmitter: { emit: jest.Mock };
+  let branchSources: { countInTenant: jest.Mock };
   let usersRepository: {
     findAll: jest.Mock;
     findById: jest.Mock;
@@ -58,6 +59,7 @@ describe('UsersService', () => {
     update: jest.Mock;
     setRoles: jest.Mock;
     setPermissions: jest.Mock;
+    setVisibleBranches: jest.Mock;
     generateUniqueUsername: jest.Mock;
   };
   let rolesRepository: {
@@ -77,6 +79,7 @@ describe('UsersService', () => {
     assertNotSelf: jest.Mock;
     assertNotOwner: jest.Mock;
     assertCanGrant: jest.Mock;
+    assertCanGrantBranches: jest.Mock;
   };
 
   beforeEach(() => {
@@ -92,6 +95,7 @@ describe('UsersService', () => {
       update: jest.fn().mockResolvedValue(1),
       setRoles: jest.fn(),
       setPermissions: jest.fn(),
+      setVisibleBranches: jest.fn(),
       generateUniqueUsername: jest.fn().mockResolvedValue('john.doe'),
     };
     rolesRepository = {
@@ -116,14 +120,17 @@ describe('UsersService', () => {
       }),
       assertNotOwner: jest.fn(),
       assertCanGrant: jest.fn(),
+      assertCanGrantBranches: jest.fn(),
     };
     eventEmitter = { emit: jest.fn() };
+    branchSources = { countInTenant: jest.fn() };
     service = new UsersService(
       usersRepository as any,
       rolesRepository as any,
       eventEmitter as any,
       policy as any,
       mailer as any,
+      branchSources as any,
     );
   });
 
@@ -890,6 +897,67 @@ describe('UsersService', () => {
           'invalid:key',
         ]),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('setVisibleBranches', () => {
+    const withBranches = () =>
+      makeUser({ visibleBranches: [{ branchId: 'b1' }] });
+
+    it('lets nobody widen their own branches', async () => {
+      await expect(
+        service.setVisibleBranches('tenant-1', 'user-1', 'user-1', ['b2']),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(usersRepository.setVisibleBranches).not.toHaveBeenCalled();
+    });
+
+    it('rejects a branch outside the company', async () => {
+      usersRepository.findById.mockResolvedValue(withBranches());
+      branchSources.countInTenant.mockResolvedValue(1);
+
+      await expect(
+        service.setVisibleBranches('tenant-1', 'actor-1', 'user-1', [
+          'b1',
+          'other-company',
+        ]),
+      ).rejects.toThrow('Alguna de las sucursales no existe');
+      expect(branchSources.countInTenant).toHaveBeenCalledWith('tenant-1', [
+        'b1',
+        'other-company',
+      ]);
+    });
+
+    it('checks only the added branches and logs the change', async () => {
+      usersRepository.findById.mockResolvedValue(withBranches());
+      branchSources.countInTenant.mockResolvedValue(2);
+
+      await service.setVisibleBranches('tenant-1', 'actor-1', 'user-1', [
+        'b1',
+        'b2',
+      ]);
+
+      expect(policy.assertCanGrantBranches).toHaveBeenCalledWith('actor-1', [
+        'b2',
+      ]);
+      expect(usersRepository.setVisibleBranches).toHaveBeenCalledWith(
+        'tenant-1',
+        'user-1',
+        ['b1', 'b2'],
+      );
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        'auth.session.invalidate',
+        {
+          userId: 'user-1',
+        },
+      );
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        'audit.log',
+        expect.objectContaining({
+          action: 'user.branches_changed',
+          before: { branchIds: ['b1'] },
+          after: { branchIds: ['b1', 'b2'] },
+        }),
+      );
     });
   });
 });

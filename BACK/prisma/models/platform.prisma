@@ -215,6 +215,7 @@ model User {
   branch                         Branch?                     @relation(fields: [branchId], references: [id])
   userRoles                      UserRole[]
   userPermissions                UserPermission[]
+  visibleBranches                UserBranch[]
   refreshTokens                  RefreshToken[]
   employee                       Employee?
   auditLogs                      AuditLog[]
@@ -251,6 +252,22 @@ model User {
 
   @@index([tenantId])
   @@map("users")
+}
+
+// Sucursales que el usuario ve con un alcance "mi sucursal", además de la suya.
+model UserBranch {
+  tenantId  String   @map("tenant_id")
+  userId    String   @map("user_id")
+  branchId  String   @map("branch_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([userId, branchId])
+  @@index([branchId])
+  @@index([tenantId])
+  @@map("user_branches")
 }
 
 model UserPermission {

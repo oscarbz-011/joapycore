@@ -7,6 +7,7 @@ import {
   Permissions,
 } from '../../common/decorators/permissions.decorator';
 import type { JwtPayload } from '../../common/types/jwt-payload.interface';
+import { AssignBranchesDto } from '../dto/assign-branches.dto';
 import { AssignPermissionsDto } from '../dto/assign-permissions.dto';
 import { AssignUserRolesDto } from '../dto/assign-user-roles.dto';
 import { ChangeEmailDto } from '../dto/change-email.dto';
@@ -179,6 +180,25 @@ export class UsersController {
       user.sub,
       id,
       dto.permissions,
+    );
+  }
+
+  @Put(':id/branches')
+  @Permissions('users:update')
+  @ApiOperation({
+    summary: 'Sucursales que el usuario ve con un alcance "mi sucursal"',
+  })
+  setVisibleBranches(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: AssignBranchesDto,
+  ) {
+    return this.usersService.setVisibleBranches(
+      tenantId,
+      user.sub,
+      id,
+      dto.branchIds,
     );
   }
 }
