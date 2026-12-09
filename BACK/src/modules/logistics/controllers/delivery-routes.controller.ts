@@ -18,6 +18,9 @@ import {
 } from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
+import type { RowScope } from '../../../common/access/row-scope';
+import { ReadScope } from '../../../common/access/scope.decorator';
+import { LOGISTICS_READ, LOGISTICS_SCOPE } from '../logistics.row-scopes';
 import {
   AddRouteDeliveryDto,
   CustomerCheckpointDto,
@@ -50,15 +53,16 @@ export class DeliveryRoutesController {
   ) {}
 
   @Get()
-  @Permissions('logistics:read')
+  @AnyPermission(...LOGISTICS_READ)
   @ApiOperation({
     summary: 'Rutas de entrega, de la más reciente a la más vieja',
   })
   list(
     @CurrentTenant() tenantId: string,
     @Query() query: ListDeliveryRoutesDto,
+    @ReadScope(LOGISTICS_SCOPE) scope: RowScope,
   ) {
-    return this.service.list(tenantId, query);
+    return this.service.list(tenantId, query, scope);
   }
 
   // Las rutas literales van antes de las de :id.
@@ -109,10 +113,14 @@ export class DeliveryRoutesController {
   }
 
   @Get(':id')
-  @Permissions('logistics:read')
+  @AnyPermission(...LOGISTICS_READ)
   @ApiOperation({ summary: 'Una ruta con sus paradas y su historial' })
-  findOne(@CurrentTenant() tenantId: string, @Param('id') id: string) {
-    return this.service.findOne(tenantId, id);
+  findOne(
+    @CurrentTenant() tenantId: string,
+    @Param('id') id: string,
+    @ReadScope(LOGISTICS_SCOPE) scope: RowScope,
+  ) {
+    return this.service.findOneInScope(tenantId, id, scope);
   }
 
   @Patch(':id')

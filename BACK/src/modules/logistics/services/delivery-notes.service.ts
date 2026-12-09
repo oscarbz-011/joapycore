@@ -7,6 +7,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { EventBus } from '../../../common/events/event-bus';
+import { scopeAllows, type RowScope } from '../../../common/access/row-scope';
 import { OutboxService } from '../../../outbox/outbox.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { LogisticsSourcesRepository } from '../repositories/logistics-sources.repository';
@@ -67,7 +68,7 @@ export class DeliveryNotesService {
     return { closed, created };
   }
 
-  findAll(tenantId: string, status?: string) {
+  async findAll(tenantId: string, scope: RowScope, status?: string) {
     const validStatuses = [
       'PENDING',
       'DISPATCHED',
@@ -78,7 +79,12 @@ export class DeliveryNotesService {
     const parsed = validStatuses.includes(status as S)
       ? (status as S)
       : undefined;
-    return this.repo.findAll(tenantId, parsed);
+    if (scope.kind !== 'own') return this.repo.findAll(tenantId, parsed);
+    const employee = await this.sources.findEmployeeByUser(
+      tenantId,
+      scope.userId,
+    );
+    return employee ? this.repo.findMine(tenantId, employee.id, parsed) : [];
   }
 
   /**
@@ -125,6 +131,21 @@ export class DeliveryNotesService {
   async findOne(tenantId: string, id: string) {
     const note = await this.repo.findById(tenantId, id);
     if (!note) throw new NotFoundException('Nota de entrega no encontrada');
+    return note;
+  }
+
+  /** Lo que no ve, tampoco lo toca: fuera de su alcance no existe. */
+  async findOneInScope(tenantId: string, id: string, scope: RowScope) {
+    const note = await this.findOne(tenantId, id);
+    if (scope.kind !== 'own') return note;
+    const employee = await this.sources.findEmployeeByUser(
+      tenantId,
+      scope.userId,
+    );
+    const owner = { ownerId: note.assignedEmployeeId };
+    if (!scopeAllows(scope, owner, employee?.id ?? null)) {
+      throw new NotFoundException('Nota de entrega no encontrada');
+    }
     return note;
   }
 

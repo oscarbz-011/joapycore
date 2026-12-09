@@ -5,6 +5,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { EventBus } from '../../../common/events/event-bus';
+import type { RowScope } from '../../../common/access/row-scope';
 import { DeliveryAssignmentMode, DeliveryNoteStatus } from '@prisma/client';
 import { LogisticsSourcesRepository } from '../repositories/logistics-sources.repository';
 import { DeliveryNotesRepository } from '../repositories/delivery-notes.repository';
@@ -236,7 +237,16 @@ export class DeliveryTrackingService {
     return event;
   }
 
-  listTrackingEvents(tenantId: string, deliveryNoteId: string) {
+  async listTrackingEvents(
+    tenantId: string,
+    deliveryNoteId: string,
+    scope: RowScope,
+  ) {
+    await this.deliveryNotesService.findOneInScope(
+      tenantId,
+      deliveryNoteId,
+      scope,
+    );
     return this.trackingEventsRepository.findByDeliveryNote(
       tenantId,
       deliveryNoteId,

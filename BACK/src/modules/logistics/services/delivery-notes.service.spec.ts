@@ -30,6 +30,7 @@ describe('DeliveryNotesService', () => {
   let repo: {
     findById: jest.Mock;
     findAll: jest.Mock;
+    findMine: jest.Mock;
     update: jest.Mock;
     close: jest.Mock;
     ensurePendingForOrder: jest.Mock;
@@ -50,7 +51,8 @@ describe('DeliveryNotesService', () => {
   beforeEach(() => {
     repo = {
       findById: jest.fn(),
-      findAll: jest.fn(),
+      findAll: jest.fn().mockResolvedValue([]),
+      findMine: jest.fn().mockResolvedValue([]),
       update: jest.fn(),
       close: jest.fn().mockResolvedValue(1),
       ensurePendingForOrder: jest
@@ -90,6 +92,67 @@ describe('DeliveryNotesService', () => {
       await expect(service.findOne('tenant-1', 'ghost')).rejects.toBeInstanceOf(
         NotFoundException,
       );
+    });
+  });
+
+  describe('alcance de lo propio', () => {
+    const OWN = { kind: 'own', userId: 'user-driver' } as const;
+    const driverRecord = { id: 'emp-1', tenantId: 'tenant-1' };
+
+    it('lists only the deliveries assigned to the driver', async () => {
+      prisma.employee.findUnique.mockResolvedValue(driverRecord);
+
+      await service.findAll('tenant-1', OWN, 'DISPATCHED');
+
+      expect(repo.findMine).toHaveBeenCalledWith(
+        'tenant-1',
+        'emp-1',
+        'DISPATCHED',
+      );
+      expect(repo.findAll).not.toHaveBeenCalled();
+    });
+
+    it('lists nothing for someone with no employee record', async () => {
+      prisma.employee.findUnique.mockResolvedValue(null);
+
+      expect(await service.findAll('tenant-1', OWN)).toEqual([]);
+      expect(repo.findMine).not.toHaveBeenCalled();
+    });
+
+    it('ignores an employee record from another company', async () => {
+      prisma.employee.findUnique.mockResolvedValue({
+        id: 'emp-1',
+        tenantId: 'tenant-2',
+      });
+
+      expect(await service.findAll('tenant-1', OWN)).toEqual([]);
+    });
+
+    it('lists every delivery for whoever sees them all', async () => {
+      await service.findAll('tenant-1', { kind: 'all' });
+      expect(repo.findAll).toHaveBeenCalledWith('tenant-1', undefined);
+    });
+
+    it('hides a delivery assigned to someone else', async () => {
+      prisma.employee.findUnique.mockResolvedValue(driverRecord);
+      repo.findById.mockResolvedValue(
+        makeNote({ assignedEmployeeId: 'emp-2' }),
+      );
+
+      await expect(
+        service.findOneInScope('tenant-1', 'note-1', OWN),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('opens the delivery assigned to the driver', async () => {
+      prisma.employee.findUnique.mockResolvedValue(driverRecord);
+      repo.findById.mockResolvedValue(
+        makeNote({ assignedEmployeeId: 'emp-1' }),
+      );
+
+      await expect(
+        service.findOneInScope('tenant-1', 'note-1', OWN),
+      ).resolves.toMatchObject({ assignedEmployeeId: 'emp-1' });
     });
   });
 
