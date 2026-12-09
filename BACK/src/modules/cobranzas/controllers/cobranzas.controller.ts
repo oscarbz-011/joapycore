@@ -18,7 +18,17 @@ import {
 } from '@nestjs/swagger';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
-import { Permissions } from '../../../common/decorators/permissions.decorator';
+import {
+  AnyPermission,
+  Permissions,
+} from '../../../common/decorators/permissions.decorator';
+import type { RowScope } from '../../../common/access/row-scope';
+import {
+  ActScope,
+  NoRowScope,
+  ReadScope,
+} from '../../../common/access/scope.decorator';
+import { COLLECTIONS_READ, COLLECTIONS_SCOPE } from '../collections.row-scopes';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
 import { CobranzasService } from '../services/cobranzas.service';
@@ -40,7 +50,8 @@ export class CobranzasController {
   // ── KPIs ──────────────────────────────────────────────────────────────────
 
   @Get('kpis')
-  @Permissions('collections:read')
+  @AnyPermission(...COLLECTIONS_READ)
+  @NoRowScope('totales de la empresa')
   @ApiOperation({ summary: 'Obtener KPIs del módulo de cobranzas' })
   getKpis(@CurrentTenant() tenantId: string) {
     return this.cobranzasService.getKpis(tenantId);
@@ -49,7 +60,7 @@ export class CobranzasController {
   // ── Routes ─────────────────────────────────────────────────────────────────
 
   @Get('routes')
-  @Permissions('collections:read')
+  @AnyPermission(...COLLECTIONS_READ)
   @ApiOperation({ summary: 'Listar rutas de cobranza' })
   @ApiQuery({ name: 'collectorId', required: false })
   @ApiQuery({
@@ -59,26 +70,25 @@ export class CobranzasController {
   })
   findAllRoutes(
     @CurrentTenant() tenantId: string,
-    @CurrentUser() user: JwtPayload,
+    @ReadScope(COLLECTIONS_SCOPE) scope: RowScope,
     @Query('collectorId') collectorId?: string,
     @Query('status') status?: string,
   ) {
-    // Collectors only see their own routes; managers see all
-    const effectiveCollectorId = user.permissions?.includes(
-      'collections:manage',
-    )
-      ? collectorId
-      : user.sub;
-    return this.cobranzasService.findAllRoutes(tenantId, effectiveCollectorId, {
+    return this.cobranzasService.findAllRoutes(tenantId, scope, {
+      collectorId,
       status,
     });
   }
 
   @Get('routes/:id')
-  @Permissions('collections:read')
+  @AnyPermission(...COLLECTIONS_READ)
   @ApiOperation({ summary: 'Obtener ruta de cobranza por ID' })
-  findRoute(@CurrentTenant() tenantId: string, @Param('id') id: string) {
-    return this.cobranzasService.findRoute(tenantId, id);
+  findRoute(
+    @CurrentTenant() tenantId: string,
+    @Param('id') id: string,
+    @ReadScope(COLLECTIONS_SCOPE) scope: RowScope,
+  ) {
+    return this.cobranzasService.findRouteInScope(tenantId, id, scope);
   }
 
   @Post('routes')
@@ -95,12 +105,14 @@ export class CobranzasController {
   @Post('routes/:id/visits')
   @Permissions('collections:manage')
   @ApiOperation({ summary: 'Agregar una visita a la ruta' })
-  addVisit(
+  async addVisit(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') routeId: string,
     @Body() dto: AddVisitDto,
+    @ActScope(COLLECTIONS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.cobranzasService.findRouteInScope(tenantId, routeId, scope);
     return this.cobranzasService.addVisit(tenantId, routeId, dto, user.sub);
   }
 
@@ -108,12 +120,14 @@ export class CobranzasController {
   @HttpCode(HttpStatus.OK)
   @Permissions('collections:manage')
   @ApiOperation({ summary: 'Eliminar una visita de la ruta' })
-  removeVisit(
+  async removeVisit(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') routeId: string,
     @Param('visitId') visitId: string,
+    @ActScope(COLLECTIONS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.cobranzasService.findRouteInScope(tenantId, routeId, scope);
     return this.cobranzasService.removeVisit(
       tenantId,
       routeId,
@@ -126,13 +140,15 @@ export class CobranzasController {
   @HttpCode(HttpStatus.OK)
   @Permissions('collections:collect')
   @ApiOperation({ summary: 'Registrar resultado de una visita (cobrador)' })
-  recordVisitResult(
+  async recordVisitResult(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') routeId: string,
     @Param('visitId') visitId: string,
     @Body() dto: UpdateVisitResultDto,
+    @ActScope(COLLECTIONS_SCOPE, 'own') scope: RowScope,
   ) {
+    await this.cobranzasService.findRouteInScope(tenantId, routeId, scope);
     return this.cobranzasService.recordVisitResult(
       tenantId,
       routeId,
@@ -146,11 +162,13 @@ export class CobranzasController {
   @HttpCode(HttpStatus.OK)
   @Permissions('collections:manage')
   @ApiOperation({ summary: 'Cerrar una ruta de cobranza' })
-  closeRoute(
+  async closeRoute(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
+    @ActScope(COLLECTIONS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.cobranzasService.findRouteInScope(tenantId, id, scope);
     return this.cobranzasService.closeRoute(tenantId, id, user.sub);
   }
 
@@ -158,18 +176,21 @@ export class CobranzasController {
   @HttpCode(HttpStatus.OK)
   @Permissions('collections:manage')
   @ApiOperation({ summary: 'Cancelar una ruta de cobranza' })
-  cancelRoute(
+  async cancelRoute(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
+    @ActScope(COLLECTIONS_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.cobranzasService.findRouteInScope(tenantId, id, scope);
     return this.cobranzasService.cancelRoute(tenantId, id, user.sub);
   }
 
   // ── Payment Agreements ──────────────────────────────────────────────────────
 
   @Get('agreements')
-  @Permissions('collections:read')
+  @AnyPermission(...COLLECTIONS_READ)
+  @NoRowScope('los acuerdos los carga quien gestiona; el cobrador los consulta')
   @ApiOperation({ summary: 'Listar acuerdos de pago' })
   @ApiQuery({ name: 'customerId', required: false })
   findAllAgreements(
@@ -180,7 +201,8 @@ export class CobranzasController {
   }
 
   @Get('agreements/:id')
-  @Permissions('collections:read')
+  @AnyPermission(...COLLECTIONS_READ)
+  @NoRowScope('los acuerdos los carga quien gestiona; el cobrador los consulta')
   @ApiOperation({ summary: 'Obtener acuerdo de pago por ID' })
   findAgreement(@CurrentTenant() tenantId: string, @Param('id') id: string) {
     return this.cobranzasService.findAgreement(tenantId, id);
@@ -232,7 +254,8 @@ export class CobranzasController {
   // ── Collection Notes ────────────────────────────────────────────────────────
 
   @Get('customers/:customerId/notes')
-  @Permissions('collections:read')
+  @AnyPermission(...COLLECTIONS_READ)
+  @NoRowScope('historial del cliente para quien lo visita')
   @ApiOperation({ summary: 'Obtener historial de interacciones de un cliente' })
   findNotesByCustomer(
     @CurrentTenant() tenantId: string,
@@ -255,7 +278,8 @@ export class CobranzasController {
   // ── Morosos ──────────────────────────────────────────────────────────────
 
   @Get('delinquency-reports')
-  @Permissions('collections:read')
+  @AnyPermission(...COLLECTIONS_READ)
+  @NoRowScope('mora por cliente, sin dueño')
   @ApiOperation({
     summary:
       'Listar candidatos a moroso — detectados automáticamente al cruzar el umbral de meses de mora configurado',
@@ -273,7 +297,8 @@ export class CobranzasController {
   }
 
   @Get('delinquency-reports/:id')
-  @Permissions('collections:read')
+  @AnyPermission(...COLLECTIONS_READ)
+  @NoRowScope('mora por cliente, sin dueño')
   @ApiOperation({ summary: 'Obtener un registro de moroso por ID' })
   findDelinquencyReport(
     @CurrentTenant() tenantId: string,

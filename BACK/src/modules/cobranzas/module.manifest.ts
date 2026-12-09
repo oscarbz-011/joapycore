@@ -1,4 +1,5 @@
 import { defineModule } from '../../common/modules/module-manifest';
+import { COLLECTIONS_SCOPE } from './collections.row-scopes';
 
 // La carpeta conserva el nombre en español; la clave es la que TenantModule
 // guarda desde el principio.
@@ -18,4 +19,5 @@ export const collectionsManifest = defineModule({
     'PaymentAgreement',
     'DelinquencyReport',
   ],
+  rowScopes: [COLLECTIONS_SCOPE],
 });
