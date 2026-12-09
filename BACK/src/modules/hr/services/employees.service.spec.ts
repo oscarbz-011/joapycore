@@ -583,6 +583,17 @@ describe('EmployeesService', () => {
       );
     });
 
+    it('rejects a termination before the hire date', async () => {
+      employeesRepository.findById.mockResolvedValue(makeEmployee());
+
+      await expect(
+        service.terminate('tenant-1', 'actor-1', 'emp-1', '2023-01-09'),
+      ).rejects.toThrow(
+        'La baja no puede ser anterior al ingreso del 10/01/23',
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
     it('throws UnprocessableEntityException if already terminated', async () => {
       employeesRepository.findById.mockResolvedValue(
         makeEmployee({ terminationDate: new Date('2024-01-01') }),
@@ -601,7 +612,7 @@ describe('EmployeesService', () => {
     it('tells the administrator, instead of leaving a pending request', async () => {
       employeesRepository.findById.mockResolvedValue(withAccount);
 
-      await service.terminate('tenant-1', 'actor-1', 'emp-1', '2020-01-31');
+      await service.terminate('tenant-1', 'actor-1', 'emp-1', '2024-01-31');
 
       expect(access.notifyTermination).toHaveBeenCalledWith(
         prisma,
@@ -609,7 +620,7 @@ describe('EmployeesService', () => {
         'actor-1',
         {
           employeeId: 'emp-1',
-          terminationDate: new Date('2020-01-31'),
+          terminationDate: new Date('2024-01-31'),
           accountEmail: 'ana@company.com',
         },
       );
@@ -704,7 +715,7 @@ describe('EmployeesService', () => {
         'already applied',
         makeEmployee({
           isActive: false,
-          terminationDate: new Date('2020-01-31'),
+          terminationDate: new Date('2024-01-31'),
         }),
       ],
     ])('refuses when there is %s', async (_, employee) => {
@@ -721,7 +732,7 @@ describe('EmployeesService', () => {
       employeesRepository.findById.mockResolvedValue(
         makeEmployee({
           userId: 'user-1',
-          terminationDate: new Date('2020-01-31'),
+          terminationDate: new Date('2024-01-31'),
         }),
       ),
     );

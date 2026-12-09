@@ -279,6 +279,11 @@ export class EmployeesService {
     }
     const today = startOfBusinessDay();
     const date = terminationDate ? new Date(terminationDate) : today;
+    if (date < employee.hireDate) {
+      throw new UnprocessableEntityException(
+        `La baja no puede ser anterior al ingreso del ${formatDay(employee.hireDate)}`,
+      );
+    }
     const scheduled = date > today;
     const account = employee.user?.status === 'ACTIVE' ? employee.user : null;
     // Antes de guardar: una baja programada no puede fallar recién en su fecha.
