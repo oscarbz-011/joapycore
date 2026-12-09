@@ -1,3 +1,4 @@
+import { scopeWhere, type RowScope } from '../../../common/access/row-scope';
 import { Injectable } from '@nestjs/common';
 import { DocumentType, Prisma } from '@prisma/client';
 import type {
@@ -30,9 +31,13 @@ export class EmployeesRepository implements EmployeeAccounts {
     return (last?.employeeNumber ?? 0) + 1;
   }
 
-  findAll(tenantId: string) {
+  findAll(tenantId: string, scope: RowScope) {
     return this.prisma.employee.findMany({
-      where: { tenantId, deletedAt: null },
+      where: {
+        tenantId,
+        deletedAt: null,
+        ...scopeWhere<Prisma.EmployeeWhereInput>(scope, { branch: 'branchId' }),
+      },
       include: WITH_RELATIONS,
       orderBy: { employeeNumber: 'asc' },
     });

@@ -136,9 +136,62 @@ describe('EmployeesService', () => {
       const employees = [makeEmployee()];
       employeesRepository.findAll.mockResolvedValue(employees);
 
-      await service.list('tenant-1');
+      await service.list('tenant-1', { kind: 'all' });
 
-      expect(employeesRepository.findAll).toHaveBeenCalledWith('tenant-1');
+      expect(employeesRepository.findAll).toHaveBeenCalledWith('tenant-1', {
+        kind: 'all',
+      });
+    });
+  });
+
+  // ── alcance por sucursal ───────────────────────────────────────────────────
+
+  describe('alcance por sucursal', () => {
+    const ONE = { kind: 'branch' as const, branchIds: ['br-1'] };
+    const TWO = { kind: 'branch' as const, branchIds: ['br-1', 'br-2'] };
+
+    it('lists only the employees of the branches the user sees', async () => {
+      employeesRepository.findAll.mockResolvedValue([]);
+      await service.list('tenant-1', TWO);
+      expect(employeesRepository.findAll).toHaveBeenCalledWith('tenant-1', TWO);
+    });
+
+    it('hides an employee of another branch', async () => {
+      employeesRepository.findById.mockResolvedValue(
+        makeEmployee({ branchId: 'br-9' }),
+      );
+      await expect(
+        service.getByIdInScope('tenant-1', 'emp-1', ONE),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('opens an employee of a branch the user sees', async () => {
+      employeesRepository.findById.mockResolvedValue(
+        makeEmployee({ branchId: 'br-1' }),
+      );
+      const result = await service.getByIdInScope('tenant-1', 'emp-1', ONE);
+      expect(result.id).toBe('emp-1');
+    });
+
+    it('assigns the only branch the user sees without asking', () => {
+      expect(service.branchFor(ONE, undefined)).toBe('br-1');
+    });
+
+    it('asks which branch when the user sees more than one', () => {
+      expect(() => service.branchFor(TWO, undefined)).toThrow(
+        'Elegí la sucursal del empleado',
+      );
+    });
+
+    it('refuses a branch the user does not see', () => {
+      expect(() => service.branchFor(ONE, 'br-9')).toThrow(
+        'No podés asignar una sucursal que no ves',
+      );
+    });
+
+    it('leaves the branch as asked for whoever sees all', () => {
+      expect(service.branchFor({ kind: 'all' }, undefined)).toBeUndefined();
+      expect(service.branchFor({ kind: 'all' }, 'br-9')).toBe('br-9');
     });
   });
 
@@ -428,7 +481,7 @@ describe('EmployeesService', () => {
       ]);
       access.latestFor.mockResolvedValue(new Map([['emp-1', request]]));
 
-      const result = await service.list('tenant-1');
+      const result = await service.list('tenant-1', { kind: 'all' });
 
       expect(access.latestFor).toHaveBeenCalledWith('tenant-1', [
         'emp-1',

@@ -1,3 +1,4 @@
+import { scopeWhere, type RowScope } from '../../../common/access/row-scope';
 import { Injectable } from '@nestjs/common';
 import { LeaveStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -6,7 +7,13 @@ type Client = PrismaService | Prisma.TransactionClient;
 
 const WITH_PEOPLE = {
   employee: {
-    select: { id: true, firstName: true, lastName: true, employeeNumber: true },
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      employeeNumber: true,
+      branchId: true,
+    },
   },
   approvedBy: { select: { id: true, firstName: true, lastName: true } },
 } satisfies Prisma.LeaveInclude;
@@ -21,10 +28,13 @@ export interface LeaveFilters {
 export class LeavesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAll(tenantId: string, filters: LeaveFilters = {}) {
+  findAll(tenantId: string, scope: RowScope, filters: LeaveFilters = {}) {
     return this.prisma.leave.findMany({
       where: {
         tenantId,
+        ...scopeWhere<Prisma.LeaveWhereInput>(scope, {
+          branch: 'employee.branchId',
+        }),
         ...(filters.employeeId ? { employeeId: filters.employeeId } : {}),
         ...(filters.status ? { status: filters.status } : {}),
         ...(filters.year

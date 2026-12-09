@@ -1,7 +1,12 @@
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
-import { Permissions } from '../../../common/decorators/permissions.decorator';
+import {
+  AnyPermission,
+  Permissions,
+} from '../../../common/decorators/permissions.decorator';
+import { NoRowScope } from '../../../common/access/scope.decorator';
+import { HR_READ } from '../hr.row-scopes';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import { CreateAreaDto, UpdateAreaDto } from '../dto/area.dto';
 import { CreatePositionDto, UpdatePositionDto } from '../dto/position.dto';
@@ -19,7 +24,8 @@ export class AreasController {
   ) {}
 
   @Get('areas')
-  @Permissions('hr:read')
+  @AnyPermission(...HR_READ)
+  @NoRowScope('Las áreas y los cargos son de toda la empresa')
   @ApiOperation({ summary: 'List areas/departments' })
   listAreas(@CurrentTenant() tenantId: string) {
     return this.areasService.list(tenantId);
@@ -44,7 +50,8 @@ export class AreasController {
   }
 
   @Get('positions')
-  @Permissions('hr:read')
+  @AnyPermission(...HR_READ)
+  @NoRowScope('Las áreas y los cargos son de toda la empresa')
   @ApiOperation({ summary: 'List positions/job titles' })
   listPositions(@CurrentTenant() tenantId: string) {
     return this.positionsService.list(tenantId);

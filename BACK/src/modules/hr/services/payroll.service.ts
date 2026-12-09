@@ -72,7 +72,9 @@ export class PayrollService {
       config?.ipsEmployerRate ?? DEFAULT_IPS_EMPLOYER,
     );
 
-    const employees = await this.employeesRepository.findAll(tenantId);
+    const employees = await this.employeesRepository.findAll(tenantId, {
+      kind: 'all',
+    });
     const activeEmployees = employees.filter(
       (e) => e.isActive && !e.terminationDate,
     );

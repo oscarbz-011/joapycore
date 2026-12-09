@@ -1,3 +1,4 @@
+import { scopeAllows, type RowScope } from '../../../common/access/row-scope';
 import {
   ConflictException,
   Injectable,
@@ -54,8 +55,17 @@ export class LeavesService {
     private readonly eventEmitter: EventBus,
   ) {}
 
-  list(tenantId: string, filters: FilterLeavesDto) {
-    return this.leavesRepository.findAll(tenantId, filters);
+  list(tenantId: string, scope: RowScope, filters: FilterLeavesDto) {
+    return this.leavesRepository.findAll(tenantId, scope, filters);
+  }
+
+  /** Una licencia es de la sucursal de su empleado. */
+  async findInScope(tenantId: string, id: string, scope: RowScope) {
+    const leave = await this.getLeave(tenantId, id);
+    if (!scopeAllows(scope, { branchId: leave.employee.branchId })) {
+      throw new NotFoundException('Licencia no encontrada');
+    }
+    return leave;
   }
 
   async getBalance(

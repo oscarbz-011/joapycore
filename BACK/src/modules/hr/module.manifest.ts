@@ -1,4 +1,5 @@
 import { defineModule } from '../../common/modules/module-manifest';
+import { HR_SCOPE } from './hr.row-scopes';
 
 export const hrManifest = defineModule({
   key: 'hr',
@@ -19,4 +20,5 @@ export const hrManifest = defineModule({
     'PayrollRecord',
     'PayrollRecordItem',
   ],
+  rowScopes: [HR_SCOPE],
 });
