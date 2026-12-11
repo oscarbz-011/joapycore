@@ -28,6 +28,11 @@ import {
   type ReturnLine,
   type StockLedger,
 } from '../../../common/contracts/stock-ledger.contract';
+import {
+  TREASURY_LEDGER,
+  type TreasuryLedger,
+} from '../../../common/contracts/treasury-ledger.contract';
+import { randomUUID } from 'node:crypto';
 import { EventBus } from '../../../common/events/event-bus';
 import { FilesService } from '../../../files/files.service';
 import { OutboxService } from '../../../outbox/outbox.service';
@@ -139,6 +144,7 @@ export class CreditNotesService {
     @Inject(RECEIVABLES) private readonly receivables: Receivables,
     @Inject(LOAN_CREDITS) private readonly loanCredits: LoanCredits,
     @Inject(STOCK_LEDGER) private readonly stockLedger: StockLedger,
+    @Inject(TREASURY_LEDGER) private readonly treasury: TreasuryLedger,
   ) {}
 
   findAll(tenantId: string) {
@@ -391,6 +397,7 @@ export class CreditNotesService {
             amount: excess,
             settlement: dto.excess,
             source: CustomerCreditSource.CREDIT_NOTE,
+            branchId: branchOf(invoice),
             userId,
           });
         }
@@ -548,6 +555,7 @@ export class CreditNotesService {
           amount: paid,
           settlement: dto.settlement,
           source: CustomerCreditSource.INVOICE_VOID,
+          branchId: branchOf(invoice),
           userId,
         });
       }
@@ -718,6 +726,7 @@ export class CreditNotesService {
       amount: number;
       settlement: SettlementDto;
       source: CustomerCreditSource;
+      branchId: string | null;
       userId?: string;
     },
   ) {
@@ -753,15 +762,35 @@ export class CreditNotesService {
         'Elegí cómo se le devuelve el dinero al cliente',
       );
     }
+    const refundId = randomUUID();
+    const reference = settlement.reference?.trim() || null;
+    const moved = await this.treasury.record(tx, tenantId, {
+      direction: 'OUT',
+      amount,
+      paymentMethod: settlement.method,
+      branchId: params.branchId,
+      accountId: settlement.financialAccountId,
+      date: new Date(),
+      sourceType: 'BILLING_REFUND',
+      sourceId: refundId,
+      reference,
+      description:
+        params.source === CustomerCreditSource.INVOICE_VOID
+          ? 'Devolución por anulación de factura'
+          : 'Devolución por nota de crédito',
+      userId: params.userId,
+    });
     await this.settlements.createRefund(
       {
+        id: refundId,
         tenantId,
         creditNoteId: params.creditNoteId,
         invoiceId: params.invoiceId,
         amount,
         method: settlement.method,
-        reference: settlement.reference?.trim() || null,
+        reference,
         createdById: params.userId ?? null,
+        financialAccountId: moved?.accountId ?? null,
       },
       tx,
     );

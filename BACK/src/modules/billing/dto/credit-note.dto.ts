@@ -40,6 +40,14 @@ export class SettlementDto {
   @IsString()
   @MaxLength(120)
   reference?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Solo al devolver: cuenta de Tesorería; sin ella se usa la cuenta por defecto',
+  })
+  @IsOptional()
+  @IsUUID()
+  financialAccountId?: string;
 }
 
 export class CreditNoteItemDto {
