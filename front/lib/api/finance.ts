@@ -51,6 +51,7 @@ export interface Loan {
   saleOrder: {
     id: string;
     orderDate: string;
+    branchId: string | null;
     items: LoanOrderItem[];
     invoice?: {
       id: string;
@@ -76,6 +77,7 @@ export interface PayInstallmentPayload {
   paymentDate?: string;
   paymentReference?: string;
   notes?: string;
+  financialAccountId?: string;
 }
 
 export interface PayInstallmentsPayload {
@@ -84,6 +86,7 @@ export interface PayInstallmentsPayload {
   paymentDate?: string;
   paymentReference?: string;
   notes?: string;
+  financialAccountId?: string;
 }
 
 export interface PayCustomerInstallmentsPayload extends PayInstallmentsPayload {

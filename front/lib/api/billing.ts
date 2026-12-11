@@ -375,6 +375,7 @@ export interface CreditNoteOptions {
     isCreditSale: boolean;
     /** El pedido no se entregó: no hay devolución ni reingreso al stock. */
     awaitingDelivery: boolean;
+    branchId: string | null;
   };
   customer: { id: string; name: string; creditBalance: number } | null;
   /** Lo que el cliente todavía debe de la factura y lo que ya pagó. */
@@ -387,6 +388,7 @@ export interface SettlementPayload {
   mode: SettlementMode;
   method?: PaymentMethod;
   reference?: string;
+  financialAccountId?: string;
 }
 
 export interface IssueCreditNotePayload {

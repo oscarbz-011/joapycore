@@ -48,6 +48,7 @@ const loan = (id: string, installments: Installment[], product = 'Ventilador'): 
   saleOrder: {
     id: `order-${id}`,
     orderDate: '2026-09-01T00:00:00.000Z',
+    branchId: null,
     items: [{ id: 'i', quantity: 1, description: null, product: { id: 'p', name: product, model: null } }],
     invoice: { id: 'inv', invoicePrefix: '001-001-', invoiceNumber: '0000018', issuedAt: null },
   },

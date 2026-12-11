@@ -11,6 +11,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { TreasuryAccountField, useTreasuryAccount } from '@/components/treasury/treasury-account-field';
 import {
   ADVANCE_STATE_LABEL,
   advanceMovementError,
@@ -115,6 +116,8 @@ export function OrderAdvanceCard({
   const [date, setDate] = useState(todayISODate());
   const [reference, setReference] = useState('');
   const [error, setError] = useState('');
+  const account = useTreasuryAccount(method, order.branchId);
+  const moving = editing === 'ADVANCE' || editing === 'ADVANCE_REFUND';
 
   // Cancelada: no se le adelanta nada. Recibida completa: lo que queda se paga
   // desde Cuentas por pagar. La devolución sigue disponible si hay saldo.
@@ -142,6 +145,7 @@ export function OrderAdvanceCard({
         paymentMethod: method,
         paymentDate: date,
         reference: reference.trim() || undefined,
+        financialAccountId: account.financialAccountId,
       };
       return editing === 'ADVANCE'
         ? procurementApi.payOrderAdvance(order.id, dto)
@@ -316,6 +320,11 @@ export function OrderAdvanceCard({
                   placeholder="N° de transferencia, recibo..."
                 />
               </div>
+              <TreasuryAccountField
+                account={account}
+                direction={editing === 'ADVANCE' ? 'OUT' : 'IN'}
+                id="advance-account"
+              />
             </>
           )}
           {error && (
@@ -324,7 +333,12 @@ export function OrderAdvanceCard({
             </p>
           )}
           <div className="flex gap-2">
-            <Button type="submit" size="sm" className="flex-1" disabled={mutation.isPending}>
+            <Button
+              type="submit"
+              size="sm"
+              className="flex-1"
+              disabled={mutation.isPending || (moving && account.blocked)}
+            >
               {mutation.isPending ? COPY[editing].busy : COPY[editing].submit}
             </Button>
             <Button

@@ -34,6 +34,7 @@ export interface AccountsReceivable {
     items: { description: string; quantity: QuantityValue }[];
     saleOrder: {
       id: string;
+      branchId?: string | null;
       saleType: 'CASH' | 'CREDIT';
       installments: number | null;
       customer: {
@@ -82,6 +83,7 @@ export interface RegisterPaymentPayload {
   paymentDate: string;
   reference?: string;
   notes?: string;
+  financialAccountId?: string;
 }
 
 export const paymentsApi = {

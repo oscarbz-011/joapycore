@@ -22,6 +22,11 @@ vi.mock('@/lib/auth-context', () => ({
   }),
 }));
 
+// Tesorería apagada: cada pantalla con su propia query no ve las demás.
+vi.mock('@/lib/use-active-modules', () => ({
+  useActiveModules: () => ({ activeModules: ['billing'], hasModule: (name: string) => name === 'billing' }),
+}));
+
 vi.mock('@tanstack/react-query', () => ({
   useQuery: () => ({ data: state.data, isLoading: false, error: null }),
   useQueryClient: () => ({ invalidateQueries: () => Promise.resolve() }),
@@ -78,6 +83,7 @@ const OPTIONS: CreditNoteOptions = {
     remaining: 2_231_500,
     isCreditSale: false,
     awaitingDelivery: false,
+    branchId: 'branch-1',
   },
   customer: { id: 'c-1', name: 'Maria Perez', creditBalance: 0 },
   balance: { outstanding: 2_231_500, paid: 0 },
@@ -140,6 +146,38 @@ describe('settlement of money already paid', () => {
     expect(settlementProblem(EMPTY_SETTLEMENT)).toContain('saldo a favor o se le devuelve');
     expect(settlementProblem({ mode: 'REFUND', method: null, reference: '' })).toContain('cómo se le devuelve');
     expect(settlementProblem({ mode: 'CUSTOMER_CREDIT', method: null, reference: '' })).toBeNull();
+  });
+
+  it('asks from which treasury account the refund goes out', () => {
+    const account = {
+      active: true,
+      isLoading: false,
+      error: null,
+      options: [{ id: 'till', name: 'Caja Central', type: 'CASH' as const, currency: 'PYG', branchId: null }],
+      selected: 'till',
+      missing: false,
+      choose: () => undefined,
+      financialAccountId: 'till',
+      blocked: false,
+    };
+    const html = render(SettlementFields, {
+      amount: 100_000,
+      customerName: 'Maria Perez',
+      value: { mode: 'REFUND', method: 'CASH', reference: '' },
+      onChange: () => undefined,
+      account,
+    });
+    expect(html).toContain('Sale de la cuenta');
+    expect(html).toContain('Caja Central');
+
+    const withoutTreasury = render(SettlementFields, {
+      amount: 100_000,
+      customerName: 'Maria Perez',
+      value: { mode: 'REFUND', method: 'CASH', reference: '' },
+      onChange: () => undefined,
+      account: { ...account, active: false },
+    });
+    expect(withoutTreasury).not.toContain('Sale de la cuenta');
   });
 });
 

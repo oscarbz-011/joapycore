@@ -17,6 +17,9 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { TreasuryAccountField, useTreasuryAccount } from '@/components/treasury/treasury-account-field';
+import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, type PaymentMethod } from '@/lib/payment-methods';
 
 const NUM_CLS = 'h-9 w-full min-w-0 rounded-3xl border border-transparent bg-input/50 px-3 text-sm outline-none transition-[color,box-shadow,background-color] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30';
 
@@ -145,7 +148,59 @@ function ConfigPanel() {
 
 // ── Record detail ──────────────────────────────────────────────────────────────
 
-function RecordDetail({ record, onPay }: { record: PayrollRecord; onPay: (id: string) => void }) {
+function PayPayrollForm({ record, onDone }: { record: PayrollRecord; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const [method, setMethod] = useState<PaymentMethod>('BANK_TRANSFER');
+  const account = useTreasuryAccount(method);
+  const pay = useMutation({
+    mutationFn: () => hrApi.markPaid(record.id, { paymentMethod: method, financialAccountId: account.financialAccountId }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['hr-payroll-records'] });
+      await queryClient.invalidateQueries({ queryKey: ['hr-payroll-record', record.id] });
+      onDone();
+    },
+  });
+
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor={`payroll-method-${record.id}`}>Medio de pago *</Label>
+          <Select value={method} onValueChange={(v) => v && setMethod(v as PaymentMethod)}>
+            <SelectTrigger id={`payroll-method-${record.id}`} className="w-full">
+              <span className="flex-1 truncate text-left text-sm">{PAYMENT_METHOD_LABELS[method]}</span>
+            </SelectTrigger>
+            <SelectContent>
+              {PAYMENT_METHODS.map((m) => (
+                <SelectItem key={m} value={m}>
+                  {PAYMENT_METHOD_LABELS[m]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <TreasuryAccountField account={account} direction="OUT" id={`payroll-account-${record.id}`} />
+      </div>
+      {pay.isError && (
+        <p role="alert" className="text-xs text-destructive">
+          {apiErrorMessage(pay.error, 'No se pudo registrar el pago de la nómina')}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" disabled={pay.isPending || account.blocked} onClick={() => pay.mutate()}>
+          <CheckCircle size={13} />
+          {pay.isPending ? 'Registrando...' : `Pagar ${formatPYG(record.totalNet)}`}
+        </Button>
+        <Button size="sm" variant="outline" onClick={onDone} disabled={pay.isPending}>
+          Cancelar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function RecordDetail({ record }: { record: PayrollRecord }) {
+  const [paying, setPaying] = useState(false);
   const { data: detail, isLoading } = useQuery({
     queryKey: ['hr-payroll-record', record.id],
     queryFn: () => hrApi.getPayrollRecord(record.id),
@@ -183,10 +238,14 @@ function RecordDetail({ record, onPay }: { record: PayrollRecord; onPay: (id: st
       {record.status === 'PENDING' && (
         <div className="border-t border-border px-3 py-2">
           <RequirePermission permission="hr:payroll:pay">
-            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700" onClick={() => onPay(record.id)}>
-              <CheckCircle size={13} />
-              Marcar como pagada
-            </Button>
+            {paying ? (
+              <PayPayrollForm record={record} onDone={() => setPaying(false)} />
+            ) : (
+              <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700" onClick={() => setPaying(true)}>
+                <CheckCircle size={13} />
+                Registrar el pago
+              </Button>
+            )}
           </RequirePermission>
         </div>
       )}
@@ -220,14 +279,6 @@ export default function HrPayrollPage() {
     },
     onError: (err: Error) => {
       setRunError(apiErrorMessage(err, 'Error al liquidar nómina'));
-    },
-  });
-
-  const payMutation = useMutation({
-    mutationFn: (id: string) => hrApi.markPaid(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['hr-payroll-records'] });
-      void queryClient.invalidateQueries({ queryKey: ['hr-payroll-record', payMutation.variables] });
     },
   });
 
@@ -309,7 +360,7 @@ export default function HrPayrollPage() {
 
               {expandedId === rec.id && (
                 <div className="border-t border-border px-5 pb-4">
-                  <RecordDetail record={rec} onPay={(id) => payMutation.mutate(id)} />
+                  <RecordDetail record={rec} />
                 </div>
               )}
             </div>

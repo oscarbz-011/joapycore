@@ -1,5 +1,6 @@
 import { apiClient } from './client';
 import type { EmployeeAccessRequest } from './access-requests';
+import type { PaymentMethod as TreasuryPaymentMethod } from '../payment-methods';
 
 // ── Enums ──────────────────────────────────────────────────────────────────────
 export type DocumentType = 'CI' | 'RUC' | 'PASSPORT';
@@ -269,8 +270,10 @@ export const hrApi = {
   runPayroll: (period: string): Promise<PayrollRecord> =>
     apiClient.post('/hr/payroll/records/run', { period }).then((r) => r.data),
 
-  markPaid: (id: string): Promise<PayrollRecord> =>
-    apiClient.post(`/hr/payroll/records/${id}/pay`).then((r) => r.data),
+  markPaid: (
+    id: string,
+    dto: { paymentMethod: TreasuryPaymentMethod; financialAccountId?: string },
+  ): Promise<PayrollRecord> => apiClient.post(`/hr/payroll/records/${id}/pay`, dto).then((r) => r.data),
 
   // ── Licencias ──
   listLeaves: (filters: { employeeId?: string; status?: LeaveStatus; year?: number } = {}): Promise<Leave[]> =>

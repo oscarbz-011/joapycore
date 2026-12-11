@@ -34,6 +34,7 @@ import {
   type SettlementDraft,
   settlementProblem,
 } from '@/components/billing/settlement-fields';
+import { useTreasuryAccount } from '@/components/treasury/treasury-account-field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -94,6 +95,10 @@ function IssueCreditNote() {
   const [chosenSeriesId, setChosenSeriesId] = useState('');
   const [documentNumber, setDocumentNumber] = useState('');
   const [settlement, setSettlement] = useState<SettlementDraft>(EMPTY_SETTLEMENT);
+  const account = useTreasuryAccount(
+    settlement.mode === 'REFUND' ? settlement.method : null,
+    options?.invoice.branchId ?? null,
+  );
   const [printError, setPrintError] = useState('');
 
   const issue = useMutation({
@@ -166,7 +171,10 @@ function IssueCreditNote() {
     draftProblem ??
     (selectedSeries ? null : 'No hay una serie de notas de crédito para numerarla') ??
     numberProblem ??
-    (excess > 0 ? settlementProblem(settlement) : null);
+    (excess > 0 ? settlementProblem(settlement) : null) ??
+    (excess > 0 && settlement.mode === 'REFUND' && account.missing
+      ? 'Elegí de qué cuenta de Tesorería sale la devolución'
+      : null);
   const onSheet = selectedSeries?.modality === 'PREPRINTED';
   const totalBlocked = kind === 'TOTAL' && invoice.creditedTotal > 0;
 
@@ -201,7 +209,11 @@ function IssueCreditNote() {
             excess: {
               mode: settlement.mode,
               ...(settlement.mode === 'REFUND' && settlement.method
-                ? { method: settlement.method, reference: settlement.reference.trim() || undefined }
+                ? {
+                    method: settlement.method,
+                    reference: settlement.reference.trim() || undefined,
+                    financialAccountId: account.financialAccountId,
+                  }
                 : {}),
             },
           }
@@ -477,6 +489,7 @@ function IssueCreditNote() {
                 value={settlement}
                 onChange={setSettlement}
                 disabled={issue.isPending}
+                account={account}
               />
             )}
 
@@ -498,7 +511,7 @@ function IssueCreditNote() {
             <RequirePermission permission="billing:cancel">
               <Button
                 className="w-full"
-                disabled={Boolean(problem) || totalBlocked || issue.isPending}
+                disabled={Boolean(problem) || totalBlocked || issue.isPending || (excess > 0 && settlement.mode === 'REFUND' && account.blocked)}
                 onClick={submit}
               >
                 <Send size={15} />

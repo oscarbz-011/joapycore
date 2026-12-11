@@ -45,6 +45,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { Textarea } from '@/components/ui/textarea';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { TreasuryAccountField, useTreasuryAccount } from '@/components/treasury/treasury-account-field';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -144,6 +145,7 @@ function RegisterPaymentModal({
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const invoiceWarning = payBeforeInvoiceWarning(payableInvoiceState(ap));
+  const account = useTreasuryAccount(method, ap.purchaseReceipt.purchaseOrder.branchId);
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -153,6 +155,7 @@ function RegisterPaymentModal({
         paymentDate: date,
         reference: reference.trim() || undefined,
         notes: notes.trim() || undefined,
+        financialAccountId: account.financialAccountId,
       };
       return payablesApi.registerPayment(ap.id, dto);
     },
@@ -219,6 +222,8 @@ function RegisterPaymentModal({
             <Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="N° transferencia, cheque..." />
           </div>
 
+          <TreasuryAccountField account={account} direction="OUT" />
+
           <div className="space-y-1.5">
             <Label>Notas</Label>
             <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -232,7 +237,7 @@ function RegisterPaymentModal({
 
           <div className="flex justify-end gap-3 pt-2 border-t border-border">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button type="submit" disabled={mutation.isPending || account.blocked}>
               {mutation.isPending ? 'Registrando...' : 'Confirmar pago'}
             </Button>
           </div>

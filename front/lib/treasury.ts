@@ -140,14 +140,20 @@ export function isCrossCurrency(
 }
 
 /**
- * La cuenta que se muestra elegida: la que el usuario tocó o, si no tocó
- * nada, la cuenta por defecto. Null cuando no hay ninguna y el cobro
- * fallaría: la pantalla lo avisa antes de enviar.
+ * Lo que muestra el selector de cuenta al cobrar o pagar: las cuentas de esa
+ * sucursal o de todas, y la elegida, que es la que tocó el usuario o, si no
+ * tocó nada, la cuenta por defecto. Sin ninguna, el cobro fallaría y la
+ * pantalla lo avisa antes de enviar.
  */
-export function selectedPayableAccount(data: PayableAccounts | undefined, chosen: string | null): string | null {
-  if (!data) return chosen;
-  if (chosen && data.accounts.some((a) => a.id === chosen)) return chosen;
-  return data.defaultAccountId;
+export function payableAccountState(
+  data: PayableAccounts | undefined,
+  branchId: string | null | undefined,
+  chosen: string | null,
+) {
+  const options = (data?.accounts ?? []).filter((a) => !branchId || a.branchId === null || a.branchId === branchId);
+  const offered = (id: string | null | undefined) => !!id && options.some((a) => a.id === id);
+  const selected = offered(chosen) ? chosen : offered(data?.defaultAccountId) ? data!.defaultAccountId : null;
+  return { options, selected, missing: !!data && !selected };
 }
 
 export const AMOUNT_INPUT_CLASS =
@@ -187,4 +193,12 @@ export function defaultAccountOptions<T extends Pick<FinancialAccount, 'isActive
   return accounts.filter(
     (a) => a.isActive && a.currency === baseCurrency && (a.branchId === null || a.branchId === branchId),
   );
+}
+
+/** Cuentas que pueden ser la caja de una terminal del POS: efectivo, de su sucursal o de todas. */
+export function tillAccountOptions<T extends Pick<FinancialAccount, 'type' | 'branchId'>>(
+  accounts: readonly T[],
+  branchId: string,
+): T[] {
+  return accounts.filter((a) => a.type === 'CASH' && (a.branchId === null || a.branchId === branchId));
 }

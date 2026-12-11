@@ -337,6 +337,7 @@ function CreditReceivable({ ar }: { ar: AccountsReceivable }) {
       <PayInstallmentsModal
         loanId={loan.id}
         saleOrderId={saleOrderId}
+        branchId={loan.saleOrder.branchId}
         items={selected.map((inst) => ({
           installmentId: inst.id,
           number: inst.number,

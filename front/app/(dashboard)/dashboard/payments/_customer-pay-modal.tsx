@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TreasuryAccountField, useTreasuryAccount } from "@/components/treasury/treasury-account-field";
 import { formatPrice } from "./_shared";
 
 /** Cobro de cuotas de uno o varios productos del cliente. */
@@ -45,6 +46,8 @@ export function PayCustomerInstallmentsModal({
   const [notes, setNotes] = useState("");
   const [separateReceipts, setSeparateReceipts] = useState(false);
   const [error, setError] = useState("");
+  // Un solo cobro entra en una sola cuenta, aunque salgan varios recibos.
+  const account = useTreasuryAccount(method, items[0]?.loan.saleOrder.branchId ?? null);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -55,6 +58,7 @@ export function PayCustomerInstallmentsModal({
         paymentDate: date,
         notes: notes.trim() || undefined,
         separateReceipts: severalProducts && separateReceipts,
+        financialAccountId: account.financialAccountId,
       }),
     onSuccess: ({ receipts }) => {
       for (const receipt of receipts) {
@@ -173,6 +177,8 @@ export function PayCustomerInstallmentsModal({
             />
           </div>
 
+          <TreasuryAccountField account={account} />
+
           <div className="space-y-1.5">
             <Label htmlFor="pay-notes">Notas</Label>
             <Textarea id="pay-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -191,7 +197,7 @@ export function PayCustomerInstallmentsModal({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={mutation.isPending || items.length === 0}>
+            <Button type="submit" disabled={mutation.isPending || items.length === 0 || account.blocked}>
               {mutation.isPending ? "Registrando…" : "Confirmar cobro"}
             </Button>
           </div>

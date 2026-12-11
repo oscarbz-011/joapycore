@@ -24,6 +24,8 @@ export interface PosTerminal {
   printFormat: PosPrintFormat;
   thermalPaperReportFileId: string | null;
   thermalPaperConservation: string | null;
+  /** Caja de Tesorería donde entra el efectivo que cobra la terminal. */
+  financialAccountId?: string | null;
   branch: { id: string; name: string };
   thermalPaperReport: { id: string; originalName: string } | null;
 }
@@ -83,6 +85,7 @@ export interface UpdatePosTerminalPayload {
   printFormat?: PosPrintFormat;
   thermalPaperReportFileId?: string | null;
   thermalPaperConservation?: string | null;
+  financialAccountId?: string | null;
 }
 
 export interface OpenPosSessionPayload {

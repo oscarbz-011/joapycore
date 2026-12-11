@@ -8,7 +8,8 @@ import {
   movementConcept,
   movementTotals,
   proposedToAmount,
-  selectedPayableAccount,
+  tillAccountOptions,
+  payableAccountState,
   transferProblem,
   usableCurrencies,
   type AccountForm,
@@ -111,26 +112,37 @@ describe('transferProblem', () => {
   });
 });
 
-describe('selectedPayableAccount', () => {
+describe('payableAccountState', () => {
   const data = {
     accounts: [
-      { id: 'till', name: 'Caja', type: 'CASH' as const, currency: 'PYG', branchId: null },
+      { id: 'till', name: 'Caja', type: 'CASH' as const, currency: 'PYG', branchId: 'centro' },
       { id: 'bank', name: 'Banco', type: 'BANK' as const, currency: 'PYG', branchId: null },
+      { id: 'north', name: 'Caja Norte', type: 'CASH' as const, currency: 'PYG', branchId: 'norte' },
     ],
     defaultAccountId: 'till',
   };
 
   it('uses the default until the user picks another', () => {
-    expect(selectedPayableAccount(data, null)).toBe('till');
-    expect(selectedPayableAccount(data, 'bank')).toBe('bank');
+    expect(payableAccountState(data, 'centro', null).selected).toBe('till');
+    expect(payableAccountState(data, 'centro', 'bank').selected).toBe('bank');
+  });
+
+  it('offers only the accounts of the branch or of every branch', () => {
+    expect(payableAccountState(data, 'centro', null).options.map((a) => a.id)).toEqual(['till', 'bank']);
+    expect(payableAccountState(data, null, null).options.map((a) => a.id)).toEqual(['till', 'bank', 'north']);
   });
 
   it('goes back to the default when the chosen account is no longer offered', () => {
-    expect(selectedPayableAccount(data, 'gone')).toBe('till');
+    expect(payableAccountState(data, 'centro', 'north').selected).toBe('till');
   });
 
-  it('has nothing to show when there is no default', () => {
-    expect(selectedPayableAccount({ ...data, defaultAccountId: null }, null)).toBeNull();
+  it('flags a missing account when there is no default to fall back on', () => {
+    expect(payableAccountState({ ...data, defaultAccountId: null }, 'centro', null)).toMatchObject({ selected: null, missing: true });
+    expect(payableAccountState(data, 'norte', null)).toMatchObject({ selected: null, missing: true });
+  });
+
+  it('does not flag anything before the accounts load', () => {
+    expect(payableAccountState(undefined, 'centro', null).missing).toBe(false);
   });
 });
 
@@ -173,5 +185,17 @@ describe('defaultAccountOptions', () => {
 
   it('para todas las sucursales solo ofrece cuentas sin sucursal', () => {
     expect(defaultAccountOptions(accounts, 'PYG', null).map((a) => a.id)).toEqual(['banco']);
+  });
+});
+
+describe('tillAccountOptions', () => {
+  it('ofrece solo cajas de efectivo de la sucursal de la terminal o de todas', () => {
+    const accounts = [
+      { id: 'caja-centro', type: 'CASH' as const, branchId: 'centro' },
+      { id: 'caja-general', type: 'CASH' as const, branchId: null },
+      { id: 'banco', type: 'BANK' as const, branchId: null },
+      { id: 'caja-norte', type: 'CASH' as const, branchId: 'norte' },
+    ];
+    expect(tillAccountOptions(accounts, 'centro').map((a) => a.id)).toEqual(['caja-centro', 'caja-general']);
   });
 });
