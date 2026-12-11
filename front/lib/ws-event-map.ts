@@ -20,7 +20,7 @@ export const WS_EVENT_MAP: Record<string, string[][]> = {
   // Cambió un evento visible para toda la empresa.
   'calendar.changed':  [['calendar']],
   'sale.order.completed':          [['sale-orders']],
-  'sale.order.cancelled':          [['sale-orders']],
+  'sale.order.cancelled':          [['sale-orders'], ['order-delivery'], ['invoices']],
   // Entra/reentra a PENDING_CREDIT_APPROVAL — mueve el conteo del badge
   // "Evaluación de crédito" del sidebar.
   'sale.credit.requested':         [['sale-orders'], ['pending-approvals']],

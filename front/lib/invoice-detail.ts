@@ -1,5 +1,18 @@
 import { money, roundGuaranies, sumMoney } from '@/lib/money';
-import type { InvoiceItem } from './api/billing';
+import type { InvoiceItem, InvoiceStatus } from './api/billing';
+
+const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
+  PENDING: 'Borrador',
+  ISSUED: 'Emitida',
+  PAID: 'Pagada',
+  CANCELLED: 'Cancelada',
+};
+
+/** Una emitida que se anuló también queda CANCELLED: la distingue la fecha. */
+export function invoiceStatusLabel(invoice: { status: string; voidedAt?: string | null }): string {
+  if (invoice.voidedAt) return 'Anulada';
+  return INVOICE_STATUS_LABELS[invoice.status as InvoiceStatus] ?? invoice.status;
+}
 
 export interface InvoiceDetailLine {
   id: string;

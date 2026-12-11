@@ -90,7 +90,7 @@ function ComboForm({
         <div className="space-y-1.5">
           {items.map((item, idx) => (
             <div key={idx} className="flex gap-2 items-center">
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <SearchSelect<Product>
                   items={products}
                   value={item.productId}

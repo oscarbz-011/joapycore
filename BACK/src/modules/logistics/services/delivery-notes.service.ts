@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -10,7 +11,9 @@ import { OutboxService } from '../../../outbox/outbox.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { LogisticsSourcesRepository } from '../repositories/logistics-sources.repository';
 import { DeliveryNotesRepository } from '../repositories/delivery-notes.repository';
+import { DeliveryRoutesRepository } from '../repositories/delivery-routes.repository';
 import { DispatchDeliveryDto } from '../dto/dispatch-delivery.dto';
+import { OUT_OF_ROUTE } from './delivery-routes.service';
 import type { AuditLogEvent } from '../../../audit/audit-log.event';
 
 @Injectable()
@@ -24,6 +27,7 @@ export class DeliveryNotesService {
     // Solo para abrir la transacción del cierre.
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
+    private readonly routes: DeliveryRoutesRepository,
   ) {}
 
   /**
@@ -75,6 +79,47 @@ export class DeliveryNotesService {
       ? (status as S)
       : undefined;
     return this.repo.findAll(tenantId, parsed);
+  }
+
+  /**
+   * Ventas canceló el pedido: su entrega no sale y deja la ruta. Llega por
+   * el outbox y puede repetirse.
+   */
+  async cancelForOrder(tenantId: string, saleOrderId: string) {
+    const note = await this.repo.findBySaleOrder(tenantId, saleOrderId);
+    if (!note || (note.status !== 'PENDING' && note.status !== 'DISPATCHED')) {
+      return;
+    }
+    const route = note.route;
+    const cancelled = route
+      ? await this.routes.releaseStop(
+          tenantId,
+          note.id,
+          { status: note.status, routeId: route.id },
+          { ...OUT_OF_ROUTE, status: 'CANCELLED' },
+          [
+            {
+              routeId: route.id,
+              type: 'STOP_REMOVED',
+              deliveryNoteId: note.id,
+              detail:
+                `${note.saleOrder.customer.firstName} ${note.saleOrder.customer.lastName}`.trim(),
+              reason: 'Pedido cancelado',
+            },
+          ],
+        )
+      : (await this.repo.cancelIfOpen(tenantId, note.id, note.status)) === 1;
+    if (!cancelled) {
+      throw new ConflictException(
+        `La entrega del pedido ${saleOrderId} cambió mientras se cancelaba`,
+      );
+    }
+    if (route?.status === 'IN_PROGRESS') {
+      await this.routes.completeIfDone(tenantId, route.id, [
+        { routeId: route.id, type: 'COMPLETED' },
+      ]);
+    }
+    this.eventEmitter.emit('delivery.route.changed', { tenantId });
   }
 
   async findOne(tenantId: string, id: string) {

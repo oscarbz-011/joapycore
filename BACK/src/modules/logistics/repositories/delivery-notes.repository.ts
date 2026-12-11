@@ -153,6 +153,19 @@ export class DeliveryNotesRepository {
     return count;
   }
 
+  /** Cancela la entrega si sigue en `status`. Devuelve 0 si otro la cambió. */
+  async cancelIfOpen(
+    tenantId: string,
+    id: string,
+    status: 'PENDING' | 'DISPATCHED',
+  ): Promise<number> {
+    const { count } = await this.prisma.deliveryNote.updateMany({
+      where: { id, tenantId, status },
+      data: { status: 'CANCELLED' },
+    });
+    return count;
+  }
+
   /**
    * Notas que quedaron abiertas de pedidos que Ventas entregó mientras
    * Logística estaba apagada. Sin fecha de entrega: no se sabe cuándo fue.

@@ -1477,7 +1477,7 @@ export class SaleOrdersService implements SalesGateway {
       );
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    const cancelledEvent = await this.prisma.$transaction(async (tx) => {
       await this.saleOrdersRepository.updateById(
         id,
         { status: 'CANCELLED' },
@@ -1486,7 +1486,12 @@ export class SaleOrdersService implements SalesGateway {
 
       // Release whatever is still reserved for this order
       await this.stockLedger.releaseReservations(tx, tenantId, order.items);
+      return this.outbox.enqueue(tx, tenantId, 'sale.order.cancelled', {
+        tenantId,
+        saleOrderId: id,
+      });
     });
+    await this.outbox.dispatch(cancelledEvent);
 
     this.eventEmitter.emit('audit.log', {
       tenantId,
@@ -1496,6 +1501,88 @@ export class SaleOrdersService implements SalesGateway {
       resourceId: id,
     } satisfies AuditLogEvent);
     return this.saleOrdersRepository.findById(tenantId, id);
+  }
+
+  /**
+   * Facturación deshizo la venta: anuló la factura, descartó el borrador o
+   * acreditó el total. Llega por el outbox y puede repetirse. Sin entregar se
+   * libera la reserva; entregado, la mercadería vuelve al stock, salvo que la
+   * deshaga una nota de crédito, que ya decidió qué reingresa.
+   */
+  async cancelUndoneSale(
+    tenantId: string,
+    saleOrderId: string,
+    cause: { invoiceId: string; creditNote: boolean },
+  ) {
+    const order = await this.saleOrdersRepository.findById(
+      tenantId,
+      saleOrderId,
+    );
+    if (!order || order.status === 'CANCELLED') return;
+    const delivered = order.status === 'DELIVERED';
+    if (delivered && cause.creditNote) return;
+
+    const cancelledEvent = await this.prisma.$transaction(async (tx) => {
+      const { count } = await this.saleOrdersRepository.transition(
+        tenantId,
+        saleOrderId,
+        { status: order.status },
+        { status: 'CANCELLED' },
+        tx,
+      );
+      if (count === 0) {
+        throw new ConflictException(
+          `El pedido ${saleOrderId} cambió mientras se cancelaba`,
+        );
+      }
+      if (delivered) {
+        await this.restockDelivered(tx, tenantId, order, cause.invoiceId);
+      } else {
+        await this.stockLedger.releaseReservations(tx, tenantId, order.items);
+        await this.stockLedger.detachSerialUnits(
+          tx,
+          order.items.filter((i) => i.product?.isSerialized).map((i) => i.id),
+        );
+      }
+      return this.outbox.enqueue(tx, tenantId, 'sale.order.cancelled', {
+        tenantId,
+        saleOrderId,
+      });
+    });
+    await this.outbox.dispatch(cancelledEvent);
+
+    this.eventEmitter.emit('audit.log', {
+      tenantId,
+      module: 'sales',
+      action: 'sale.order.cancelled',
+      resourceId: saleOrderId,
+      after: { invoiceId: cause.invoiceId, delivered },
+    } satisfies AuditLogEvent);
+  }
+
+  private async restockDelivered(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    order: Awaited<ReturnType<SaleOrdersService['findOne']>>,
+    invoiceId: string,
+  ) {
+    const stocked = order.items.filter((i) => i.productId);
+    if (stocked.length === 0) return;
+    const returnable = await this.stockLedger.findReturnable(
+      tx,
+      tenantId,
+      stocked.map((i) => i.id),
+    );
+    await this.stockLedger.restockReturn(
+      tx,
+      tenantId,
+      invoiceId,
+      stocked.map((i) => ({
+        saleItemId: i.id,
+        quantity: i.quantity,
+        serialNumbers: returnable.get(i.id)?.soldSerials ?? [],
+      })),
+    );
   }
 
   // ── Short path: POS (single atomic request — no credit, no delivery note) ────

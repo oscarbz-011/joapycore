@@ -8,6 +8,7 @@ import {
   creditDraftProblem,
   creditDraftTotal,
   creditNoteCustomerName,
+  creditNoteKindsFor,
   creditNoteInvoiceNumber,
   creditNoteNumber,
   creditSplit,
@@ -143,5 +144,15 @@ describe('credit note draft', () => {
     [{ lines: { ...lines, 'ii-1': { quantity: 1, restockQuantity: 1, serialNumbers: [] } } }, 'un número de serie por cada unidad'],
   ])('rejects %j', (overrides, message) => {
     expect(creditDraftProblem({ ...base, ...overrides })).toContain(message);
+  });
+});
+
+describe('creditNoteKindsFor', () => {
+  it('offers every kind once the order was delivered', () => {
+    expect(creditNoteKindsFor(false)).toEqual(['TOTAL', 'ITEMS', 'AMOUNT']);
+  });
+
+  it('drops the return by items while nothing went out', () => {
+    expect(creditNoteKindsFor(true)).toEqual(['TOTAL', 'AMOUNT']);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { invoiceDetailLines, invoiceIvaSummary, ivaRateLabel } from './invoice-detail';
+import { invoiceDetailLines, invoiceIvaSummary, invoiceStatusLabel, ivaRateLabel } from './invoice-detail';
 
 const items = [
   { id: 'a', description: 'Heladera', quantity: 1, unitPrice: 2_200_000, total: 2_200_000, ivaRate: 10 },
@@ -40,5 +40,18 @@ describe('ivaRateLabel', () => {
     [0, 'Exenta'],
   ])('labels %i as %s', (rate, label) => {
     expect(ivaRateLabel(rate)).toBe(label);
+  });
+});
+
+describe('invoiceStatusLabel', () => {
+  it('names each status in Spanish', () => {
+    expect(invoiceStatusLabel({ status: 'PENDING' })).toBe('Borrador');
+    expect(invoiceStatusLabel({ status: 'ISSUED' })).toBe('Emitida');
+    expect(invoiceStatusLabel({ status: 'PAID' })).toBe('Pagada');
+    expect(invoiceStatusLabel({ status: 'CANCELLED', voidedAt: null })).toBe('Cancelada');
+  });
+
+  it('tells a voided invoice from a discarded draft', () => {
+    expect(invoiceStatusLabel({ status: 'CANCELLED', voidedAt: '2026-12-02T12:00:00.000Z' })).toBe('Anulada');
   });
 });

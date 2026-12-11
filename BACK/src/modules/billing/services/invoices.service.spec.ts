@@ -1017,11 +1017,15 @@ describe('InvoicesService', () => {
         'PENDING',
         expect.any(Date),
         expect.any(Date),
+        tx,
       );
-      expect(eventEmitter.emit).toHaveBeenCalledWith(
+      expect(outbox.enqueue).toHaveBeenCalledWith(
+        tx,
+        'tenant-1',
         'invoice.cancelled',
-        expect.objectContaining({ tenantId: 'tenant-1', invoiceId: 'inv-1' }),
+        { tenantId: 'tenant-1', invoiceId: 'inv-1', saleOrderId: 'order-1' },
       );
+      expect(outbox.dispatch).toHaveBeenCalled();
       expect(result?.status).toBe('CANCELLED');
     });
 

@@ -308,18 +308,6 @@ export class ProductUnitsRepository {
     return result.count;
   }
 
-  /** Anulación: las unidades vuelven a stock y se desvinculan de la venta. */
-  restoreBySaleItem(
-    tenantId: string,
-    saleOrderItemId: string,
-    client: PrismaClientOrTx = this.prisma,
-  ) {
-    return client.productUnit.updateMany({
-      where: { tenantId, saleOrderItemId },
-      data: { status: 'IN_STOCK', saleOrderItemId: null },
-    });
-  }
-
   async existsForReceiptItems(
     tenantId: string,
     purchaseReceiptItemIds: string[],

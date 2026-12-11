@@ -10,6 +10,7 @@ import { SaleOrdersController } from './controllers/sale-orders.controller';
 import { SaleTargetsController } from './controllers/sale-targets.controller';
 import { SalesOnDeliveryListener } from './events/sales-on-delivery.listener';
 import { SalesOnInvoiceListener } from './events/sales-on-invoice.listener';
+import { SalesOnSaleUndoneListener } from './events/sales-on-sale-undone.listener';
 import { SalesOnBatchConsumedListener } from './events/sales-on-batch-consumed.listener';
 import { SalesOnLocationCorrectedListener } from './events/sales-on-location-corrected.listener';
 import { CombosRepository } from './repositories/combos.repository';
@@ -52,6 +53,7 @@ import { TenantsModule } from '../../tenants/tenants.module';
     SalesSourcesRepository,
     SalesOnDeliveryListener,
     SalesOnInvoiceListener,
+    SalesOnSaleUndoneListener,
     SalesOnBatchConsumedListener,
     SalesOnLocationCorrectedListener,
     { provide: SALES_GATEWAY, useExisting: SaleOrdersService },

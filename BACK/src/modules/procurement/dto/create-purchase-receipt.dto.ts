@@ -17,8 +17,14 @@ export class ReceiptItemDto {
   purchaseOrderItemId: string;
 
   @ApiProperty({ minimum: 1 })
-  @IsNumber({ maxDecimalPlaces: 3 })
-  @IsPositive()
+  @IsNumber(
+    { maxDecimalPlaces: 3 },
+    { message: 'La cantidad recibida tiene que ser un número' },
+  )
+  @IsPositive({
+    message:
+      'La cantidad recibida tiene que ser mayor que cero: dejá afuera los ítems que no llegaron',
+  })
   quantity: number;
 
   @ApiPropertyOptional({ description: 'Solo si el producto usa lotes' })

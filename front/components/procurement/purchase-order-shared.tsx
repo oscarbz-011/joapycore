@@ -23,8 +23,8 @@ import {
   type PurchaseOrder,
   type PurchaseOrderStatus,
   type PurchaseType,
-  type ReceiptItemPayload,
 } from '@/lib/api/procurement';
+import { buildReceiptItems, type ReceiptLine } from '@/lib/receipt-items';
 import { warehousesApi } from '@/lib/api/warehouses';
 import { initialReceiptWarehouseId, receivingWarehouses } from '@/lib/receipt-warehouse';
 import { daysOverdue } from '@/lib/overdue';
@@ -101,12 +101,7 @@ export function TypeBadge({ type }: { type: PurchaseType }) {
 
 // ── Receive modal (crea una recepción propia — documento separado de la OC) ────
 
-interface ReceiptLineState {
-  quantity: number;
-  serials: string;
-  batchNumber: string;
-  expiresAt: string;
-}
+type ReceiptLineState = ReceiptLine;
 
 export function ReceiveModal({
   order,
@@ -145,26 +140,15 @@ export function ReceiveModal({
     setLines((prev) => ({ ...prev, [itemId]: { ...prev[itemId], ...patch } }));
   }
 
+  const receiptItems = buildReceiptItems(pendingItems, lines);
+
   const mutation = useMutation({
-    mutationFn: () => {
-      const items: ReceiptItemPayload[] = pendingItems.map((item) => {
-        const line = lines[item.id];
-        return {
-          purchaseOrderItemId: item.id,
-          quantity: Number(line.quantity),
-          batchNumber: item.product.usesLots && line.batchNumber.trim() ? line.batchNumber.trim() : undefined,
-          expiresAt: item.product.usesLots && line.expiresAt ? line.expiresAt : undefined,
-          serialNumbers: item.product.isSerialized
-            ? line.serials.split('\n').map((s) => s.trim()).filter(Boolean)
-            : undefined,
-        };
-      });
-      return procurementApi.createReceipt(order.id, {
+    mutationFn: () =>
+      procurementApi.createReceipt(order.id, {
         warehouseId: selectedWarehouseId,
         notes: notes.trim() || undefined,
-        items,
-      });
-    },
+        items: receiptItems,
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['purchase-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['purchase-receipts', order.id] });
@@ -239,8 +223,11 @@ export function ReceiveModal({
 
                 {item.product.isSerialized ? (
                   <div className="space-y-1">
-                    <Label>Números de serie (uno por línea — la cantidad los define)</Label>
+                    <Label htmlFor={`receipt-serials-${item.id}`}>
+                      Números de serie (uno por línea — la cantidad los define)
+                    </Label>
                     <textarea
+                      id={`receipt-serials-${item.id}`}
                       className={`${TEXTAREA_CLS} font-mono text-xs`}
                       rows={Math.min(pending, 5)}
                       placeholder={'SN001\nSN002'}
@@ -251,8 +238,9 @@ export function ReceiveModal({
                 ) : (
                   <>
                     <div className="space-y-1">
-                      <Label>Cantidad a recibir ahora</Label>
+                      <Label htmlFor={`receipt-qty-${item.id}`}>Cantidad a recibir ahora</Label>
                       <input
+                        id={`receipt-qty-${item.id}`}
                         type="number"
                         min={0}
                         max={pending}
@@ -305,11 +293,17 @@ export function ReceiveModal({
             </div>
           )}
 
+          {receiptItems.length === 0 && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Cargá la cantidad de al menos un ítem. Los que quedan en cero siguen pendientes.
+            </p>
+          )}
+
           <div className="flex justify-end gap-3 pt-2 border-t border-border">
             <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
             <Button
               onClick={() => { setError(''); mutation.mutate(); }}
-              disabled={mutation.isPending || !selectedWarehouseId}
+              disabled={mutation.isPending || !selectedWarehouseId || receiptItems.length === 0}
             >
               {mutation.isPending ? 'Registrando...' : 'Confirmar recepción'}
             </Button>
