@@ -23,18 +23,20 @@ model Branch {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  tenant          Tenant           @relation(fields: [tenantId], references: [id])
-  warehouses      Warehouse[]
-  users           User[]
-  visibleTo       UserBranch[]
-  stockMovements  StockMovement[]
-  saleOrders      SaleOrder[]
-  purchaseOrders  PurchaseOrder[]
-  employees       Employee[]
-  posTerminals    PosTerminal[]
-  billingSeries   BillingSeries[]
-  paymentReceipts PaymentReceipt[]
-  remissionNotes  RemissionNote[]
+  tenant                   Tenant                    @relation(fields: [tenantId], references: [id])
+  warehouses               Warehouse[]
+  users                    User[]
+  visibleTo                UserBranch[]
+  stockMovements           StockMovement[]
+  saleOrders               SaleOrder[]
+  purchaseOrders           PurchaseOrder[]
+  employees                Employee[]
+  posTerminals             PosTerminal[]
+  billingSeries            BillingSeries[]
+  paymentReceipts          PaymentReceipt[]
+  remissionNotes           RemissionNote[]
+  financialAccounts        FinancialAccount[]
+  financialAccountDefaults FinancialAccountDefault[]
 
   @@unique([tenantId, name])
   @@map("branches")

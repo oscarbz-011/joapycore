@@ -101,6 +101,10 @@ export const PERMISSIONS = [
   // Payments
   'payments:read',
   'payments:register',
+  // Tesorería: ver cuentas; crearlas y configurarlas; transferir y ajustar
+  'treasury:read',
+  'treasury:manage',
+  'treasury:move',
   // Branches
   'branches:read',
   'branches:manage',

@@ -15,6 +15,7 @@ import { productionManifest } from '../../modules/production/module.manifest';
 import { reportsManifest } from '../../modules/reports/module.manifest';
 import { salesManifest } from '../../modules/sales/module.manifest';
 import { sifenManifest } from '../../modules/sifen/module.manifest';
+import { treasuryManifest } from '../../modules/treasury/module.manifest';
 import { warehousesManifest } from '../../modules/warehouses/module.manifest';
 import type { ModuleManifest } from './module-manifest';
 import {
@@ -33,6 +34,7 @@ export const MODULE_REGISTRY: readonly ModuleManifest[] = [
   hrManifest,
   financeManifest,
   collectionsManifest,
+  treasuryManifest,
   posManifest,
   logisticsManifest,
   crmManifest,
