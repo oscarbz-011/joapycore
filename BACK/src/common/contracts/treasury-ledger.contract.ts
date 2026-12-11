@@ -7,6 +7,8 @@ export type LedgerSource =
   | 'DOWN_PAYMENT'
   | 'PAYMENT_RECORD'
   | 'PAYMENT_RECEIPT'
+  /** Adelanto que reduce el monto de las cuotas: no genera recibo. */
+  | 'LOAN_ADVANCE'
   | 'SUPPLIER_PAYMENT'
   | 'BILLING_REFUND'
   | 'PAYROLL';

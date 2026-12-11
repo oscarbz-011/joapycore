@@ -52,4 +52,11 @@ export class PayInstallmentsDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({
+    description: 'Cuenta de Tesorería; sin ella se usa la cuenta por defecto',
+  })
+  @IsOptional()
+  @IsUUID()
+  financialAccountId?: string;
 }

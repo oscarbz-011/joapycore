@@ -26,6 +26,7 @@ describe('Cobro de cuotas de varias ventas de un cliente (PostgreSQL)', () => {
       new EventBus(new EventEmitter2()),
       new PaymentReceiptsRepository(prisma),
       new FinanceSourcesRepository(prisma),
+      { record: () => Promise.resolve(null) },
     );
     tenantId = (
       await prisma.tenant.create({

@@ -1,9 +1,15 @@
 import {
+  Inject,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { EventBus } from '../../../common/events/event-bus';
+import {
+  TREASURY_LEDGER,
+  type TreasuryLedger,
+} from '../../../common/contracts/treasury-ledger.contract';
 import { PaymentMethod, PaymentReceiptItemKind, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -96,6 +102,7 @@ export class LoansService {
     private readonly eventEmitter: EventBus,
     private readonly receiptsRepository: PaymentReceiptsRepository,
     private readonly sources: FinanceSourcesRepository,
+    @Inject(TREASURY_LEDGER) private readonly treasury: TreasuryLedger,
   ) {}
 
   findAll(tenantId: string) {
@@ -221,8 +228,10 @@ export class LoansService {
       items: ReceiptItemInput[];
       totalAmount: MoneyValue;
       paymentMethod: PaymentMethod;
+      paymentDate: Date;
       paymentReference?: string | null;
       collectedById?: string | null;
+      financialAccountId?: string | null;
     },
   ) {
     let establecimiento = '001';
@@ -246,8 +255,24 @@ export class LoansService {
     const sequential = (last?.sequential ?? 0) + 1;
     const receiptNumber = `${establecimiento}-${puntoExpedicion}-${String(sequential).padStart(7, '0')}`;
 
+    const receiptId = randomUUID();
+    const moved = await this.treasury.record(tx, tenantId, {
+      direction: 'IN',
+      amount: params.totalAmount,
+      paymentMethod: params.paymentMethod,
+      branchId: params.branchId,
+      accountId: params.financialAccountId,
+      date: params.paymentDate,
+      sourceType: 'PAYMENT_RECEIPT',
+      sourceId: receiptId,
+      reference: params.paymentReference,
+      description: `Recibo ${receiptNumber}`,
+      userId: params.collectedById,
+    });
+
     return this.receiptsRepository.create(
       {
+        id: receiptId,
         tenantId,
         loanId: params.loanId,
         customerId: params.customerId,
@@ -260,6 +285,7 @@ export class LoansService {
         paymentMethod: params.paymentMethod,
         paymentReference: params.paymentReference ?? null,
         collectedById: params.collectedById ?? null,
+        financialAccountId: moved?.accountId ?? null,
         items: {
           create: params.items.map((i) => ({
             tenantId,
@@ -577,8 +603,10 @@ export class LoansService {
           items,
           totalAmount: dto.amount,
           paymentMethod: dto.paymentMethod,
+          paymentDate,
           paymentReference: dto.paymentReference,
           collectedById: userId,
+          financialAccountId: dto.financialAccountId,
         });
 
         return { fullyPaid, updatedInstallment, receipt };
@@ -627,6 +655,7 @@ export class LoansService {
       paymentDate?: string;
       paymentReference?: string;
       notes?: string;
+      financialAccountId?: string;
     },
     userId?: string,
   ) {
@@ -697,8 +726,10 @@ export class LoansService {
         items,
         totalAmount: dto.amount,
         paymentMethod: dto.paymentMethod as PaymentMethod,
+        paymentDate,
         paymentReference: dto.paymentReference,
         collectedById: userId,
+        financialAccountId: dto.financialAccountId,
       });
     });
 
@@ -792,8 +823,10 @@ export class LoansService {
         items,
         totalAmount: sumMoney(dto.items.map((i) => i.amount)),
         paymentMethod: dto.paymentMethod,
+        paymentDate,
         paymentReference: dto.paymentReference,
         collectedById: userId,
+        financialAccountId: dto.financialAccountId,
       });
     });
 
@@ -899,8 +932,10 @@ export class LoansService {
       const common = {
         customerId,
         paymentMethod: dto.paymentMethod,
+        paymentDate,
         paymentReference: dto.paymentReference,
         collectedById: userId,
+        financialAccountId: dto.financialAccountId,
       };
       if (dto.separateReceipts && loanIds.length > 1) {
         const created: Awaited<
@@ -1027,8 +1062,10 @@ export class LoansService {
           items,
           totalAmount: dto.amount,
           paymentMethod: dto.paymentMethod,
+          paymentDate,
           paymentReference: dto.reference,
           collectedById: userId,
+          financialAccountId: dto.financialAccountId,
         });
       });
     } else {
@@ -1059,6 +1096,19 @@ export class LoansService {
       const newAmounts = splitInstallments(newOutstanding, count);
 
       await this.prisma.$transaction(async (tx) => {
+        await this.treasury.record(tx, tenantId, {
+          direction: 'IN',
+          amount: dto.amount,
+          paymentMethod: dto.paymentMethod,
+          branchId: loan.saleOrder.branchId,
+          accountId: dto.financialAccountId,
+          date: paymentDate,
+          sourceType: 'LOAN_ADVANCE',
+          sourceId: randomUUID(),
+          reference: dto.reference,
+          description: 'Adelanto de crédito que reduce el monto de las cuotas',
+          userId,
+        });
         for (let i = 0; i < count; i++) {
           const inst = pending[i];
           const newAmount = newAmounts[i];
