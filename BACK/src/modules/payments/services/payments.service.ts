@@ -5,11 +5,17 @@ import {
   type Money,
 } from '../../../common/money/money';
 import {
+  Inject,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { EventBus } from '../../../common/events/event-bus';
+import {
+  TREASURY_LEDGER,
+  type TreasuryLedger,
+} from '../../../common/contracts/treasury-ledger.contract';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccountsReceivableRepository } from '../repositories/accounts-receivable.repository';
 import { PaymentRecordsRepository } from '../repositories/payment-records.repository';
@@ -25,6 +31,7 @@ export class PaymentsService {
     private readonly paymentRecordsRepository: PaymentRecordsRepository,
     private readonly eventEmitter: EventBus,
     private readonly paymentSources: PaymentSourcesRepository,
+    @Inject(TREASURY_LEDGER) private readonly treasury: TreasuryLedger,
   ) {}
 
   findAll(tenantId: string) {
@@ -176,15 +183,34 @@ export class PaymentsService {
     let invoiceId: string;
 
     await this.prisma.$transaction(async (tx) => {
+      const paymentId = randomUUID();
+      const paymentDate = new Date(dto.paymentDate);
+      const moved = await this.treasury.record(tx, tenantId, {
+        direction: 'IN',
+        amount: dto.amount,
+        paymentMethod: dto.paymentMethod,
+        branchId: ar.invoice.saleOrder?.branchId,
+        accountId: dto.financialAccountId,
+        date: paymentDate,
+        sourceType: 'PAYMENT_RECORD',
+        sourceId: paymentId,
+        reference: dto.reference,
+        description: ar.invoice.invoiceNumber
+          ? `Cobro de la factura ${ar.invoice.invoiceNumber}`
+          : 'Cobro de cuenta por cobrar',
+        userId,
+      });
       await this.paymentRecordsRepository.create(
         {
+          id: paymentId,
           tenantId,
           accountsReceivableId: arId,
           amount: dto.amount,
           paymentMethod: dto.paymentMethod,
-          paymentDate: new Date(dto.paymentDate),
+          paymentDate,
           reference: dto.reference,
           notes: dto.notes,
+          financialAccountId: moved?.accountId ?? null,
         },
         tx,
       );

@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  IsUUID,
 } from 'class-validator';
 
 export class RegisterPaymentDto {
@@ -32,4 +33,11 @@ export class RegisterPaymentDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({
+    description: 'Cuenta de Tesorería; sin ella se usa la cuenta por defecto',
+  })
+  @IsOptional()
+  @IsUUID()
+  financialAccountId?: string;
 }

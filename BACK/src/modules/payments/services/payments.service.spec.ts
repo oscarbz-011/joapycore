@@ -18,7 +18,9 @@ function makeAR(overrides = {}) {
     status: 'PENDING' as const,
     dueDate: null,
     invoice: {
+      invoiceNumber: '001-001-0000123',
       saleOrder: {
+        branchId: 'branch-1',
         customer: { firstName: 'María', lastName: 'González', email: null },
       },
     },
@@ -40,6 +42,7 @@ describe('PaymentsService', () => {
   };
   let paymentRecordsRepository: { create: jest.Mock; findInRange: jest.Mock };
   let eventEmitter: { emit: jest.Mock };
+  let treasury: { record: jest.Mock };
   let prisma: {
     $transaction: jest.Mock;
     paymentRecord: { findMany: jest.Mock };
@@ -66,6 +69,7 @@ describe('PaymentsService', () => {
       ),
     };
     eventEmitter = { emit: jest.fn() };
+    treasury = { record: jest.fn().mockResolvedValue(null) };
 
     const tx = {};
     prisma = {
@@ -80,6 +84,7 @@ describe('PaymentsService', () => {
       paymentRecordsRepository as any,
       eventEmitter as any,
       new PaymentSourcesRepository(prisma as any),
+      treasury,
     );
   });
 
@@ -243,6 +248,55 @@ describe('PaymentsService', () => {
   // ── registerPayment ────────────────────────────────────────────────────────
 
   describe('registerPayment', () => {
+    it('records the payment in Treasury and keeps the account on it', async () => {
+      arRepository.findById.mockResolvedValue(makeAR());
+      treasury.record.mockResolvedValue({
+        accountId: 'acc-1',
+        movementId: 'mov-1',
+      });
+
+      await service.registerPayment(
+        'tenant-1',
+        'ar-1',
+        { ...baseDto, financialAccountId: 'acc-1' },
+        'user-1',
+      );
+
+      const [, tenantId, entry] = treasury.record.mock.calls[0];
+      expect(tenantId).toBe('tenant-1');
+      expect(entry).toEqual(
+        expect.objectContaining({
+          direction: 'IN',
+          amount: 1_000_000,
+          paymentMethod: 'CASH',
+          branchId: 'branch-1',
+          accountId: 'acc-1',
+          sourceType: 'PAYMENT_RECORD',
+          description: 'Cobro de la factura 001-001-0000123',
+        }),
+      );
+      expect(paymentRecordsRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: entry.sourceId,
+          financialAccountId: 'acc-1',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('does not register the payment when Treasury refuses', async () => {
+      arRepository.findById.mockResolvedValue(makeAR());
+      treasury.record.mockRejectedValue(
+        new UnprocessableEntityException('No hay una cuenta de Tesorería'),
+      );
+
+      await expect(
+        service.registerPayment('tenant-1', 'ar-1', baseDto),
+      ).rejects.toThrow('No hay una cuenta de Tesorería');
+      expect(paymentRecordsRepository.create).not.toHaveBeenCalled();
+      expect(arRepository.incrementPaid).not.toHaveBeenCalled();
+    });
+
     it('throws UnprocessableEntityException when AR is already PAID', async () => {
       arRepository.findById.mockResolvedValue(makeAR({ status: 'PAID' }));
 
