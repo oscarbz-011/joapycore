@@ -372,6 +372,8 @@ export interface CreditNoteOptions {
     creditedTotal: number;
     remaining: number;
     isCreditSale: boolean;
+    /** El pedido no se entregó: no hay devolución ni reingreso al stock. */
+    awaitingDelivery: boolean;
   };
   customer: { id: string; name: string; creditBalance: number } | null;
   /** Lo que el cliente todavía debe de la factura y lo que ya pagó. */

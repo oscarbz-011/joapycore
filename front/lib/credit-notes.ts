@@ -109,6 +109,11 @@ export function canVoidInvoice(
   );
 }
 
+/** Sin entregar no salió mercadería: no hay devolución por ítems. */
+export function creditNoteKindsFor(awaitingDelivery: boolean): CreditNoteKind[] {
+  return awaitingDelivery ? ['TOTAL', 'AMOUNT'] : ['TOTAL', 'ITEMS', 'AMOUNT'];
+}
+
 export interface CreditDraftLine {
   quantity: number;
   restockQuantity: number;

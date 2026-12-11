@@ -138,7 +138,8 @@ export function LineItemRow({
       )}
     >
       <div className="flex gap-2 items-start">
-        <div className="flex-1">
+        {/* Sin min-w-0 un nombre largo empuja precio y subtotal fuera del modal. */}
+        <div className="min-w-0 flex-1">
           <SearchSelect<ProductWithStock>
             items={products}
             value={item.productId}

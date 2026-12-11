@@ -77,6 +77,7 @@ const OPTIONS: CreditNoteOptions = {
     creditedTotal: 0,
     remaining: 2_231_500,
     isCreditSale: false,
+    awaitingDelivery: false,
   },
   customer: { id: 'c-1', name: 'Maria Perez', creditBalance: 0 },
   balance: { outstanding: 2_231_500, paid: 0 },
@@ -166,6 +167,19 @@ describe('credit note screen', () => {
     state.data = { ...OPTIONS, invoice: { ...OPTIONS.invoice, creditedTotal: 100, remaining: 2_231_400 } };
     state.search = 'kind=TOTAL';
     expect(render(CreditNotePage, {})).toContain('acreditá lo que queda por ítems o por importe');
+  });
+
+  it('offers no return by items while the order was not delivered', () => {
+    state.data = {
+      ...OPTIONS,
+      invoice: { ...OPTIONS.invoice, awaitingDelivery: true },
+      items: OPTIONS.items.map((item) => ({ ...item, restockable: false })),
+    };
+    const html = render(CreditNotePage, {});
+    expect(html).not.toContain('Devolución de ítems');
+    expect(html).toMatch(/aria-pressed="true"[^>]*>.*?Total/);
+    expect(html).toContain('cancela el pedido y su entrega');
+    expect(html).not.toContain('que vuelven al stock');
   });
 
   it('points to the series settings when there is no credit note series', () => {

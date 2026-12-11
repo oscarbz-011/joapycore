@@ -258,7 +258,7 @@ export interface SaleOrder {
   suggestedAlternatives: CreditAdjustmentSuggestion[];
   guarantors: Guarantor[];
   items: SaleOrderItem[];
-  invoice: { id: string; status: string } | null;
+  invoice: { id: string; status: string; voidedAt: string | null } | null;
   loan: { totalAmount: number; interestRate: number } | null;
 }
 

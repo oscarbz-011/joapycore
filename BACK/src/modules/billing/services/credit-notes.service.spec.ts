@@ -29,6 +29,7 @@ function makeInvoice(overrides: Record<string, unknown> = {}) {
     saleOrderId: 'order-1',
     series: { branchId: 'branch-1' },
     saleOrder: {
+      status: 'DELIVERED',
       saleType: 'CASH',
       customerId: 'cust-1',
       branchId: 'branch-1',
@@ -226,7 +227,12 @@ describe('CreditNotesService', () => {
         tx,
         'creditNote',
       );
-      expect(outbox.enqueue).not.toHaveBeenCalled();
+      expect(outbox.enqueue).not.toHaveBeenCalledWith(
+        tx,
+        'tenant-1',
+        'credit-note.pdf.requested',
+        expect.anything(),
+      );
     });
 
     it('shrinks the installments of a credit sale', async () => {
@@ -458,6 +464,98 @@ describe('CreditNotesService', () => {
       ).rejects.toThrow(message);
     });
 
+    it('tells Sales about every note, so a total one can cancel the order', async () => {
+      await service.issue('tenant-1', 'inv-1', {
+        kind: 'TOTAL',
+        reason: 'Se anula la venta',
+      });
+
+      expect(outbox.enqueue).toHaveBeenCalledWith(
+        tx,
+        'tenant-1',
+        'credit-note.issued',
+        {
+          tenantId: 'tenant-1',
+          creditNoteId: 'cn-1',
+          invoiceId: 'inv-1',
+          saleOrderId: 'order-1',
+          kind: 'TOTAL',
+        },
+      );
+    });
+
+    describe('on an order that was not delivered yet', () => {
+      const undelivered = () =>
+        makeInvoice({
+          saleOrder: { ...makeInvoice().saleOrder, status: 'INVOICED' },
+        });
+
+      it('rejects a return by items: nothing went out', async () => {
+        invoices.findForCredit.mockResolvedValue(undelivered());
+
+        await expect(
+          service.issue('tenant-1', 'inv-1', {
+            kind: 'ITEMS',
+            reason: 'Devolución',
+            items: [{ invoiceItemId: 'ii-1', quantity: 1 }],
+          }),
+        ).rejects.toThrow('todavía no se entregó');
+        expect(invoices.addCredited).not.toHaveBeenCalled();
+      });
+
+      it('rejects bringing goods back to stock', async () => {
+        invoices.findForCredit.mockResolvedValue(undelivered());
+
+        await expect(
+          service.issue('tenant-1', 'inv-1', {
+            kind: 'TOTAL',
+            reason: 'Se anula',
+            restock: [{ invoiceItemId: 'ii-1', quantity: 1 }],
+          }),
+        ).rejects.toThrow('no vuelve nada al stock');
+        expect(stockLedger.restockReturn).not.toHaveBeenCalled();
+      });
+
+      it('accepts a total note without restock', async () => {
+        invoices.findForCredit.mockResolvedValue(undelivered());
+
+        await service.issue('tenant-1', 'inv-1', {
+          kind: 'TOTAL',
+          reason: 'Se anula la venta',
+        });
+
+        expect(creditNotes.createWithItems).toHaveBeenCalled();
+        expect(stockLedger.restockReturn).not.toHaveBeenCalled();
+      });
+
+      it('still accepts a discount by amount', async () => {
+        invoices.findForCredit.mockResolvedValue(undelivered());
+
+        await service.issue('tenant-1', 'inv-1', {
+          kind: 'AMOUNT',
+          reason: 'Bonificación',
+          amount: 100_000,
+          ivaRate: 10,
+        });
+
+        expect(creditNotes.createWithItems).toHaveBeenCalled();
+      });
+
+      it('offers nothing to restock', async () => {
+        invoices.findForCredit.mockResolvedValue(undelivered());
+        stockLedger.findReturnable.mockResolvedValue(
+          new Map([
+            ['soi-1', { stocked: true, isSerialized: false, soldSerials: [] }],
+          ]),
+        );
+
+        const options = await service.options('tenant-1', 'inv-1');
+
+        expect(options.invoice.awaitingDelivery).toBe(true);
+        expect(options.items.every((i) => !i.restockable)).toBe(true);
+      });
+    });
+
     it('does not find an invoice of another tenant', async () => {
       invoices.findForCredit.mockResolvedValue(null);
 
@@ -494,10 +592,13 @@ describe('CreditNotesService', () => {
         expect.objectContaining({ type: 'VOIDED', invoiceId: 'inv-1' }),
         tx,
       );
-      expect(eventBus.emit).toHaveBeenCalledWith('invoice.cancelled', {
-        tenantId: 'tenant-1',
-        invoiceId: 'inv-1',
-      });
+      expect(outbox.enqueue).toHaveBeenCalledWith(
+        tx,
+        'tenant-1',
+        'invoice.cancelled',
+        { tenantId: 'tenant-1', invoiceId: 'inv-1', saleOrderId: 'order-1' },
+      );
+      expect(outbox.dispatch).toHaveBeenCalledWith('event-1');
     });
 
     it('cancels the financing of a credit sale', async () => {
@@ -616,10 +717,7 @@ describe('CreditNotesService', () => {
       await expect(
         service.voidInvoice('tenant-1', 'inv-1', { reason: 'Error de carga' }),
       ).rejects.toThrow('La factura cambió');
-      expect(eventBus.emit).not.toHaveBeenCalledWith(
-        'invoice.cancelled',
-        expect.anything(),
-      );
+      expect(outbox.enqueue).not.toHaveBeenCalled();
     });
   });
 

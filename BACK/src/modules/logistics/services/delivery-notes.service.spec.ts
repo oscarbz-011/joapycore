@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   UnprocessableEntityException,
@@ -33,7 +34,10 @@ describe('DeliveryNotesService', () => {
     close: jest.Mock;
     ensurePendingForOrder: jest.Mock;
     closeDeliveredOutsideLogistics: jest.Mock;
+    findBySaleOrder: jest.Mock;
+    cancelIfOpen: jest.Mock;
   };
+  let routes: { releaseStop: jest.Mock; completeIfDone: jest.Mock };
   let eventEmitter: { emit: jest.Mock };
   let prisma: {
     employee: { findUnique: jest.Mock };
@@ -53,6 +57,12 @@ describe('DeliveryNotesService', () => {
         .fn()
         .mockResolvedValue({ id: 'note-new', created: true }),
       closeDeliveredOutsideLogistics: jest.fn().mockResolvedValue(0),
+      findBySaleOrder: jest.fn(),
+      cancelIfOpen: jest.fn().mockResolvedValue(1),
+    };
+    routes = {
+      releaseStop: jest.fn().mockResolvedValue(true),
+      completeIfDone: jest.fn().mockResolvedValue(false),
     };
     eventEmitter = { emit: jest.fn() };
     prisma = {
@@ -70,6 +80,7 @@ describe('DeliveryNotesService', () => {
       new LogisticsSourcesRepository(prisma as any),
       prisma as any,
       outbox as any,
+      routes as any,
     );
   });
 
@@ -357,6 +368,117 @@ describe('DeliveryNotesService', () => {
       expect(eventEmitter.emit).toHaveBeenCalledWith('delivery.note.created', {
         tenantId: 'tenant-1',
       });
+    });
+  });
+
+  describe('cancelForOrder', () => {
+    const customer = { firstName: 'María', lastName: 'González' };
+    const route = { id: 'route-1', code: 'RUT-1', status: 'OPEN' };
+
+    it('cancels a pending note that is not on a route', async () => {
+      repo.findBySaleOrder.mockResolvedValue(
+        makeNote({ route: null, saleOrder: { id: 'order-1', customer } }),
+      );
+
+      await service.cancelForOrder('tenant-1', 'order-1');
+
+      expect(repo.findBySaleOrder).toHaveBeenCalledWith('tenant-1', 'order-1');
+      expect(repo.cancelIfOpen).toHaveBeenCalledWith(
+        'tenant-1',
+        'note-1',
+        'PENDING',
+      );
+      expect(routes.releaseStop).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).toHaveBeenCalledWith('delivery.route.changed', {
+        tenantId: 'tenant-1',
+      });
+    });
+
+    it('takes the note out of its route and leaves it cancelled', async () => {
+      repo.findBySaleOrder.mockResolvedValue(
+        makeNote({ route, saleOrder: { id: 'order-1', customer } }),
+      );
+
+      await service.cancelForOrder('tenant-1', 'order-1');
+
+      expect(routes.releaseStop).toHaveBeenCalledWith(
+        'tenant-1',
+        'note-1',
+        { status: 'PENDING', routeId: 'route-1' },
+        expect.objectContaining({
+          status: 'CANCELLED',
+          routeId: null,
+          routeOrder: null,
+          assignedEmployeeId: null,
+        }),
+        [
+          expect.objectContaining({
+            routeId: 'route-1',
+            type: 'STOP_REMOVED',
+            deliveryNoteId: 'note-1',
+            detail: 'María González',
+            reason: 'Pedido cancelado',
+          }),
+        ],
+      );
+      expect(repo.cancelIfOpen).not.toHaveBeenCalled();
+      expect(routes.completeIfDone).not.toHaveBeenCalled();
+    });
+
+    it('closes a route in progress when the cancelled stop was the last one', async () => {
+      repo.findBySaleOrder.mockResolvedValue(
+        makeNote({
+          status: 'DISPATCHED',
+          route: { ...route, status: 'IN_PROGRESS' },
+          saleOrder: { id: 'order-1', customer },
+        }),
+      );
+
+      await service.cancelForOrder('tenant-1', 'order-1');
+
+      expect(routes.releaseStop).toHaveBeenCalledWith(
+        'tenant-1',
+        'note-1',
+        { status: 'DISPATCHED', routeId: 'route-1' },
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(routes.completeIfDone).toHaveBeenCalledWith(
+        'tenant-1',
+        'route-1',
+        [{ routeId: 'route-1', type: 'COMPLETED' }],
+      );
+    });
+
+    it.each(['DELIVERED', 'CANCELLED'])(
+      'leaves a %s note alone, so a repeated event is harmless',
+      async (status) => {
+        repo.findBySaleOrder.mockResolvedValue(makeNote({ status }));
+
+        await service.cancelForOrder('tenant-1', 'order-1');
+
+        expect(repo.cancelIfOpen).not.toHaveBeenCalled();
+        expect(routes.releaseStop).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does nothing for an order without a note', async () => {
+      repo.findBySaleOrder.mockResolvedValue(null);
+
+      await expect(
+        service.cancelForOrder('tenant-1', 'order-1'),
+      ).resolves.toBeUndefined();
+    });
+
+    it('fails, to be retried, when the note changed meanwhile', async () => {
+      repo.findBySaleOrder.mockResolvedValue(
+        makeNote({ route: null, saleOrder: { id: 'order-1', customer } }),
+      );
+      repo.cancelIfOpen.mockResolvedValue(0);
+
+      await expect(
+        service.cancelForOrder('tenant-1', 'order-1'),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
   });
 });

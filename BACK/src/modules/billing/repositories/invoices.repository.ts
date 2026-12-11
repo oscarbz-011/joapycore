@@ -423,6 +423,7 @@ export class InvoicesRepository implements InvoicePdf {
         series: { select: { branchId: true } },
         saleOrder: {
           select: {
+            status: true,
             saleType: true,
             customerId: true,
             branchId: true,

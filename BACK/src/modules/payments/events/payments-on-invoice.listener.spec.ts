@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { PaymentSourcesRepository } from '../repositories/payment-sources.repository';
+import { DURABLE_CONSUMER } from '../../../common/events/on-domain-event.decorator';
 import { PaymentsOnInvoiceListener } from './payments-on-invoice.listener';
 
 function makeAR(overrides = {}) {
@@ -189,6 +190,22 @@ describe('PaymentsOnInvoiceListener', () => {
   // ── invoice.cancelled → cancel AR ─────────────────────────────────────────
 
   describe('handleCancelled (invoice.cancelled)', () => {
+    // Como consumer del outbox se reintenta y corre con el tenant fijado.
+    it('is an outbox consumer of invoice.cancelled that retries', () => {
+      expect(
+        Reflect.getMetadata(
+          DURABLE_CONSUMER,
+          PaymentsOnInvoiceListener.prototype.handleCancelled,
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          event: 'invoice.cancelled',
+          consumer: 'payments.cancel-receivable-on-invoice-cancelled',
+          retry: true,
+        }),
+      ]);
+    });
+
     it('cancels the AR when invoice is cancelled', async () => {
       arRepository.findByInvoice.mockResolvedValue(
         makeAR({ status: 'PENDING' }),
@@ -197,6 +214,7 @@ describe('PaymentsOnInvoiceListener', () => {
       await listener.handleCancelled({
         tenantId: 'tenant-1',
         invoiceId: 'inv-1',
+        saleOrderId: null,
       });
 
       expect(arRepository.updateStatus).toHaveBeenCalledWith(
@@ -211,6 +229,7 @@ describe('PaymentsOnInvoiceListener', () => {
       await listener.handleCancelled({
         tenantId: 'tenant-1',
         invoiceId: 'inv-1',
+        saleOrderId: null,
       });
 
       expect(arRepository.updateStatus).not.toHaveBeenCalled();
@@ -224,6 +243,7 @@ describe('PaymentsOnInvoiceListener', () => {
       await listener.handleCancelled({
         tenantId: 'tenant-1',
         invoiceId: 'inv-1',
+        saleOrderId: null,
       });
 
       expect(arRepository.updateStatus).not.toHaveBeenCalled();
@@ -237,6 +257,7 @@ describe('PaymentsOnInvoiceListener', () => {
       await listener.handleCancelled({
         tenantId: 'tenant-1',
         invoiceId: 'inv-1',
+        saleOrderId: null,
       });
 
       expect(arRepository.updateStatus).toHaveBeenCalledWith(

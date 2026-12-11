@@ -46,6 +46,7 @@ import { settingsApi } from "../../../../lib/api/settings";
 import { usersApi } from "../../../../lib/api/users";
 import { useAuth } from "../../../../lib/auth-context";
 import { formatDatePY } from "../../../../lib/date";
+import { invoiceStatusLabel } from "@/lib/invoice-detail";
 import { useTableSort } from "../../../../lib/use-table-sort";
 import { SortableHeader } from "@/components/sortable-header";
 import { resolveWarehouseId, warehouseChoices } from "../../../../lib/sale-warehouse";
@@ -1337,7 +1338,7 @@ function OrderDetailPanel({
               Factura
             </p>
             <p className="text-sm text-muted-foreground">
-              Estado: {order.invoice.status}
+              Estado: {invoiceStatusLabel(order.invoice)}
             </p>
           </div>
         )}
