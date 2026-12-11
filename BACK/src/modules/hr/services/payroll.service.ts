@@ -1,5 +1,6 @@
-import { money, roundGuaranies } from '../../../common/money/money';
+import { money, roundGuaranies, sumMoney } from '../../../common/money/money';
 import {
+  Inject,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
@@ -7,6 +8,12 @@ import {
 import { PayrollRepository } from '../repositories/payroll.repository';
 import { EmployeesRepository } from '../repositories/employees.repository';
 import { UpdatePayrollConfigDto } from '../dto/payroll-config.dto';
+import { PayPayrollDto } from '../dto/pay-payroll.dto';
+import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  TREASURY_LEDGER,
+  type TreasuryLedger,
+} from '../../../common/contracts/treasury-ledger.contract';
 
 const DEFAULT_IPS_EMPLOYEE = 0.09;
 const DEFAULT_IPS_EMPLOYER = 0.165;
@@ -16,6 +23,8 @@ export class PayrollService {
   constructor(
     private readonly payrollRepository: PayrollRepository,
     private readonly employeesRepository: EmployeesRepository,
+    private readonly prisma: PrismaService,
+    @Inject(TREASURY_LEDGER) private readonly treasury: TreasuryLedger,
   ) {}
 
   getConfig(tenantId: string) {
@@ -112,14 +121,45 @@ export class PayrollService {
     return this.payrollRepository.findRecord(tenantId, record.id);
   }
 
-  async markPaid(tenantId: string, id: string) {
+  async markPaid(
+    tenantId: string,
+    id: string,
+    dto: PayPayrollDto,
+    userId?: string,
+  ) {
     const record = await this.getRecord(tenantId, id);
     if (record.status === 'PAID') {
       throw new UnprocessableEntityException('La liquidación ya fue pagada');
     }
-    await this.payrollRepository.updateRecord(tenantId, id, {
-      status: 'PAID',
-      paidAt: new Date(),
+    const net = sumMoney(record.items.map((i) => i.netSalary));
+    const paidAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const moved = net.gt(0)
+        ? await this.treasury.record(tx, tenantId, {
+            direction: 'OUT',
+            amount: net,
+            paymentMethod: dto.paymentMethod,
+            accountId: dto.financialAccountId,
+            date: paidAt,
+            sourceType: 'PAYROLL',
+            sourceId: record.id,
+            description: `Sueldos del período ${record.period}`,
+            userId,
+          })
+        : null;
+      const updated = await this.payrollRepository.markPaid(
+        tenantId,
+        id,
+        {
+          paidAt,
+          paymentMethod: dto.paymentMethod,
+          financialAccountId: moved?.accountId ?? null,
+        },
+        tx,
+      );
+      if (updated.count !== 1) {
+        throw new UnprocessableEntityException('La liquidación ya fue pagada');
+      }
     });
     return this.getRecord(tenantId, id);
   }

@@ -8,9 +8,12 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
 import { Permissions } from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import { UpdatePayrollConfigDto } from '../dto/payroll-config.dto';
+import { PayPayrollDto } from '../dto/pay-payroll.dto';
 import { PayrollService } from '../services/payroll.service';
 
 @ApiTags('HR')
@@ -86,7 +89,12 @@ export class PayrollController {
   @ApiParam({ name: 'id', description: 'PayrollRecord UUID' })
   @ApiResponse({ status: 201, description: 'Liquidación marcada como PAID' })
   @ApiResponse({ status: 422, description: 'La liquidación ya fue pagada' })
-  markPaid(@CurrentTenant() tenantId: string, @Param('id') id: string) {
-    return this.payrollService.markPaid(tenantId, id);
+  markPaid(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: PayPayrollDto,
+  ) {
+    return this.payrollService.markPaid(tenantId, id, dto, user.sub);
   }
 }
