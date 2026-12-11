@@ -216,6 +216,8 @@ export class CreditNotesService {
         remaining,
         isCreditSale: invoice.saleOrder?.saleType === 'CREDIT',
         awaitingDelivery: undelivered,
+        // De qué sucursal sale la devolución: propone su cuenta de Tesorería.
+        branchId: branchOf(invoice),
       },
       customer: customer
         ? {

@@ -615,6 +615,7 @@ describe('CreditNotesService', () => {
         const options = await service.options('tenant-1', 'inv-1');
 
         expect(options.invoice.awaitingDelivery).toBe(true);
+        expect(options.invoice.branchId).toBe('branch-1');
         expect(options.items.every((i) => !i.restockable)).toBe(true);
       });
     });
