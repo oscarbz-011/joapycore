@@ -48,6 +48,7 @@ export class FinancialAccountsController {
     'treasury:read',
     'sales:update',
     'pos:sell',
+    'pos:terminals:manage',
     'payments:register',
     'finance:installments:pay',
     'finance:payments:apply',
