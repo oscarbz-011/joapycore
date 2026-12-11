@@ -126,11 +126,13 @@ export class EmployeesController {
     summary: 'Cancelar una baja programada que no llegó a su fecha',
   })
   @ApiParam({ name: 'id', description: 'Employee UUID' })
-  cancelTermination(
+  async cancelTermination(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
+    @ActScope(HR_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.employeesService.findInScope(tenantId, id, scope);
     return this.employeesService.cancelTermination(tenantId, user.sub, id);
   }
 
@@ -141,12 +143,17 @@ export class EmployeesController {
     summary: 'Reingresar a quien fue dado de baja, en el mismo legajo',
   })
   @ApiResponse({ status: 422, description: 'El empleado sigue activo' })
-  rehire(
+  async rehire(
     @CurrentTenant() tenantId: string,
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Body() dto: RehireEmployeeDto,
+    @ActScope(HR_SCOPE, 'all') scope: RowScope,
   ) {
+    await this.employeesService.findInScope(tenantId, id, scope);
+    if (dto.branchId !== undefined) {
+      this.employeesService.branchFor(scope, dto.branchId);
+    }
     return this.employeesService.rehire(tenantId, user.sub, id, dto);
   }
 
