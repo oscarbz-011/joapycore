@@ -26,6 +26,7 @@ model Branch {
   tenant          Tenant           @relation(fields: [tenantId], references: [id])
   warehouses      Warehouse[]
   users           User[]
+  visibleTo       UserBranch[]
   stockMovements  StockMovement[]
   saleOrders      SaleOrder[]
   purchaseOrders  PurchaseOrder[]

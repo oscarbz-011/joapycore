@@ -1,4 +1,5 @@
 import { Truck } from 'lucide-react';
+import { readPermissions } from '@/lib/row-scopes';
 import type { FrontModuleManifest } from '../types';
 
 export const procurementManifest: FrontModuleManifest = {
@@ -17,7 +18,7 @@ export const procurementManifest: FrontModuleManifest = {
     { section: 'tesoreria', label: 'Cuentas por pagar', href: '/dashboard/procurement/payables' },
   ],
   routes: [
-    { prefix: '/dashboard/procurement', anyPermission: ['procurement:read'] },
+    { prefix: '/dashboard/procurement', anyPermission: readPermissions('procurement:read') },
     { prefix: '/dashboard/procurement/suppliers', anyPermission: ['suppliers:read'] },
     {
       prefix: '/dashboard/procurement/payables',

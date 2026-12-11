@@ -22,6 +22,7 @@ const WITH_ROLES_AND_PERMISSIONS = {
   userPermissions: {
     include: { permission: { select: { id: true, key: true } } },
   },
+  visibleBranches: { select: { branchId: true } },
 } as const;
 
 @Injectable()
@@ -249,6 +250,33 @@ export class UsersRepository {
       this.prisma.userRole.deleteMany({ where: { tenantId, userId } }),
       this.prisma.userRole.createMany({
         data: roleIds.map((roleId) => ({ tenantId, userId, roleId })),
+      }),
+    ]);
+  }
+
+  /** La suya y las asignadas: las que ve con un alcance "mi sucursal". */
+  async findVisibleBranchIds(userId: string): Promise<string[]> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        branchId: true,
+        visibleBranches: { select: { branchId: true } },
+      },
+    });
+    if (!user) return [];
+    const ids = user.visibleBranches.map((b) => b.branchId);
+    return [...new Set(user.branchId ? [user.branchId, ...ids] : ids)];
+  }
+
+  async setVisibleBranches(
+    tenantId: string,
+    userId: string,
+    branchIds: string[],
+  ) {
+    await this.prisma.$transaction([
+      this.prisma.userBranch.deleteMany({ where: { tenantId, userId } }),
+      this.prisma.userBranch.createMany({
+        data: branchIds.map((branchId) => ({ tenantId, userId, branchId })),
       }),
     ]);
   }

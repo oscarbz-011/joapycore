@@ -16,6 +16,9 @@ import {
 } from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
+import type { RowScope } from '../../../common/access/row-scope';
+import { ReadScope } from '../../../common/access/scope.decorator';
+import { LOGISTICS_READ, LOGISTICS_SCOPE } from '../logistics.row-scopes';
 import { DeliveryTrackingService } from '../services/delivery-tracking.service';
 import { AssignDeliveryDto } from '../dto/assign-delivery.dto';
 import { RecordTrackingEventDto } from '../dto/record-tracking-event.dto';
@@ -87,12 +90,13 @@ export class DeliveryTrackingController {
   }
 
   @Get('deliveries/:id/tracking-events')
-  @Permissions('logistics:read')
+  @AnyPermission(...LOGISTICS_READ)
   @ApiOperation({ summary: 'Listar el recorrido registrado de una entrega' })
   listTrackingEvents(
     @CurrentTenant() tenantId: string,
     @Param('id') id: string,
+    @ReadScope(LOGISTICS_SCOPE) scope: RowScope,
   ) {
-    return this.service.listTrackingEvents(tenantId, id);
+    return this.service.listTrackingEvents(tenantId, id, scope);
   }
 }

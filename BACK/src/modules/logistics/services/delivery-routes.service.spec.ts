@@ -24,6 +24,9 @@ const dispatcher = {
 const driverUser = { userId: 'user-driver', permissions: ['logistics:track'] };
 const stranger = { userId: 'user-x', permissions: ['sales:read'] };
 
+const ALL = { kind: 'all' } as const;
+const OWN = { kind: 'own', userId: 'user-driver' } as const;
+
 function makeStop(overrides = {}) {
   return {
     id: 'note-1',
@@ -151,12 +154,11 @@ describe('DeliveryRoutesService', () => {
         41,
       ]);
 
-      const page = await service.list('tenant-1', {
-        status: 'IN_PROGRESS',
-        from: DAY,
-        page: 2,
-        limit: 20,
-      });
+      const page = await service.list(
+        'tenant-1',
+        { status: 'IN_PROGRESS', from: DAY, page: 2, limit: 20 },
+        ALL,
+      );
 
       expect(routes.findPage).toHaveBeenCalledWith(
         'tenant-1',
@@ -174,8 +176,65 @@ describe('DeliveryRoutesService', () => {
 
     it('refuses a date that is not a day', async () => {
       await expect(
-        service.list('tenant-1', { from: '2026-02-30' }),
+        service.list('tenant-1', { from: '2026-02-30' }, ALL),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('shows the driver only their own routes, whatever they ask for', async () => {
+      await service.list('tenant-1', { driverEmployeeId: otherDriver.id }, OWN);
+
+      expect(sources.findEmployeeByUser).toHaveBeenCalledWith(
+        'tenant-1',
+        'user-driver',
+      );
+      expect(routes.findPage).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ driverEmployeeId: driver.id }),
+        expect.anything(),
+      );
+    });
+
+    it('shows nothing to someone with no employee record', async () => {
+      sources.findEmployeeByUser.mockResolvedValue(null);
+
+      const page = await service.list('tenant-1', {}, OWN);
+
+      expect(page).toMatchObject({ items: [], total: 0 });
+      expect(routes.findPage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findOneInScope', () => {
+    it('opens the route the driver drives', async () => {
+      const route = await service.findOneInScope('tenant-1', 'route-1', OWN);
+      expect(route.code).toBe('RUT-26-000001');
+    });
+
+    it('hides a route driven by someone else', async () => {
+      routes.findDetail.mockResolvedValue(
+        makeRoute({ driverEmployeeId: otherDriver.id, driver: otherDriver }),
+      );
+      await expect(
+        service.findOneInScope('tenant-1', 'route-1', OWN),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('hides even a driverless route from someone with no employee record', async () => {
+      sources.findEmployeeByUser.mockResolvedValue(null);
+      routes.findDetail.mockResolvedValue(
+        makeRoute({ driverEmployeeId: null, driver: null }),
+      );
+      await expect(
+        service.findOneInScope('tenant-1', 'route-1', OWN),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('opens any route for whoever sees them all', async () => {
+      routes.findDetail.mockResolvedValue(
+        makeRoute({ driverEmployeeId: otherDriver.id, driver: otherDriver }),
+      );
+      await service.findOneInScope('tenant-1', 'route-1', ALL);
+      expect(sources.findEmployeeByUser).not.toHaveBeenCalled();
     });
   });
 

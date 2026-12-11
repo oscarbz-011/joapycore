@@ -1,4 +1,5 @@
 import { Package } from 'lucide-react';
+import { readPermissions } from '@/lib/row-scopes';
 import type { FrontModuleManifest } from '../types';
 
 export const inventoryManifest: FrontModuleManifest = {
@@ -27,15 +28,19 @@ export const inventoryManifest: FrontModuleManifest = {
         'inventory:products:read',
         'inventory:categories:read',
         'inventory:brands:read',
-        'inventory:movements:read',
+        ...readPermissions('inventory:stock:read'),
+        ...readPermissions('inventory:movements:read'),
       ],
     },
     { prefix: '/dashboard/inventory/products', anyPermission: ['inventory:products:read'] },
-    { prefix: '/dashboard/inventory/stock', anyPermission: ['inventory:products:read'] },
+    { prefix: '/dashboard/inventory/stock', anyPermission: readPermissions('inventory:stock:read') },
     { prefix: '/dashboard/inventory/categories', anyPermission: ['inventory:categories:read'] },
     { prefix: '/dashboard/inventory/config', anyPermission: ['inventory:categories:read'] },
     { prefix: '/dashboard/inventory/brands', anyPermission: ['inventory:brands:read'] },
-    { prefix: '/dashboard/inventory/movements', anyPermission: ['inventory:movements:read'] },
+    {
+      prefix: '/dashboard/inventory/movements',
+      anyPermission: readPermissions('inventory:movements:read'),
+    },
     { prefix: '/dashboard/inventory/batches', anyPermission: ['inventory:products:read'] },
     {
       prefix: '/dashboard/inventory/stock-entries',

@@ -1,4 +1,5 @@
 import { ShoppingCart } from 'lucide-react';
+import { readPermissions } from '@/lib/row-scopes';
 import type { FrontModuleManifest } from '../types';
 
 export const salesManifest: FrontModuleManifest = {
@@ -14,7 +15,7 @@ export const salesManifest: FrontModuleManifest = {
     { section: 'sales', label: 'Devoluciones', href: '#', stub: true },
   ],
   routes: [
-    { prefix: '/dashboard/sales', anyPermission: ['sales:read'] },
+    { prefix: '/dashboard/sales', anyPermission: readPermissions('sales:read') },
     { prefix: '/dashboard/sales/customers', anyPermission: ['customers:read'] },
     {
       prefix: '/dashboard/sales/quotes',

@@ -8,6 +8,7 @@ import { paymentsApi } from './api/payments';
 import { procurementApi } from './api/procurement';
 import { logisticsApi } from './api/logistics';
 import { daysOverdue } from './overdue';
+import { readPermissions } from './row-scopes';
 import { arUrgency } from './ar-urgency';
 import { orderTotal, formatPrice } from '../components/billing/credit-approval-shared';
 
@@ -48,6 +49,7 @@ function isOverdue(dueDate: string) {
 // opcional apagado — encontrado en la verificación de esta misma feature
 // con Logística, que no viene activo por defecto.
 export function usePendingNotifications(permissions: string[], activeModules: string[], userId?: string) {
+  const canRead = (all: string) => readPermissions(all).some((p) => permissions.includes(p));
   const { data: invoices = [] } = useQuery({
     queryKey: ['invoices'],
     queryFn: billingApi.listInvoices,
@@ -82,7 +84,7 @@ export function usePendingNotifications(permissions: string[], activeModules: st
   const { data: myOrders = [] } = useQuery({
     queryKey: ['sale-orders'],
     queryFn: salesApi.listOrders,
-    enabled: permissions.includes('sales:read') && activeModules.includes('sales') && !!userId,
+    enabled: canRead('sales:read') && activeModules.includes('sales') && !!userId,
   });
   const myAdjustments = myOrders.filter(
     (o) =>
@@ -97,7 +99,7 @@ export function usePendingNotifications(permissions: string[], activeModules: st
   const { data: purchaseOrders = [] } = useQuery({
     queryKey: ['purchase-orders'],
     queryFn: procurementApi.listOrders,
-    enabled: permissions.includes('procurement:read') && activeModules.includes('procurement'),
+    enabled: canRead('procurement:read') && activeModules.includes('procurement'),
   });
   const overduePOs = purchaseOrders.filter(
     (po) =>
@@ -112,7 +114,7 @@ export function usePendingNotifications(permissions: string[], activeModules: st
   const { data: pendingDeliveries = [] } = useQuery({
     queryKey: ['logistics-deliveries', 'PENDING'],
     queryFn: () => logisticsApi.listDeliveries('PENDING'),
-    enabled: permissions.includes('logistics:read') && activeModules.includes('logistics'),
+    enabled: canRead('logistics:read') && activeModules.includes('logistics'),
   });
 
   const counts = {

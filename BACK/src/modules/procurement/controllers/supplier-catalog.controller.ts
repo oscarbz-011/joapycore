@@ -22,7 +22,12 @@ import {
 import { memoryStorage } from 'multer';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
-import { Permissions } from '../../../common/decorators/permissions.decorator';
+import {
+  AnyPermission,
+  Permissions,
+} from '../../../common/decorators/permissions.decorator';
+import { NoRowScope } from '../../../common/access/scope.decorator';
+import { PURCHASES_READ } from '../procurement.row-scopes';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
 import { SupplierCatalogService } from '../services/supplier-catalog.service';
@@ -48,7 +53,8 @@ export class SupplierCatalogController {
   constructor(private readonly service: SupplierCatalogService) {}
 
   @Get('catalog/offers')
-  @Permissions('procurement:read')
+  @AnyPermission(...PURCHASES_READ)
+  @NoRowScope('El catálogo de los proveedores es de toda la empresa')
   @ApiOperation({
     summary:
       'Ofertas de todos los proveedores para un conjunto de productos (comparador)',
@@ -61,7 +67,8 @@ export class SupplierCatalogController {
   }
 
   @Get('catalog/search')
-  @Permissions('procurement:read')
+  @AnyPermission(...PURCHASES_READ)
+  @NoRowScope('El catálogo de los proveedores es de toda la empresa')
   @ApiOperation({
     summary:
       'Buscar en los catálogos de varios proveedores, haya o no producto vinculado',
@@ -71,7 +78,8 @@ export class SupplierCatalogController {
   }
 
   @Get('catalog/link-suggestions')
-  @Permissions('procurement:read')
+  @AnyPermission(...PURCHASES_READ)
+  @NoRowScope('El catálogo de los proveedores es de toda la empresa')
   @ApiOperation({
     summary:
       'Ítems sin vincular de cualquier proveedor que parecen ser estos productos',
@@ -84,7 +92,8 @@ export class SupplierCatalogController {
   }
 
   @Get('suppliers/:supplierId/catalog')
-  @Permissions('procurement:read')
+  @AnyPermission(...PURCHASES_READ)
+  @NoRowScope('El catálogo de los proveedores es de toda la empresa')
   @ApiOperation({ summary: 'Listar el catálogo de un proveedor' })
   findBySupplier(
     @CurrentTenant() tenantId: string,

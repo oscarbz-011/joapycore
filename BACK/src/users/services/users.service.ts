@@ -29,6 +29,7 @@ import {
 } from '../entities/user.entity';
 import { AccountMailer, type SentTempPassword } from './account-mailer';
 import { AccountPolicy, rolePermissionKeys } from './account-policy';
+import { BranchSourcesRepository } from '../repositories/branch-sources.repository';
 import { newTempPassword } from './temp-password';
 
 const SALT_ROUNDS = 10;
@@ -41,6 +42,7 @@ export class UsersService {
     private readonly eventEmitter: EventBus,
     private readonly policy: AccountPolicy,
     private readonly mailer: AccountMailer,
+    private readonly branchSources: BranchSourcesRepository,
   ) {}
 
   async list(tenantId: string) {
@@ -451,6 +453,42 @@ export class UsersService {
     this.eventEmitter.emit('auth.permissions.changed', {
       tenantId,
       userId: id,
+    });
+    return this.getById(tenantId, id);
+  }
+
+  async setVisibleBranches(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    branchIds: string[],
+  ) {
+    this.policy.assertNotSelf(
+      actorId,
+      id,
+      'No podés cambiar tus propias sucursales',
+    );
+    const target = await this.policy.assertCanManage(tenantId, actorId, id);
+    const ids = [...new Set(branchIds)];
+    const found = await this.branchSources.countInTenant(tenantId, ids);
+    if (found !== ids.length) {
+      throw new BadRequestException('Alguna de las sucursales no existe');
+    }
+    const current = target.visibleBranches.map((b) => b.branchId);
+    await this.policy.assertCanGrantBranches(
+      actorId,
+      ids.filter((branchId) => !current.includes(branchId)),
+    );
+
+    await this.usersRepository.setVisibleBranches(tenantId, id, ids);
+    this.invalidateSession({ userId: id });
+    this.audit({
+      tenantId,
+      userId: actorId,
+      action: 'user.branches_changed',
+      resourceId: id,
+      before: { branchIds: current },
+      after: { branchIds: ids },
     });
     return this.getById(tenantId, id);
   }

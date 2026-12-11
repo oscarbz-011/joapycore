@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, X } from 'lucide-react';
 import { usersApi, type UserResponse } from '../../../../../../lib/api/users';
 import { rolesApi } from '../../../../../../lib/api/roles';
+import { branchesApi } from '@/lib/api/branches';
 import { PermissionPicker } from '@/components/settings/permission-picker';
 import { useHeldPermissions, usePermission } from '@/lib/permissions';
 import { canGrant, offeredRoles, roleKeys } from '@/lib/account-policy';
@@ -14,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { UserStatusBadge } from './user-status-badge';
+import { VisibleBranchesSection } from './visible-branches-section';
 
 interface Props {
   user: UserResponse;
@@ -78,6 +80,7 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
   const canUpdate = usePermission('users:update');
   const canDeactivate = usePermission('users:deactivate');
   const canManageRoles = usePermission('roles:manage');
+  const canReadBranches = usePermission('branches:read');
 
   const { data: userDetail } = useQuery({
     queryKey: ['users', user.id],
@@ -109,6 +112,13 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
   ];
   const outOfReach = !isSelf && (isOwner || !canGrant(held, targetKeys));
   const editable = !isSelf && !outOfReach;
+
+  const showBranches = editable && canUpdate && canReadBranches;
+  const { data: branches = [], isLoading: branchesLoading } = useQuery({
+    queryKey: ['branches'],
+    queryFn: branchesApi.listBranches,
+    enabled: showBranches,
+  });
 
   const tempPasswordExpired =
     !!effectiveUser.tempPasswordExpiresAt &&
@@ -160,7 +170,13 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
     onSuccess: invalidate,
   });
 
+  const setBranchesMutation = useMutation({
+    mutationFn: (branchIds: string[]) => usersApi.setVisibleBranches(user.id, branchIds),
+    onSuccess: invalidate,
+  });
+
   const failure = [
+    setBranchesMutation,
     deactivateMutation,
     reactivateMutation,
     resetPasswordMutation,
@@ -331,6 +347,18 @@ export function UserDetailPanel({ user, currentUserId, onClose }: Props) {
                 </Button>
               )}
             </form>
+          )}
+
+          {showBranches && userDetail && (
+            <VisibleBranchesSection
+              key={userDetail.visibleBranchIds.join()}
+              branches={branches}
+              isLoading={branchesLoading}
+              ownBranchId={userDetail.branchId}
+              visibleBranchIds={userDetail.visibleBranchIds}
+              onSave={(ids) => setBranchesMutation.mutate(ids)}
+              saving={setBranchesMutation.isPending}
+            />
           )}
 
           {/* Roles */}

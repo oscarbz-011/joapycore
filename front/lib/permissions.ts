@@ -61,7 +61,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { key: "inventory:categories:manage", label: "Gestionar categorías" },
       { key: "inventory:brands:read", label: "Ver marcas" },
       { key: "inventory:brands:manage", label: "Gestionar marcas" },
-      { key: "inventory:movements:read", label: "Ver movimientos de stock" },
+      { key: "inventory:stock:read", label: "Ver el stock de todos los depósitos" },
+      {
+        key: "inventory:stock:read:branch",
+        label: "Ver el stock de los depósitos de sus sucursales",
+      },
+      { key: "inventory:movements:read", label: "Ver todos los movimientos de stock" },
+      {
+        key: "inventory:movements:read:branch",
+        label: "Ver los movimientos de stock de sus sucursales",
+      },
       {
         key: "inventory:movements:create",
         label: "Registrar movimientos de stock",
@@ -84,7 +93,11 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     module: "procurement",
     label: "Compras",
     permissions: [
-      { key: "procurement:read", label: "Ver órdenes de compra" },
+      { key: "procurement:read", label: "Ver todas las órdenes de compra" },
+      {
+        key: "procurement:read:branch",
+        label: "Ver las órdenes de compra de sus sucursales",
+      },
       { key: "procurement:create", label: "Crear órdenes de compra" },
       { key: "procurement:update", label: "Editar compras" },
       { key: "procurement:receive", label: "Recibir mercadería" },
@@ -119,7 +132,9 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     module: "sales",
     label: "Ventas",
     permissions: [
-      { key: "sales:read", label: "Ver ventas" },
+      { key: "sales:read", label: "Ver todas las ventas" },
+      { key: "sales:read:branch", label: "Ver las ventas de sus sucursales" },
+      { key: "sales:read:own", label: "Ver solo sus ventas" },
       { key: "sales:create", label: "Crear órdenes de venta" },
       { key: "sales:update", label: "Confirmar ventas" },
       { key: "sales:cancel", label: "Cancelar ventas" },
@@ -145,7 +160,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     module: "hr",
     label: "RRHH",
     permissions: [
-      { key: "hr:read", label: "Ver empleados y RRHH" },
+      { key: "hr:read", label: "Ver todos los empleados y RRHH" },
+      { key: "hr:read:branch", label: "Ver los empleados de sus sucursales" },
       { key: "hr:employees:create", label: "Crear empleados" },
       { key: "hr:employees:update", label: "Editar empleados" },
       { key: "hr:employees:terminate", label: "Dar de baja empleados" },
@@ -244,7 +260,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     module: "logistics",
     label: "Logística",
     permissions: [
-      { key: "logistics:read", label: "Ver remitos y entregas" },
+      { key: "logistics:read", label: "Ver todos los remitos y entregas" },
+      { key: "logistics:read:own", label: "Ver solo sus rutas y entregas" },
       { key: "logistics:manage", label: "Gestionar remitos y entregas" },
       { key: "logistics:assign", label: "Asignar entregas a repartidores" },
       {
@@ -261,7 +278,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     module: "collections",
     label: "Cobranzas",
     permissions: [
-      { key: "collections:read", label: "Ver cobranzas" },
+      { key: "collections:read", label: "Ver todas las cobranzas" },
+      { key: "collections:read:own", label: "Ver solo sus rutas de cobro" },
       { key: "collections:manage", label: "Gestionar cobranzas" },
       { key: "collections:collect", label: "Registrar visitas de cobro" },
     ],
@@ -287,6 +305,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { key: "pos:session:open", label: "Abrir caja" },
       { key: "pos:session:close", label: "Cerrar caja" },
       { key: "pos:session:manage", label: "Ver todas las sesiones de caja" },
+      { key: "pos:session:read:own", label: "Ver sus sesiones de caja y lo que vendió" },
       { key: "pos:sell", label: "Vender en el POS" },
     ],
   },

@@ -1,5 +1,7 @@
+import { scopeAllows, type RowScope } from '../../../common/access/row-scope';
 import {
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -69,8 +71,8 @@ export class EmployeesService {
     private readonly sources: HrSourcesRepository,
   ) {}
 
-  async list(tenantId: string) {
-    const employees = await this.employeesRepository.findAll(tenantId);
+  async list(tenantId: string, scope: RowScope) {
+    const employees = await this.employeesRepository.findAll(tenantId, scope);
     const requests = await this.access.latestFor(
       tenantId,
       employees.map((e) => e.id),
@@ -82,12 +84,27 @@ export class EmployeesService {
   }
 
   async getById(tenantId: string, id: string) {
-    const employee = await this.find(tenantId, id);
+    return this.withAccessRequest(tenantId, await this.find(tenantId, id));
+  }
+
+  async getByIdInScope(tenantId: string, id: string, scope: RowScope) {
+    const employee = await this.findInScope(tenantId, id, scope);
+    return this.withAccessRequest(tenantId, employee);
+  }
+
+  private async withAccessRequest<E extends { id: string }>(
+    tenantId: string,
+    employee: E,
+  ) {
     const [requests, periods] = await Promise.all([
-      this.access.latestFor(tenantId, [id]),
-      this.employeesRepository.findPeriods(tenantId, id),
+      this.access.latestFor(tenantId, [employee.id]),
+      this.employeesRepository.findPeriods(tenantId, employee.id),
     ]);
-    return { ...employee, accessRequest: requests.get(id) ?? null, periods };
+    return {
+      ...employee,
+      accessRequest: requests.get(employee.id) ?? null,
+      periods,
+    };
   }
 
   async create(tenantId: string, actorId: string, dto: CreateEmployeeDto) {
@@ -543,6 +560,33 @@ export class EmployeesService {
     const employee = await this.employeesRepository.findById(tenantId, id);
     if (!employee) throw new NotFoundException('Employee not found');
     return employee;
+  }
+
+  /** Lo que no ve, tampoco lo toca: fuera de su alcance no existe. */
+  async findInScope(tenantId: string, id: string, scope: RowScope) {
+    const employee = await this.find(tenantId, id);
+    if (!scopeAllows(scope, { branchId: employee.branchId })) {
+      throw new NotFoundException('Employee not found');
+    }
+    return employee;
+  }
+
+  /**
+   * La sucursal que se le asigna a un legajo tiene que ser una que el usuario
+   * ve; quien ve una sola no necesita elegirla.
+   */
+  branchFor(scope: RowScope, branchId: string | undefined) {
+    if (scope.kind !== 'branch') return branchId;
+    const chosen =
+      branchId ??
+      (scope.branchIds.length === 1 ? scope.branchIds[0] : undefined);
+    if (!chosen) {
+      throw new UnprocessableEntityException('Elegí la sucursal del empleado');
+    }
+    if (!scope.branchIds.includes(chosen)) {
+      throw new ForbiddenException('No podés asignar una sucursal que no ves');
+    }
+    return chosen;
   }
 
   private notifyAccess(tenantId: string) {

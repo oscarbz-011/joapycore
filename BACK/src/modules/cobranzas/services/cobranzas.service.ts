@@ -4,6 +4,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { EventBus } from '../../../common/events/event-bus';
+import { scopeAllows, type RowScope } from '../../../common/access/row-scope';
 import { startOfBusinessDay } from '../../../common/utils/business-date.util';
 import type { AuditLogEvent } from '../../../audit/audit-log.event';
 import { CollectionRoutesRepository } from '../repositories/collection-routes.repository';
@@ -84,15 +85,26 @@ export class CobranzasService {
 
   findAllRoutes(
     tenantId: string,
-    collectorId?: string,
-    filters?: { status?: string; from?: Date; to?: Date },
+    scope: RowScope,
+    filters?: { collectorId?: string; status?: string },
   ) {
-    return this.routesRepo.findAll(tenantId, { collectorId, ...filters });
+    const collectorId =
+      scope.kind === 'own' ? scope.userId : filters?.collectorId;
+    return this.routesRepo.findAll(tenantId, { ...filters, collectorId });
   }
 
   async findRoute(tenantId: string, id: string) {
     const route = await this.routesRepo.findById(tenantId, id);
     if (!route) throw new NotFoundException('Ruta de cobranza no encontrada');
+    return route;
+  }
+
+  /** Lo que no ve, tampoco lo toca: fuera de su alcance no existe. */
+  async findRouteInScope(tenantId: string, id: string, scope: RowScope) {
+    const route = await this.findRoute(tenantId, id);
+    if (!scopeAllows(scope, { ownerId: route.collectorId })) {
+      throw new NotFoundException('Ruta de cobranza no encontrada');
+    }
     return route;
   }
 

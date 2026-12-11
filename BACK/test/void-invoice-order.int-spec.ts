@@ -122,7 +122,7 @@ describe('Venta deshecha por Facturación → pedido, stock y entrega (PostgreSQ
     await prisma.warehouse.deleteMany({ where });
     await prisma.tenantModule.deleteMany({ where });
     await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   // Pedido de 3 unidades con su reserva y su entrega pendiente; hay 10.

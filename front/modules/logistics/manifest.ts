@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { Route } from 'lucide-react';
+import { readPermissions } from '@/lib/row-scopes';
 import type { FrontModuleManifest } from '../types';
 
 export const logisticsManifest: FrontModuleManifest = {
@@ -27,7 +28,7 @@ export const logisticsManifest: FrontModuleManifest = {
     ),
   },
   routes: [
-    { prefix: '/dashboard/logistics', anyPermission: ['logistics:read', 'logistics:manage'] },
+    { prefix: '/dashboard/logistics', anyPermission: [...readPermissions('logistics:read'), 'logistics:manage'] },
     { prefix: '/dashboard/logistics/mine', anyPermission: ['logistics:track'] },
   ],
 };

@@ -21,6 +21,7 @@ export interface SessionState {
   sessionsValidAfter: number | null;
   roles: string[];
   permissions: string[];
+  branchIds: string[];
 }
 
 interface Entry {
@@ -67,9 +68,10 @@ export class SessionStateCache {
   private async load(userId: string): Promise<SessionState | null> {
     const user = await this.usersRepository.findByIdForAuth(userId);
     if (!user || user.deletedAt) return null;
-    const [tenant, access] = await Promise.all([
+    const [tenant, access, branchIds] = await Promise.all([
       this.tenantsRepository.findById(user.tenantId),
       this.permissionsResolver.resolve(user.id),
+      this.usersRepository.findVisibleBranchIds(user.id),
     ]);
     return {
       tenantId: user.tenantId,
@@ -78,6 +80,7 @@ export class SessionStateCache {
       sessionsValidAfter: user.sessionsValidAfter?.getTime() ?? null,
       roles: access.roles,
       permissions: access.permissions,
+      branchIds,
     };
   }
 }

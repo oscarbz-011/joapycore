@@ -116,7 +116,7 @@ describe('InitialDataService (PostgreSQL)', () => {
       await prisma.tenantModule.deleteMany({ where });
       await prisma.tenant.deleteMany({ where: { id: { in: tenants } } });
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('gives a new company the data of its active modules once', async () => {

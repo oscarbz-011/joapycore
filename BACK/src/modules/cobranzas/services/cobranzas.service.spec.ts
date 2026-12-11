@@ -201,3 +201,60 @@ describe('CobranzasService — KPIs', () => {
     });
   });
 });
+
+describe('CobranzasService — alcance de las rutas', () => {
+  const routesRepo = { findAll: jest.fn(), findById: jest.fn() };
+  const service = new CobranzasService(
+    routesRepo as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('lists only the collector’s routes, whatever filter is asked', async () => {
+    await service.findAllRoutes(
+      'tenant-1',
+      { kind: 'own', userId: 'collector-1' },
+      { collectorId: 'collector-2', status: 'OPEN' },
+    );
+    expect(routesRepo.findAll).toHaveBeenCalledWith('tenant-1', {
+      collectorId: 'collector-1',
+      status: 'OPEN',
+    });
+  });
+
+  it('lets who sees everything filter by collector', async () => {
+    await service.findAllRoutes(
+      'tenant-1',
+      { kind: 'all' },
+      { collectorId: 'collector-2' },
+    );
+    expect(routesRepo.findAll).toHaveBeenCalledWith('tenant-1', {
+      collectorId: 'collector-2',
+    });
+  });
+
+  it('hides another collector’s route', async () => {
+    routesRepo.findById.mockResolvedValue({
+      id: 'route-1',
+      collectorId: 'collector-2',
+    });
+    await expect(
+      service.findRouteInScope('tenant-1', 'route-1', {
+        kind: 'own',
+        userId: 'collector-1',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.findRouteInScope('tenant-1', 'route-1', {
+        kind: 'own',
+        userId: 'collector-2',
+      }),
+    ).resolves.toMatchObject({ id: 'route-1' });
+  });
+});

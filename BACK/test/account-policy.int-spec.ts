@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { EventBus } from '../src/common/events/event-bus';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { RolesRepository } from '../src/users/repositories/roles.repository';
+import { BranchSourcesRepository } from '../src/users/repositories/branch-sources.repository';
 import { UsersRepository } from '../src/users/repositories/users.repository';
 import { AccountPolicy } from '../src/users/services/account-policy';
 import { PermissionsResolver } from '../src/users/services/permissions.resolver';
@@ -97,10 +98,17 @@ describe('AccountPolicy (PostgreSQL)', () => {
       rolesRepository,
     );
     const events = new EventBus(new EventEmitter2());
-    users = new UsersService(usersRepository, rolesRepository, events, policy, {
-      assertReady: () => undefined,
-      sendTempPassword: () => Promise.resolve('SENT'),
-    } as never);
+    users = new UsersService(
+      usersRepository,
+      rolesRepository,
+      events,
+      policy,
+      {
+        assertReady: () => undefined,
+        sendTempPassword: () => Promise.resolve('SENT'),
+      } as never,
+      new BranchSourcesRepository(prisma),
+    );
     roles = new RolesService(rolesRepository, events, policy);
   });
 
@@ -140,7 +148,7 @@ describe('AccountPolicy (PostgreSQL)', () => {
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantId, otherTenantId] } },
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('does not let an administrator take over the Owner account', async () => {

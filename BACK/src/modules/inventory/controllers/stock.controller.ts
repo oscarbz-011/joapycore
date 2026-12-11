@@ -1,7 +1,13 @@
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
-import { Permissions } from '../../../common/decorators/permissions.decorator';
+import {
+  AnyPermission,
+  Permissions,
+} from '../../../common/decorators/permissions.decorator';
+import type { RowScope } from '../../../common/access/row-scope';
+import { ReadScope } from '../../../common/access/scope.decorator';
+import { STOCK_READ, STOCK_SCOPE } from '../inventory.row-scopes';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import { AssignUnlocatedStockDto } from '../dto/assign-unlocated-stock.dto';
 import { FilterStockDto } from '../dto/filter-stock.dto';
@@ -19,10 +25,14 @@ export class StockController {
   ) {}
 
   @Get()
-  @Permissions('inventory:products:read')
+  @AnyPermission(...STOCK_READ)
   @ApiOperation({ summary: 'Consultar stock físico total y por depósito' })
-  findAll(@CurrentTenant() tenantId: string, @Query() filters: FilterStockDto) {
-    return this.stockService.findAll(tenantId, filters);
+  findAll(
+    @CurrentTenant() tenantId: string,
+    @Query() filters: FilterStockDto,
+    @ReadScope(STOCK_SCOPE) scope: RowScope,
+  ) {
+    return this.stockService.findAll(tenantId, filters, scope);
   }
 
   @Post('unlocated/assign')

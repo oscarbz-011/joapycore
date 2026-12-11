@@ -36,6 +36,8 @@ const user: UserResponse = {
   tenantId: 'tenant-1',
   roles: [],
   extraPermissions: [],
+  branchId: null,
+  visibleBranchIds: [],
   createdAt: '2026-09-22T00:00:00.000Z',
   updatedAt: '2026-09-22T00:00:00.000Z',
 };

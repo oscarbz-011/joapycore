@@ -76,7 +76,7 @@ describe('Decimal stock (PostgreSQL)', () => {
     await prisma.product.deleteMany({ where: { tenantId } });
     await prisma.warehouse.deleteMany({ where: { tenantId } });
     await prisma.tenant.deleteMany({ where: { id: tenantId } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('enters, sells and counts square meters without losing a decimal', async () => {

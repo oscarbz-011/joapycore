@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   ConflictException,
   NotFoundException,
   UnprocessableEntityException,
@@ -24,6 +25,8 @@ function makeOrder(overrides = {}) {
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
+const ALL = { kind: 'all' } as const;
+
 describe('PurchaseOrdersService', () => {
   let service: PurchaseOrdersService;
   let purchaseOrdersRepository: {
@@ -42,7 +45,7 @@ describe('PurchaseOrdersService', () => {
     advanceApplied: jest.Mock;
     findSupplierTerms: jest.Mock;
   };
-  let sources: { findProductStatuses: jest.Mock };
+  let sources: { findProductStatuses: jest.Mock; branchExists: jest.Mock };
   let eventEmitter: { emit: jest.Mock };
   let prisma: { $transaction: jest.Mock };
 
@@ -64,6 +67,7 @@ describe('PurchaseOrdersService', () => {
       findSupplierTerms: jest.fn().mockResolvedValue({ advancePercent: null }),
     };
     sources = {
+      branchExists: jest.fn().mockResolvedValue(true),
       // Por defecto, ficha completa: los tests que no van sobre el estado del
       // producto no tienen que saber que esta validación existe.
       findProductStatuses: jest.fn().mockResolvedValue([
@@ -99,8 +103,11 @@ describe('PurchaseOrdersService', () => {
   describe('findAll', () => {
     it('delegates to repository', async () => {
       purchaseOrdersRepository.findAll.mockResolvedValue([makeOrder()]);
-      await service.findAll('tenant-1');
-      expect(purchaseOrdersRepository.findAll).toHaveBeenCalledWith('tenant-1');
+      await service.findAll('tenant-1', ALL);
+      expect(purchaseOrdersRepository.findAll).toHaveBeenCalledWith(
+        'tenant-1',
+        ALL,
+      );
     });
   });
 
@@ -146,6 +153,91 @@ describe('PurchaseOrdersService', () => {
     });
   });
 
+  // ── sucursal ───────────────────────────────────────────────────────────────
+
+  describe('alcance por sucursal', () => {
+    const BRANCHES = { kind: 'branch' as const, branchIds: ['br-1', 'br-2'] };
+    const ONE = { kind: 'branch' as const, branchIds: ['br-1'] };
+    const dto = {
+      supplierId: 'sup-1',
+      purchaseType: 'LOCAL' as const,
+      items: [{ productId: 'prod-1', quantity: 1, unitCost: 100 }],
+    };
+    const createdBranch = () =>
+      (
+        purchaseOrdersRepository.create.mock.calls[0][1] as {
+          branchId: string | null;
+        }
+      ).branchId;
+
+    it('lists the orders of the branches the user sees', async () => {
+      purchaseOrdersRepository.findAll.mockResolvedValue([]);
+      await service.findAll('tenant-1', BRANCHES);
+      expect(purchaseOrdersRepository.findAll).toHaveBeenCalledWith(
+        'tenant-1',
+        BRANCHES,
+      );
+    });
+
+    it('hides an order of another branch', async () => {
+      purchaseOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ branchId: 'br-9' }),
+      );
+      await expect(
+        service.findOneInScope('tenant-1', 'po-1', BRANCHES),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('hides an order without a branch from whoever sees only some', async () => {
+      purchaseOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ branchId: null }),
+      );
+      await expect(
+        service.findOneInScope('tenant-1', 'po-1', BRANCHES),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('opens an order of a branch the user sees', async () => {
+      purchaseOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ branchId: 'br-2' }),
+      );
+      const order = await service.findOneInScope('tenant-1', 'po-1', BRANCHES);
+      expect(order.id).toBe('po-1');
+    });
+
+    it('buys for the only branch the user sees without asking', async () => {
+      await service.create('tenant-1', 'user-1', dto, ONE);
+      expect(createdBranch()).toBe('br-1');
+    });
+
+    it('asks which branch when the user sees more than one', async () => {
+      await expect(
+        service.create('tenant-1', 'user-1', dto, BRANCHES),
+      ).rejects.toThrow('Elegí la sucursal de la orden');
+      expect(purchaseOrdersRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses to buy for a branch the user does not see', async () => {
+      await expect(
+        service.create('tenant-1', 'user-1', { ...dto, branchId: 'br-9' }, ONE),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('refuses a branch that does not exist', async () => {
+      sources.branchExists.mockResolvedValue(false);
+      await expect(
+        service.create('tenant-1', 'user-1', { ...dto, branchId: 'br-9' }, ALL),
+      ).rejects.toThrow('La sucursal no existe');
+      expect(sources.branchExists).toHaveBeenCalledWith('tenant-1', 'br-9');
+    });
+
+    it('leaves the branch empty when whoever sees all does not pick one', async () => {
+      await service.create('tenant-1', 'user-1', dto, ALL);
+      expect(createdBranch()).toBeNull();
+      expect(sources.branchExists).not.toHaveBeenCalled();
+    });
+  });
+
   // ── anticipo ───────────────────────────────────────────────────────────────
 
   describe('advance asked by the order', () => {
@@ -161,7 +253,7 @@ describe('PurchaseOrdersService', () => {
       };
 
     it('asks for none when the supplier does not require it', async () => {
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(createdWith().advanceAmount).toBe(0);
     });
@@ -171,7 +263,7 @@ describe('PurchaseOrdersService', () => {
         advancePercent: '30.00',
       });
 
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(purchaseOrdersRepository.findSupplierTerms).toHaveBeenCalledWith(
         'tenant-1',
@@ -185,26 +277,41 @@ describe('PurchaseOrdersService', () => {
         advancePercent: '30.00',
       });
 
-      await service.create('tenant-1', 'user-1', {
-        ...dto,
-        advanceAmount: 0,
-      });
+      await service.create(
+        'tenant-1',
+        'user-1',
+        {
+          ...dto,
+          advanceAmount: 0,
+        },
+        ALL,
+      );
 
       expect(createdWith().advanceAmount).toBe(0);
     });
 
     it('accepts the whole order up front but not more', async () => {
-      await service.create('tenant-1', 'user-1', {
-        ...dto,
-        advanceAmount: 10_000_000,
-      });
+      await service.create(
+        'tenant-1',
+        'user-1',
+        {
+          ...dto,
+          advanceAmount: 10_000_000,
+        },
+        ALL,
+      );
       expect(createdWith().advanceAmount).toBe(10_000_000);
 
       await expect(
-        service.create('tenant-1', 'user-1', {
-          ...dto,
-          advanceAmount: 10_000_001,
-        }),
+        service.create(
+          'tenant-1',
+          'user-1',
+          {
+            ...dto,
+            advanceAmount: 10_000_001,
+          },
+          ALL,
+        ),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
       expect(purchaseOrdersRepository.create).toHaveBeenCalledTimes(1);
     });
@@ -220,7 +327,7 @@ describe('PurchaseOrdersService', () => {
     };
 
     it('creates a PENDING order through a transaction', async () => {
-      const result = await service.create('tenant-1', 'user-1', dto);
+      const result = await service.create('tenant-1', 'user-1', dto, ALL);
       expect(prisma.$transaction).toHaveBeenCalled();
       expect(result).toBeDefined();
     });
@@ -239,7 +346,7 @@ describe('PurchaseOrdersService', () => {
         ]);
 
         await expect(
-          service.create('tenant-1', 'user-1', dto),
+          service.create('tenant-1', 'user-1', dto, ALL),
         ).rejects.toBeInstanceOf(UnprocessableEntityException);
 
         expect(prisma.$transaction).not.toHaveBeenCalled();
@@ -257,9 +364,9 @@ describe('PurchaseOrdersService', () => {
         },
       ]);
 
-      await expect(service.create('tenant-1', 'user-1', dto)).rejects.toThrow(
-        /Heladera Samsung \(descontinuado\)/,
-      );
+      await expect(
+        service.create('tenant-1', 'user-1', dto, ALL),
+      ).rejects.toThrow(/Heladera Samsung \(descontinuado\)/);
     });
 
     it('refuses to buy a manufactured product — el mueble sale de producción, no de un proveedor', async () => {
@@ -273,7 +380,9 @@ describe('PurchaseOrdersService', () => {
         },
       ]);
 
-      await expect(service.create('tenant-1', 'user-1', dto)).rejects.toThrow(
+      await expect(
+        service.create('tenant-1', 'user-1', dto, ALL),
+      ).rejects.toThrow(
         /no se compra a proveedores, se fabrica: Mesa de comedor 6 sillas/,
       );
 
@@ -291,7 +400,7 @@ describe('PurchaseOrdersService', () => {
         },
       ]);
 
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(prisma.$transaction).toHaveBeenCalled();
     });
@@ -321,7 +430,7 @@ describe('PurchaseOrdersService', () => {
     it('orders a draft product', async () => {
       withStatus('DRAFT');
 
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(purchaseOrdersRepository.create).toHaveBeenCalled();
     });
@@ -332,7 +441,7 @@ describe('PurchaseOrdersService', () => {
         withStatus(status);
 
         await expect(
-          service.create('tenant-1', 'user-1', dto),
+          service.create('tenant-1', 'user-1', dto, ALL),
         ).rejects.toBeInstanceOf(UnprocessableEntityException);
         expect(purchaseOrdersRepository.create).not.toHaveBeenCalled();
       },
@@ -354,7 +463,7 @@ describe('PurchaseOrdersService', () => {
     afterEach(() => jest.useRealTimers());
 
     it('is today, set by the system', async () => {
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(purchaseOrdersRepository.create).toHaveBeenCalledWith(
         'tenant-1',
@@ -367,17 +476,27 @@ describe('PurchaseOrdersService', () => {
 
     it('does not accept a delivery before the order', async () => {
       await expect(
-        service.create('tenant-1', 'user-1', {
-          ...dto,
-          expectedDate: '2026-10-06',
-        }),
+        service.create(
+          'tenant-1',
+          'user-1',
+          {
+            ...dto,
+            expectedDate: '2026-10-06',
+          },
+          ALL,
+        ),
       ).rejects.toThrow(/anterior a la fecha de la orden/);
       expect(purchaseOrdersRepository.create).not.toHaveBeenCalled();
 
-      await service.create('tenant-1', 'user-1', {
-        ...dto,
-        expectedDate: '2026-10-07',
-      });
+      await service.create(
+        'tenant-1',
+        'user-1',
+        {
+          ...dto,
+          expectedDate: '2026-10-07',
+        },
+        ALL,
+      );
       expect(purchaseOrdersRepository.create).toHaveBeenCalledTimes(1);
     });
   });
@@ -400,7 +519,7 @@ describe('PurchaseOrdersService', () => {
         paymentTermDays: 30,
       });
 
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(createdWith().paymentTermDays).toBe(30);
     });
@@ -411,7 +530,7 @@ describe('PurchaseOrdersService', () => {
         paymentTermDays: null,
       });
 
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(createdWith().paymentTermDays).toBe(0);
     });
@@ -426,7 +545,7 @@ describe('PurchaseOrdersService', () => {
     const year = String(new Date().getFullYear()).slice(-2);
 
     it('numbers the first order of the tenant', async () => {
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(purchaseOrdersRepository.findLastOrderNumber).toHaveBeenCalledWith(
         'tenant-1',
@@ -444,7 +563,7 @@ describe('PurchaseOrdersService', () => {
         orderNumber: 'OC-25-000041',
       });
 
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(purchaseOrdersRepository.create).toHaveBeenCalledWith(
         'tenant-1',
@@ -470,7 +589,7 @@ describe('PurchaseOrdersService', () => {
         .mockResolvedValueOnce({ orderNumber: 'OC-26-000007' })
         .mockResolvedValueOnce({ orderNumber: 'OC-26-000008' });
 
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(purchaseOrdersRepository.create).toHaveBeenCalledTimes(2);
       expect(purchaseOrdersRepository.create).toHaveBeenLastCalledWith(
@@ -485,7 +604,7 @@ describe('PurchaseOrdersService', () => {
     it('gives up after a few attempts instead of looping', async () => {
       purchaseOrdersRepository.create.mockRejectedValue(duplicated);
 
-      await expect(service.create('tenant-1', 'user-1', dto)).rejects.toBe(
+      await expect(service.create('tenant-1', 'user-1', dto, ALL)).rejects.toBe(
         duplicated,
       );
       expect(purchaseOrdersRepository.create).toHaveBeenCalledTimes(3);
@@ -495,7 +614,7 @@ describe('PurchaseOrdersService', () => {
       const failure = new Error('database down');
       purchaseOrdersRepository.create.mockRejectedValue(failure);
 
-      await expect(service.create('tenant-1', 'user-1', dto)).rejects.toBe(
+      await expect(service.create('tenant-1', 'user-1', dto, ALL)).rejects.toBe(
         failure,
       );
       expect(purchaseOrdersRepository.create).toHaveBeenCalledTimes(1);
@@ -526,7 +645,7 @@ describe('PurchaseOrdersService', () => {
         },
       ]);
 
-      await service.create('tenant-1', 'user-1', dto);
+      await service.create('tenant-1', 'user-1', dto, ALL);
 
       expect(purchaseOrdersRepository.findCatalogItems).toHaveBeenCalledWith(
         'tenant-1',
@@ -550,7 +669,7 @@ describe('PurchaseOrdersService', () => {
       purchaseOrdersRepository.findCatalogItems.mockResolvedValue([]);
 
       await expect(
-        service.create('tenant-1', 'user-1', dto),
+        service.create('tenant-1', 'user-1', dto, ALL),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
       expect(purchaseOrdersRepository.create).not.toHaveBeenCalled();
     });
@@ -566,16 +685,21 @@ describe('PurchaseOrdersService', () => {
       ]);
 
       await expect(
-        service.create('tenant-1', 'user-1', dto),
+        service.create('tenant-1', 'user-1', dto, ALL),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
       expect(purchaseOrdersRepository.create).not.toHaveBeenCalled();
     });
 
     it('leaves a loose product without supplier code', async () => {
-      await service.create('tenant-1', 'user-1', {
-        ...dto,
-        items: [{ productId: 'prod-1', quantity: 1, unitCost: 100 }],
-      });
+      await service.create(
+        'tenant-1',
+        'user-1',
+        {
+          ...dto,
+          items: [{ productId: 'prod-1', quantity: 1, unitCost: 100 }],
+        },
+        ALL,
+      );
 
       expect(purchaseOrdersRepository.findCatalogItems).not.toHaveBeenCalled();
       expect(purchaseOrdersRepository.createItem).toHaveBeenCalledWith(
@@ -690,11 +814,16 @@ describe('PurchaseOrdersService', () => {
       makeOrder({ status, items });
 
     it('records the creation as the first entry of the history', async () => {
-      await service.create('tenant-1', 'user-1', {
-        supplierId: 'sup-1',
-        purchaseType: 'LOCAL' as const,
-        items: [{ productId: 'prod-1', quantity: 1, unitCost: 100 }],
-      });
+      await service.create(
+        'tenant-1',
+        'user-1',
+        {
+          supplierId: 'sup-1',
+          purchaseType: 'LOCAL' as const,
+          items: [{ productId: 'prod-1', quantity: 1, unitCost: 100 }],
+        },
+        ALL,
+      );
 
       expect(purchaseOrdersRepository.recordStatusChange).toHaveBeenCalledWith(
         {

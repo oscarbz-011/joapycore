@@ -1,4 +1,5 @@
 import { defineModule } from '../../common/modules/module-manifest';
+import { SALE_ORDERS_SCOPE } from './sales.row-scopes';
 
 export const salesManifest = defineModule({
   key: 'sales',
@@ -20,4 +21,5 @@ export const salesManifest = defineModule({
     'SaleComboItem',
     'SaleTarget',
   ],
+  rowScopes: [SALE_ORDERS_SCOPE],
 });

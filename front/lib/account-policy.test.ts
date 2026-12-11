@@ -48,6 +48,13 @@ describe('canGrant', () => {
     expect(canGrant([], [])).toBe(true);
   });
 
+  it('lets whoever sees everything grant the narrower versions of it', () => {
+    expect(canGrant(['sales:read'], ['sales:read:own', 'sales:read:branch'])).toBe(true);
+    expect(canGrant(['sales:read:branch'], ['sales:read:own'])).toBe(true);
+    expect(canGrant(['sales:read:own'], ['sales:read:branch'])).toBe(false);
+    expect(canGrant(['sales:read:branch'], ['sales:read'])).toBe(false);
+  });
+
   it('ignores keys that left the catalog', () => {
     expect(canGrant([], ['retired:permission'])).toBe(true);
   });
@@ -117,6 +124,8 @@ describe('UserDetailPanel', () => {
     tenantId: 't1',
     roles: [{ id: 'seller', name: 'Vendedor', isSystem: false }],
     extraPermissions: [],
+    branchId: null,
+    visibleBranchIds: [],
     createdAt: '2026-09-22T00:00:00.000Z',
     updatedAt: '2026-09-22T00:00:00.000Z',
   };

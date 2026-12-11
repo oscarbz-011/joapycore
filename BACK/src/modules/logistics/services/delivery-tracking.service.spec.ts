@@ -42,7 +42,10 @@ describe('DeliveryTrackingService', () => {
     create: jest.Mock;
     findByDeliveryNote: jest.Mock;
   };
-  let deliveryNotesService: { markDelivered: jest.Mock };
+  let deliveryNotesService: {
+    markDelivered: jest.Mock;
+    findOneInScope: jest.Mock;
+  };
   let eventEmitter: { emit: jest.Mock };
   let deliveryRoutesService: {
     assignToDriver: jest.Mock;
@@ -73,7 +76,10 @@ describe('DeliveryTrackingService', () => {
       create: jest.fn(),
       findByDeliveryNote: jest.fn(),
     };
-    deliveryNotesService = { markDelivered: jest.fn() };
+    deliveryNotesService = {
+      markDelivered: jest.fn(),
+      findOneInScope: jest.fn().mockResolvedValue({ id: 'note-1' }),
+    };
     eventEmitter = { emit: jest.fn() };
     deliveryRoutesService = {
       assignToDriver: jest
@@ -491,7 +497,18 @@ describe('DeliveryTrackingService', () => {
         { id: 'evt-1' },
       ]);
 
-      const result = await service.listTrackingEvents('tenant-1', 'note-1');
+      const scope = { kind: 'own', userId: 'user-1' } as const;
+      const result = await service.listTrackingEvents(
+        'tenant-1',
+        'note-1',
+        scope,
+      );
+
+      expect(deliveryNotesService.findOneInScope).toHaveBeenCalledWith(
+        'tenant-1',
+        'note-1',
+        scope,
+      );
 
       expect(trackingEventsRepository.findByDeliveryNote).toHaveBeenCalledWith(
         'tenant-1',

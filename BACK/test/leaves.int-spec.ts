@@ -76,7 +76,7 @@ describe('LeavesService (PostgreSQL)', () => {
     if (tenantId) {
       await prisma.tenant.deleteMany({ where: { id: tenantId } });
     }
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('reserves, approves and cancels keeping the balance consistent', async () => {

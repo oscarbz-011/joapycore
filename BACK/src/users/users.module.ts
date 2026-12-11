@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PlatformEmailModule } from '../platform-email/platform-email.module';
 import { RolesController } from './controllers/roles.controller';
 import { UsersController } from './controllers/users.controller';
+import { BranchSourcesRepository } from './repositories/branch-sources.repository';
 import { RolesRepository } from './repositories/roles.repository';
 import { UsersRepository } from './repositories/users.repository';
 import { AccountMailer } from './services/account-mailer';
@@ -16,6 +17,7 @@ import { UsersService } from './services/users.service';
   providers: [
     UsersRepository,
     RolesRepository,
+    BranchSourcesRepository,
     PermissionsResolver,
     AccountPolicy,
     AccountMailer,

@@ -1,3 +1,4 @@
+import { scopeWhere, type RowScope } from '../../../common/access/row-scope';
 import type { QuantityValue } from '../../../common/units/quantity';
 import { Injectable } from '@nestjs/common';
 import { PurchaseOrderStatus, Prisma } from '@prisma/client';
@@ -25,9 +26,15 @@ export class PurchaseOrdersRepository implements PurchaseOrderPdf {
     });
   }
 
-  findAll(tenantId: string, status?: PurchaseOrderStatus) {
+  findAll(tenantId: string, scope: RowScope, status?: PurchaseOrderStatus) {
     return this.prisma.purchaseOrder.findMany({
-      where: { tenantId, ...(status && { status }) },
+      where: {
+        tenantId,
+        ...(status && { status }),
+        ...scopeWhere<Prisma.PurchaseOrderWhereInput>(scope, {
+          branch: 'branchId',
+        }),
+      },
       include: { supplier: true, items: { include: { product: true } } },
       orderBy: { createdAt: 'desc' },
     });

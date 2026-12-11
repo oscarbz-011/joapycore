@@ -863,10 +863,11 @@ describe('ProductsService', () => {
 
     // Antes la pantalla veía solo los últimos 100 movimientos.
     it('reaches any page of the history, newest first', async () => {
-      const result = await service.pageMovements('tenant-1', {
-        page: 3,
-        limit: 100,
-      });
+      const result = await service.pageMovements(
+        'tenant-1',
+        { page: 3, limit: 100 },
+        { kind: 'all' },
+      );
 
       expect(findMovementsPage).toHaveBeenCalledWith(
         'tenant-1',
@@ -875,18 +876,23 @@ describe('ProductsService', () => {
           take: 100,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
+        { kind: 'all' },
       );
       expect(result).toMatchObject({ total: 260, page: 3, totalPages: 3 });
     });
 
     it('passes the filters and the search on to the query', async () => {
-      await service.pageMovements('tenant-1', {
-        reason: 'PURCHASE',
-        warehouseId: 'wh-1',
-        q: 'heladera samsung',
-        sortBy: 'quantity',
-        sortDir: 'desc',
-      });
+      await service.pageMovements(
+        'tenant-1',
+        {
+          reason: 'PURCHASE',
+          warehouseId: 'wh-1',
+          q: 'heladera samsung',
+          sortBy: 'quantity',
+          sortDir: 'desc',
+        },
+        { kind: 'all' },
+      );
 
       expect(findMovementsPage).toHaveBeenCalledWith(
         'tenant-1',
@@ -896,6 +902,17 @@ describe('ProductsService', () => {
           words: ['heladera', 'samsung'],
           orderBy: [{ quantity: 'desc' }, { id: 'desc' }],
         }),
+        { kind: 'all' },
+      );
+    });
+
+    it('passes the branches the user sees on to the query', async () => {
+      const scope = { kind: 'branch' as const, branchIds: ['br-1'] };
+      await service.pageMovements('tenant-1', {}, scope);
+      expect(findMovementsPage).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.anything(),
+        scope,
       );
     });
   });

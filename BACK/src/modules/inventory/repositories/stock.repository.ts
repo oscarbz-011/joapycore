@@ -43,12 +43,19 @@ export interface StockResult {
 export class StockRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** `warehouses`: los depósitos de la empresa, activos primero. */
+  /**
+   * `warehouses`: los depósitos que se ven, activos primero. Con `onlyThese`
+   * el stock de los demás y el que no tiene depósito no se cuenta.
+   */
   async findAll(
     tenantId: string,
     filters: FilterStockDto,
     warehouses: StockWarehouse[],
+    onlyThese = false,
   ): Promise<StockResult> {
+    const inWarehouses = onlyThese
+      ? { warehouseId: { in: warehouses.map((w) => w.id) } }
+      : {};
     const products = await this.prisma.product.findMany({
       where: {
         tenantId,
@@ -101,7 +108,7 @@ export class StockRepository {
       plainIds.length
         ? this.prisma.stockMovement.groupBy({
             by: ['productId', 'warehouseId'],
-            where: { tenantId, productId: { in: plainIds } },
+            where: { tenantId, productId: { in: plainIds }, ...inWarehouses },
             _sum: { quantity: true },
           })
         : [],
@@ -112,6 +119,7 @@ export class StockRepository {
               tenantId,
               productId: { in: serializedIds },
               status: 'IN_STOCK',
+              ...inWarehouses,
             },
             _count: { id: true },
           })

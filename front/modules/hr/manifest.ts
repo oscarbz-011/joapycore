@@ -1,4 +1,5 @@
 import { Users } from 'lucide-react';
+import { readPermissions } from '@/lib/row-scopes';
 import type { FrontModuleManifest } from '../types';
 
 export const hrManifest: FrontModuleManifest = {
@@ -17,7 +18,7 @@ export const hrManifest: FrontModuleManifest = {
   routes: [
     {
       prefix: '/dashboard/hr',
-      anyPermission: ['hr:read', 'hr:employees:create', 'hr:leaves:manage'],
+      anyPermission: [...readPermissions('hr:read'), 'hr:employees:create', 'hr:leaves:manage'],
     },
     { prefix: '/dashboard/hr/payroll', anyPermission: ['hr:payroll:run'] },
     { prefix: '/dashboard/hr/new', anyPermission: ['hr:employees:create'] },

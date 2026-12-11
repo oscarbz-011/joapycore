@@ -93,6 +93,36 @@ describe('LeavesService', () => {
     );
   });
 
+  describe('alcance por sucursal', () => {
+    const SCOPE = { kind: 'branch' as const, branchIds: ['br-1'] };
+
+    it('lists the leaves of the employees of the branches the user sees', async () => {
+      repo.findAll.mockResolvedValue([]);
+      await service.list('t1', SCOPE, { year: 2026 });
+      expect(repo.findAll).toHaveBeenCalledWith('t1', SCOPE, { year: 2026 });
+    });
+
+    it('hides a leave of an employee of another branch', async () => {
+      repo.findById.mockResolvedValue({
+        id: 'leave-1',
+        employee: { id: 'emp-1', branchId: 'br-9' },
+      });
+      await expect(service.findInScope('t1', 'leave-1', SCOPE)).rejects.toThrow(
+        'Licencia no encontrada',
+      );
+    });
+
+    it('opens a leave of an employee of a branch the user sees', async () => {
+      repo.findById.mockResolvedValue({
+        id: 'leave-1',
+        employee: { id: 'emp-1', branchId: 'br-1' },
+      });
+      await expect(
+        service.findInScope('t1', 'leave-1', SCOPE),
+      ).resolves.toMatchObject({ id: 'leave-1' });
+    });
+  });
+
   const vacation = (start: string, end: string) => ({
     employeeId: 'emp-1',
     type: 'VACATION' as const,

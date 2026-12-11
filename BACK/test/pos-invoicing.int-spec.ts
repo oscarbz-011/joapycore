@@ -97,7 +97,7 @@ describe('PosInvoicingService (PostgreSQL)', () => {
     await prisma.customer.deleteMany({ where });
     await prisma.branch.deleteMany({ where });
     await prisma.tenant.deleteMany({ where: { id: { in: tenants } } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   afterEach(() => removeSales([tenantId]));

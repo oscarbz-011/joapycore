@@ -1,4 +1,5 @@
 import { defineModule } from '../../common/modules/module-manifest';
+import { LOGISTICS_SCOPE } from './logistics.row-scopes';
 
 export const logisticsManifest = defineModule({
   key: 'logistics',
@@ -15,4 +16,5 @@ export const logisticsManifest = defineModule({
     'DeliveryRouteEvent',
     'DeliveryTrackingEvent',
   ],
+  rowScopes: [LOGISTICS_SCOPE],
 });

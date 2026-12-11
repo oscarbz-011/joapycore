@@ -62,7 +62,7 @@ describe('Ubicación corregida: Logística → outbox → Ventas (PostgreSQL)', 
     await prisma.customer.deleteMany({ where });
     await prisma.user.deleteMany({ where });
     await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   async function seed() {

@@ -12,6 +12,7 @@ import { EmployeesService } from '../src/modules/hr/services/employees.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { TenantContext } from '../src/prisma/tenant-context';
 import { RolesRepository } from '../src/users/repositories/roles.repository';
+import { BranchSourcesRepository } from '../src/users/repositories/branch-sources.repository';
 import { UsersRepository } from '../src/users/repositories/users.repository';
 import { AccountPolicy } from '../src/users/services/account-policy';
 import { PermissionsResolver } from '../src/users/services/permissions.resolver';
@@ -47,7 +48,14 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
     assertReady: () => undefined,
     sendTempPassword: () => Promise.resolve('SENT'),
   } as never;
-  const accounts = new UsersService(users, roles, events, policy, mailer);
+  const accounts = new UsersService(
+    users,
+    roles,
+    events,
+    policy,
+    mailer,
+    new BranchSourcesRepository(prisma),
+  );
   const access = new AccessRequestsService(
     prisma,
     new AccessRequestsRepository(prisma),

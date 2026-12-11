@@ -8,7 +8,8 @@ import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
-import { usePermission } from "@/lib/permissions";
+import { useAnyPermission, usePermission } from "@/lib/permissions";
+import { readPermissions } from "@/lib/row-scopes";
 import { useActiveModules } from "@/lib/use-active-modules";
 import { apiErrorMessage } from "@/lib/api/api-error";
 import { calendarApi } from "@/lib/api/calendar";
@@ -50,7 +51,7 @@ function Calendar() {
   const { jwtPayload } = useAuth();
   const { hasModule } = useActiveModules();
   const canSeeCollections = usePermission("payments:read") && hasModule("payments");
-  const canSeePurchases = usePermission("procurement:read") && hasModule("procurement");
+  const canSeePurchases = useAnyPermission(readPermissions("procurement:read")) && hasModule("procurement");
   const [hidden, setHidden] = useState<ReadonlySet<ItemKind>>(new Set());
 
   const today = localISODate(new Date());

@@ -1,4 +1,5 @@
 import { defineModule } from '../../common/modules/module-manifest';
+import { PURCHASES_SCOPE } from './procurement.row-scopes';
 
 export const procurementManifest = defineModule({
   key: 'procurement',
@@ -25,4 +26,5 @@ export const procurementManifest = defineModule({
     'SupplierInvoiceItem',
     'SupplierPayment',
   ],
+  rowScopes: [PURCHASES_SCOPE],
 });

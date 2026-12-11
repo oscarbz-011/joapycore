@@ -182,7 +182,7 @@ describe('Access requests (PostgreSQL)', () => {
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantId, otherTenantId] } },
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('saves the employee without an account and the request for the administrator', async () => {

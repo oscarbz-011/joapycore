@@ -1,15 +1,17 @@
 import type { PasswordDelivery } from './api/users';
 import { ALL_PERMISSIONS } from './permissions';
+import { withNarrowerScopes } from './row-scopes';
 
 const CATALOG = new Set<string>(ALL_PERMISSIONS.map((p) => p.key));
 
 /**
  * Espejo, solo para la pantalla, de las reglas que aplica el backend: nadie
  * otorga permisos que no tiene. El Owner tiene todos en su sesión; una clave
- * que ya salió del catálogo no habilita nada y no cuenta.
+ * que ya salió del catálogo no habilita nada y no cuenta. Quien ve todo puede
+ * dar las versiones acotadas de lo mismo.
  */
 export function canGrant(held: readonly string[], keys: readonly string[]): boolean {
-  const own = new Set(held);
+  const own = withNarrowerScopes(held);
   return keys.every((key) => own.has(key) || !CATALOG.has(key));
 }
 

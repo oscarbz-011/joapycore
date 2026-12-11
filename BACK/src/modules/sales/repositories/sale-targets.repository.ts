@@ -50,6 +50,7 @@ export class SaleTargetsRepository {
       },
       select: {
         saleType: true,
+        branchId: true,
         sellerId: true,
         createdById: true,
         seller: { select: { id: true, firstName: true, lastName: true } },

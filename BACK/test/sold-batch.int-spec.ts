@@ -69,7 +69,7 @@ describe('Lote vendido: Inventario → outbox → Ventas (PostgreSQL)', () => {
     await prisma.product.deleteMany({ where });
     await prisma.warehouse.deleteMany({ where });
     await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   async function seed() {

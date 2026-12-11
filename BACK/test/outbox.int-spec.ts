@@ -30,7 +30,7 @@ describe('OutboxService (PostgreSQL)', () => {
 
   afterAll(async () => {
     await prisma.outboxEvent.deleteMany({ where: { tenantId } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   const enqueue = (eventName: DomainEventName, payload: object) =>

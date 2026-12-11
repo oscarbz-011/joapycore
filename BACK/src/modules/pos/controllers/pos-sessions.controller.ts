@@ -12,9 +12,15 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PosSessionStatus } from '@prisma/client';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
-import { Permissions } from '../../../common/decorators/permissions.decorator';
+import {
+  AnyPermission,
+  Permissions,
+} from '../../../common/decorators/permissions.decorator';
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
+import type { RowScope } from '../../../common/access/row-scope';
+import { ReadScope } from '../../../common/access/scope.decorator';
+import { POS_SESSIONS_READ, POS_SESSIONS_SCOPE } from '../pos.row-scopes';
 import { ClosePosSessionDto } from '../dto/close-pos-session.dto';
 import { OpenPosSessionDto } from '../dto/open-pos-session.dto';
 import { PosSessionsService } from '../services/pos-sessions.service';
@@ -39,14 +45,18 @@ export class PosSessionsController {
   }
 
   @Get()
-  @Permissions('pos:session:manage')
+  @AnyPermission(...POS_SESSIONS_READ)
   @ApiOperation({ summary: 'Listar sesiones de caja (histórico)' })
   findAll(
     @CurrentTenant() tenantId: string,
+    @ReadScope(POS_SESSIONS_SCOPE) scope: RowScope,
     @Query('terminalId') terminalId?: string,
     @Query('status') status?: PosSessionStatus,
   ) {
-    return this.posSessionsService.findAll(tenantId, { terminalId, status });
+    return this.posSessionsService.findAll(tenantId, scope, {
+      terminalId,
+      status,
+    });
   }
 
   @Post()

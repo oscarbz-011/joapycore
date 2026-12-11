@@ -16,6 +16,12 @@ export interface ClosePosSessionData {
   notes?: string;
 }
 
+export interface PosSessionFilters {
+  terminalId?: string;
+  status?: PosSessionStatus;
+  cashierId?: string;
+}
+
 @Injectable()
 export class PosSessionsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -56,14 +62,12 @@ export class PosSessionsRepository {
     });
   }
 
-  findAll(
-    tenantId: string,
-    filters: { terminalId?: string; status?: PosSessionStatus } = {},
-  ) {
+  findAll(tenantId: string, filters: PosSessionFilters = {}) {
     return this.prisma.posSession.findMany({
       where: {
         tenantId,
         ...(filters.terminalId && { terminalId: filters.terminalId }),
+        ...(filters.cashierId && { cashierId: filters.cashierId }),
         ...(filters.status && { status: filters.status }),
       },
       include: this.include,

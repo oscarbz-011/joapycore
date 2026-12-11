@@ -161,6 +161,31 @@ describe('StockRepository', () => {
     );
   });
 
+  it('counts only the stock of the given warehouses when asked to', async () => {
+    const result = await repository.findAll(
+      'tenant-1',
+      {},
+      [WAREHOUSES[0]],
+      true,
+    );
+
+    expect(prisma.stockMovement.groupBy.mock.calls[0][0].where).toMatchObject({
+      warehouseId: { in: ['wh-active'] },
+    });
+    expect(prisma.productUnit.groupBy.mock.calls[0][0].where).toMatchObject({
+      warehouseId: { in: ['wh-active'] },
+    });
+    expect(result.warehouses.map((w) => w.id)).toEqual(['wh-active']);
+  });
+
+  it('counts the stock of every warehouse and the unassigned one by default', async () => {
+    await repository.findAll('tenant-1', {}, WAREHOUSES);
+
+    expect(
+      prisma.stockMovement.groupBy.mock.calls[0][0].where,
+    ).not.toHaveProperty('warehouseId');
+  });
+
   it('exposes the sale price as a number and the reorder threshold of each product', async () => {
     const result = await repository.findAll('tenant-1', {}, WAREHOUSES);
 

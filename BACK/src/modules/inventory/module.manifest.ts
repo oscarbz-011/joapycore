@@ -1,4 +1,5 @@
 import { defineModule } from '../../common/modules/module-manifest';
+import { MOVEMENTS_SCOPE, STOCK_SCOPE } from './inventory.row-scopes';
 
 export const inventoryManifest = defineModule({
   key: 'inventory',
@@ -19,4 +20,5 @@ export const inventoryManifest = defineModule({
     'ProductBatch',
     'StockMovement',
   ],
+  rowScopes: [STOCK_SCOPE, MOVEMENTS_SCOPE],
 });

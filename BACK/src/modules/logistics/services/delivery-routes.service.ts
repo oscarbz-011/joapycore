@@ -8,6 +8,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { EventBus } from '../../../common/events/event-bus';
+import { scopeAllows, type RowScope } from '../../../common/access/row-scope';
 import type { AuditLogEvent } from '../../../audit/audit-log.event';
 import { startOfBusinessDay } from '../../../common/utils/business-date.util';
 import {
@@ -165,14 +166,23 @@ export class DeliveryRoutesService {
     private readonly eventEmitter: EventBus,
   ) {}
 
-  async list(tenantId: string, query: ListDeliveryRoutesDto) {
+  async list(tenantId: string, query: ListDeliveryRoutesDto, scope: RowScope) {
     const page = query.page ?? 1;
     const limit = query.limit ?? DEFAULT_PAGE_LIMIT;
+    let driverEmployeeId = query.driverEmployeeId;
+    if (scope.kind === 'own') {
+      const employee = await this.sources.findEmployeeByUser(
+        tenantId,
+        scope.userId,
+      );
+      if (!employee) return { items: [], total: 0, page, limit, totalPages: 1 };
+      driverEmployeeId = employee.id;
+    }
     const [rows, total] = await this.routes.findPage(
       tenantId,
       {
         status: query.status,
-        driverEmployeeId: query.driverEmployeeId,
+        driverEmployeeId,
         from: query.from ? this.dayOf(query.from) : undefined,
         to: query.to ? this.dayOf(query.to) : undefined,
       },
@@ -190,6 +200,23 @@ export class DeliveryRoutesService {
   async findOne(tenantId: string, id: string) {
     const route = await this.routes.findDetail(tenantId, id);
     if (!route) throw new NotFoundException('Ruta no encontrada');
+    return toDetail(route);
+  }
+
+  /** Lo que no ve, tampoco lo toca: fuera de su alcance no existe. */
+  async findOneInScope(tenantId: string, id: string, scope: RowScope) {
+    const route = await this.routes.findDetail(tenantId, id);
+    if (!route) throw new NotFoundException('Ruta no encontrada');
+    if (scope.kind === 'own') {
+      const employee = await this.sources.findEmployeeByUser(
+        tenantId,
+        scope.userId,
+      );
+      const owner = { ownerId: route.driverEmployeeId };
+      if (!scopeAllows(scope, owner, employee?.id ?? null)) {
+        throw new NotFoundException('Ruta no encontrada');
+      }
+    }
     return toDetail(route);
   }
 

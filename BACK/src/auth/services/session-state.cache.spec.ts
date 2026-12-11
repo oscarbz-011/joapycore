@@ -25,6 +25,7 @@ function setup(
         };
   const usersRepository = {
     findByIdForAuth: jest.fn().mockResolvedValue(user),
+    findVisibleBranchIds: jest.fn().mockResolvedValue(['b1', 'b2']),
   };
   const tenantsRepository = {
     findById: jest.fn().mockResolvedValue({
@@ -68,6 +69,7 @@ describe('JwtStrategy + SessionStateCache', () => {
     const { strategy } = setup();
     const result = await strategy.validate(payload());
     expect(result.permissions).toEqual(['sales:read']);
+    expect(result.branchIds).toEqual(['b1', 'b2']);
     expect(result.roles).toEqual(['Vendedor']);
   });
 

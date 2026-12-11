@@ -1,12 +1,14 @@
 import { assertQuantityForUnit } from '../../../common/units/quantity';
 import { money, sumMoney } from '../../../common/money/money';
 import {
+  ForbiddenException,
   ConflictException,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { EventBus } from '../../../common/events/event-bus';
+import { scopeAllows, type RowScope } from '../../../common/access/row-scope';
 import { ProductStatus, PurchaseOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { PrismaClientOrTx } from '../../../prisma/types';
@@ -61,14 +63,50 @@ export class PurchaseOrdersService {
     private readonly sources: ProcurementSourcesRepository,
   ) {}
 
-  findAll(tenantId: string) {
-    return this.purchaseOrdersRepository.findAll(tenantId);
+  findAll(tenantId: string, scope: RowScope) {
+    return this.purchaseOrdersRepository.findAll(tenantId, scope);
   }
 
   async findOne(tenantId: string, id: string) {
     const order = await this.purchaseOrdersRepository.findById(tenantId, id);
     if (!order) throw new NotFoundException('Purchase order not found');
     return { ...order, advance: await this.advanceOf(tenantId, order) };
+  }
+
+  /** Lo que no ve, tampoco lo toca: fuera de su alcance no existe. */
+  async findOneInScope(tenantId: string, id: string, scope: RowScope) {
+    const order = await this.findOne(tenantId, id);
+    if (!scopeAllows(scope, { branchId: order.branchId })) {
+      throw new NotFoundException('Purchase order not found');
+    }
+    return order;
+  }
+
+  // Quien ve una sola sucursal compra para ella sin elegirla.
+  private async orderBranch(
+    tenantId: string,
+    scope: RowScope,
+    branchId?: string,
+  ) {
+    const chosen =
+      branchId ??
+      (scope.kind === 'branch' && scope.branchIds.length === 1
+        ? scope.branchIds[0]
+        : undefined);
+    if (scope.kind === 'branch') {
+      if (!chosen) {
+        throw new UnprocessableEntityException('Elegí la sucursal de la orden');
+      }
+      if (!scope.branchIds.includes(chosen)) {
+        throw new ForbiddenException(
+          'No podés comprar para una sucursal que no ves',
+        );
+      }
+    }
+    if (chosen && !(await this.sources.branchExists(tenantId, chosen))) {
+      throw new UnprocessableEntityException('La sucursal no existe');
+    }
+    return chosen ?? null;
   }
 
   // Saldo del anticipo de la orden: pedido, pagado, aplicado y pendiente.
@@ -90,7 +128,14 @@ export class PurchaseOrdersService {
     });
   }
 
-  async create(tenantId: string, userId: string, dto: CreatePurchaseOrderDto) {
+  async create(
+    tenantId: string,
+    userId: string,
+    dto: CreatePurchaseOrderDto,
+    scope: RowScope,
+  ) {
+    const branchId = await this.orderBranch(tenantId, scope, dto.branchId);
+
     // Una ficha en DRAFT (incompleta), INACTIVE (descontinuada) o BLOCKED
     // (restringida) no se compra. La ficha se puede crear a medias para no
     // frenar la carga de catálogo, pero para operar tiene que estar completa
@@ -207,6 +252,7 @@ export class PurchaseOrdersService {
             customsDuty: dto.customsDuty,
             customsRef: dto.customsRef,
             notes: dto.notes,
+            branchId,
             advanceAmount,
             paymentTermDays: supplier?.paymentTermDays ?? 0,
           },

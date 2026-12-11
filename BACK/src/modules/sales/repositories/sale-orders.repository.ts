@@ -1,8 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, OrderType } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { scopeWhere, type RowScope } from '../../../common/access/row-scope';
 import type { QuotePdf } from '../../../common/contracts/document-pdf.contract';
 import { PrismaClientOrTx } from '../../../prisma/types';
+
+// El dueño es el vendedor; si no hay, quien cargó el pedido.
+export function saleOrderScopeWhere(
+  scope: RowScope,
+): Prisma.SaleOrderWhereInput {
+  if (scope.kind !== 'own') return scopeWhere(scope, { branch: 'branchId' });
+  return {
+    OR: [
+      { sellerId: scope.userId },
+      { sellerId: null, createdById: scope.userId },
+    ],
+  };
+}
 
 @Injectable()
 export class SaleOrdersRepository implements QuotePdf {
@@ -34,14 +48,12 @@ export class SaleOrdersRepository implements QuotePdf {
     });
   }
 
-  findAll(tenantId: string, sellerId?: string, orderType?: OrderType) {
+  findAll(tenantId: string, scope: RowScope, orderType?: OrderType) {
     return this.prisma.saleOrder.findMany({
       where: {
         tenantId,
         ...(orderType ? { orderType } : {}),
-        ...(sellerId
-          ? { OR: [{ sellerId }, { sellerId: null, createdById: sellerId }] }
-          : {}),
+        ...saleOrderScopeWhere(scope),
       },
       include: this.include,
       orderBy: { createdAt: 'desc' },

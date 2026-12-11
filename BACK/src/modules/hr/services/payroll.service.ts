@@ -72,7 +72,9 @@ export class PayrollService {
       config?.ipsEmployerRate ?? DEFAULT_IPS_EMPLOYER,
     );
 
-    const employees = await this.employeesRepository.findAll(tenantId);
+    const employees = await this.employeesRepository.findAll(tenantId, {
+      kind: 'all',
+    });
     // Con baja programada sigue cobrando hasta su fecha.
     const activeEmployees = employees.filter((e) => e.isActive);
 

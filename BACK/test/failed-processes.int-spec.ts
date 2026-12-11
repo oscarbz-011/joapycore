@@ -86,7 +86,7 @@ describe('FailedProcessesService (PostgreSQL)', () => {
         where: { tenantId: { in: [tenantA, tenantB] } },
       }),
     );
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('lists only the failures of the company, then resolves them on retry', async () => {

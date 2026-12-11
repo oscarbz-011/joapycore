@@ -59,7 +59,7 @@ describe('UnlocatedStockService.assign (PostgreSQL)', () => {
     await prisma.product.deleteMany({ where });
     await prisma.warehouse.deleteMany({ where });
     await prisma.tenant.deleteMany({ where: { id: { in: tenants } } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   const createProduct = async (isSerialized = false) => {

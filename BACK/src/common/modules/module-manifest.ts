@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { RowScopeRule } from '../access/row-scope';
 import type { ModuleCategory } from './module-categories';
 
 // core: siempre activo, sin fila en TenantModule ni @RequiredModule.
@@ -23,6 +24,8 @@ export interface ModuleManifest {
   depends: string[];
   /** Solo este módulo escribe estas tablas. */
   owns: Prisma.ModelName[];
+  /** Qué registros ve cada usuario: lo suyo, sus sucursales o todo. */
+  rowScopes?: RowScopeRule[];
 }
 
 export function defineModule(manifest: ModuleManifest): ModuleManifest {
