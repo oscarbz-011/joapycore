@@ -401,6 +401,7 @@ model BillingRefund {
   invoiceId    String?       @map("invoice_id")
   amount       Decimal       @db.Decimal(23, 8)
   method       PaymentMethod
+  financialAccountId String? @map("financial_account_id")
   reference    String?
   createdById  String?       @map("created_by_id")
   createdAt    DateTime      @default(now()) @map("created_at")

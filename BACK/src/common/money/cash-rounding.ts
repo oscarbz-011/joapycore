@@ -64,6 +64,29 @@ export function assertPaymentsCover(
 }
 
 /**
+ * Lo que queda en caja de cada pago: lo electrónico entero y el efectivo sin
+ * el vuelto, que sale de la misma caja.
+ */
+export function retainedAmounts(
+  total: MoneyValue,
+  payments: readonly PaymentPart[],
+): Money[] {
+  const electronic = sumMoney(
+    payments.filter((p) => !isCash(p)).map((p) => p.amount),
+  );
+  let cashLeft = Prisma.Decimal.max(
+    money(total).minus(cashRounding(total, payments)).minus(electronic),
+    0,
+  );
+  return payments.map((p) => {
+    if (!isCash(p)) return money(p.amount);
+    const kept = Prisma.Decimal.min(money(p.amount), cashLeft);
+    cashLeft = cashLeft.minus(kept);
+    return kept;
+  });
+}
+
+/**
  * Redondeo al emitir una factura de Ventas, que se cobra después por cuentas
  * por cobrar: al contado en efectivo se redondea el total; con otro medio o a
  * crédito va exacto. Sin medio elegido queda lo calculado con los pagos.

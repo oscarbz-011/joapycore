@@ -73,6 +73,7 @@ describe('Venta deshecha por Facturación → pedido, stock y entrega (PostgreSQ
       new SalesSourcesRepository(prisma),
       new CustomersRepository(prisma),
       tenantModules,
+      { record: () => Promise.resolve(null) },
     );
     notes = new DeliveryNotesService(
       new DeliveryNotesRepository(prisma),

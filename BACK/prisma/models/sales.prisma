@@ -241,6 +241,7 @@ model SalePayment {
   saleOrderId   String        @map("sale_order_id")
   amount        Decimal       @db.Decimal(23, 8)
   paymentMethod PaymentMethod @map("payment_method")
+  financialAccountId String? @map("financial_account_id")
   paymentDate   DateTime      @map("payment_date")
   reference     String?
   notes         String?
@@ -265,6 +266,7 @@ model DownPayment {
   saleOrderId    String        @unique @map("sale_order_id")
   amount         Decimal       @db.Decimal(23, 8)
   paymentMethod  PaymentMethod @map("payment_method")
+  financialAccountId String? @map("financial_account_id")
   paymentDate    DateTime      @map("payment_date")
   reference      String?
   notes          String?

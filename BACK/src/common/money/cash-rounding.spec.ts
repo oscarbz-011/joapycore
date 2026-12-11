@@ -4,6 +4,7 @@ import {
   assertPaymentsCover,
   cashRounding,
   issueRounding,
+  retainedAmounts,
 } from './cash-rounding';
 
 const dec = (v: string | number) => new Prisma.Decimal(v);
@@ -96,5 +97,40 @@ describe('issueRounding', () => {
     expect(
       issueRounding({ ...base, current: 13, paymentCondition: 'CASH' }),
     ).toEqual(dec(13));
+  });
+});
+
+describe('retainedAmounts', () => {
+  const kept = (total: number, payments: [number, string][]) =>
+    retainedAmounts(
+      total,
+      payments.map(([amount, paymentMethod]) => ({ amount, paymentMethod })),
+    ).map(String);
+
+  it('keeps electronic payments whole and cash without the change', () => {
+    expect(
+      kept(15_483, [
+        [5_000, 'CARD'],
+        [20_000, 'CASH'],
+      ]),
+    ).toEqual(['5000', '10450']);
+  });
+
+  it('keeps cash in order until what was due is covered', () => {
+    expect(
+      kept(10_000, [
+        [6_000, 'CASH'],
+        [6_000, 'CASH'],
+      ]),
+    ).toEqual(['6000', '4000']);
+  });
+
+  it('keeps nothing in cash when the card covers everything', () => {
+    expect(
+      kept(10_000, [
+        [10_000, 'CARD'],
+        [500, 'CASH'],
+      ]),
+    ).toEqual(['10000', '0']);
   });
 });

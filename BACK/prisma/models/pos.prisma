@@ -27,6 +27,8 @@ model PosTerminal {
   // condiciones de conservación que se imprimen en la factura.
   thermalPaperReportFileId String?        @map("thermal_paper_report_file_id")
   thermalPaperConservation String?        @map("thermal_paper_conservation")
+  // Cuenta de caja de Tesorería donde entra el efectivo que cobra la terminal.
+  financialAccountId       String?        @map("financial_account_id")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

@@ -4,7 +4,10 @@ import {
   type QuantityValue,
 } from '../../../common/units/quantity';
 import { resolveSaleUnit } from '../sale-unit.util';
-import { assertPaymentsCover } from '../../../common/money/cash-rounding';
+import {
+  assertPaymentsCover,
+  retainedAmounts,
+} from '../../../common/money/cash-rounding';
 import {
   ConflictException,
   ForbiddenException,
@@ -23,6 +26,7 @@ import {
   ProductStatus,
   SaleOrderStatus,
 } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   money,
@@ -68,6 +72,10 @@ import {
   type StockLedger,
   type StockLine,
 } from '../../../common/contracts/stock-ledger.contract';
+import {
+  TREASURY_LEDGER,
+  type TreasuryLedger,
+} from '../../../common/contracts/treasury-ledger.contract';
 
 const PRODUCT_STATUS_LABEL: Record<ProductStatus, string> = {
   DRAFT: 'borrador',
@@ -124,7 +132,52 @@ export class SaleOrdersService implements SalesGateway {
     private readonly salesSources: SalesSourcesRepository,
     private readonly customersRepository: CustomersRepository,
     private readonly tenantModules: TenantModulesCache,
+    @Inject(TREASURY_LEDGER) private readonly treasury: TreasuryLedger,
   ) {}
+
+  /**
+   * Cada cobro con su movimiento en Tesorería, en la misma transacción. Al
+   * libro va lo que queda en caja: el efectivo sin el vuelto.
+   */
+  private async ledgerPayments(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    total: MoneyValue,
+    rows: Prisma.SalePaymentCreateManyInput[],
+    accountIds: Array<string | null | undefined>,
+    branchId: string | null | undefined,
+    userId?: string,
+  ): Promise<Prisma.SalePaymentCreateManyInput[]> {
+    const kept = retainedAmounts(
+      total,
+      rows.map((r) => ({ amount: r.amount, paymentMethod: r.paymentMethod })),
+    );
+    const ledgered: Prisma.SalePaymentCreateManyInput[] = [];
+    for (const [i, row] of rows.entries()) {
+      const id = randomUUID();
+      const moved = kept[i].gt(0)
+        ? await this.treasury.record(tx, tenantId, {
+            direction: 'IN',
+            amount: kept[i],
+            paymentMethod: row.paymentMethod,
+            branchId,
+            accountId: accountIds[i],
+            date: new Date(row.paymentDate),
+            sourceType: 'SALE_PAYMENT',
+            sourceId: id,
+            reference: row.reference,
+            description: 'Cobro de venta',
+            userId,
+          })
+        : null;
+      ledgered.push({
+        ...row,
+        id,
+        financialAccountId: moved?.accountId ?? null,
+      });
+    }
+    return ledgered;
+  }
 
   /**
    * Qué órdenes puede leer el usuario: pedidos y presupuestos (algún
@@ -335,15 +388,37 @@ export class SaleOrdersService implements SalesGateway {
       );
     }
 
-    const downPayment = await this.saleOrdersRepository.createDownPayment({
-      tenantId,
-      saleOrderId: id,
-      amount: dto.amount,
-      paymentMethod: dto.paymentMethod,
-      paymentDate: new Date(dto.paymentDate),
-      reference: dto.reference ?? null,
-      notes: dto.notes ?? null,
-      registeredById: userId ?? null,
+    const downPayment = await this.prisma.$transaction(async (tx) => {
+      const downPaymentId = randomUUID();
+      const paymentDate = new Date(dto.paymentDate);
+      const moved = await this.treasury.record(tx, tenantId, {
+        direction: 'IN',
+        amount: dto.amount,
+        paymentMethod: dto.paymentMethod,
+        branchId: order.branchId,
+        accountId: dto.financialAccountId,
+        date: paymentDate,
+        sourceType: 'DOWN_PAYMENT',
+        sourceId: downPaymentId,
+        reference: dto.reference,
+        description: 'Entrega inicial de venta a crédito',
+        userId,
+      });
+      return this.saleOrdersRepository.createDownPayment(
+        {
+          id: downPaymentId,
+          tenantId,
+          saleOrderId: id,
+          amount: dto.amount,
+          paymentMethod: dto.paymentMethod,
+          paymentDate,
+          reference: dto.reference ?? null,
+          notes: dto.notes ?? null,
+          registeredById: userId ?? null,
+          financialAccountId: moved?.accountId ?? null,
+        },
+        tx,
+      );
     });
 
     this.eventEmitter.emit('audit.log', {
@@ -1261,7 +1336,10 @@ export class SaleOrdersService implements SalesGateway {
         );
       }
 
-      await this.saleOrdersRepository.createPayments(
+      const payments = await this.ledgerPayments(
+        tx,
+        tenantId,
+        pending.total ?? 0,
         dto.payments.map((p) => ({
           tenantId,
           saleOrderId: id,
@@ -1272,8 +1350,11 @@ export class SaleOrdersService implements SalesGateway {
           notes: p.notes ?? null,
           collectedById: userId ?? null,
         })),
-        tx,
+        dto.payments.map((p) => p.financialAccountId),
+        pending.branchId,
+        userId,
       );
+      await this.saleOrdersRepository.createPayments(payments, tx);
 
       // Triggers invoice creation in billing module for cash sales
       return this.outbox.enqueue(tx, tenantId, 'sale.payment.collected', {
@@ -1715,7 +1796,11 @@ export class SaleOrdersService implements SalesGateway {
         }
       }
 
-      await this.saleOrdersRepository.createPayments(
+      const cashAccountId = session.terminal.financialAccountId;
+      const payments = await this.ledgerPayments(
+        tx,
+        tenantId,
+        total,
         dto.payments.map((p) => ({
           tenantId,
           saleOrderId: created.id,
@@ -1726,8 +1811,15 @@ export class SaleOrdersService implements SalesGateway {
           collectedById: userId,
           posSessionId,
         })),
-        tx,
+        dto.payments.map(
+          (p) =>
+            p.financialAccountId ??
+            (p.paymentMethod === 'CASH' ? cashAccountId : undefined),
+        ),
+        branchId,
+        userId,
       );
+      await this.saleOrdersRepository.createPayments(payments, tx);
 
       // No DeliveryNote: the counter hands the goods over immediately, there's
       // no separate logistics dispatch step to track.

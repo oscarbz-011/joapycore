@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  IsUUID,
   ValidateNested,
 } from 'class-validator';
 import { PaymentMethod } from '@prisma/client';
@@ -35,6 +36,13 @@ export class SalePaymentEntryDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({
+    description: 'Cuenta de Tesorería; sin ella se usa la cuenta por defecto',
+  })
+  @IsOptional()
+  @IsUUID()
+  financialAccountId?: string;
 }
 
 export class CollectPaymentDto {
