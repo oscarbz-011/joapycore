@@ -1,10 +1,16 @@
 import { money } from '../../../common/money/money';
 import {
+  Inject,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { EventBus } from '../../../common/events/event-bus';
+import {
+  TREASURY_LEDGER,
+  type TreasuryLedger,
+} from '../../../common/contracts/treasury-ledger.contract';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccountsPayableRepository } from '../repositories/accounts-payable.repository';
 import { SupplierPaymentsRepository } from '../repositories/supplier-payments.repository';
@@ -18,6 +24,7 @@ export class PayablesService {
     private readonly apRepository: AccountsPayableRepository,
     private readonly supplierPaymentsRepository: SupplierPaymentsRepository,
     private readonly eventEmitter: EventBus,
+    @Inject(TREASURY_LEDGER) private readonly treasury: TreasuryLedger,
   ) {}
 
   findAll(tenantId: string) {
@@ -64,16 +71,34 @@ export class PayablesService {
     let purchaseReceiptId: string;
 
     await this.prisma.$transaction(async (tx) => {
+      const paymentId = randomUUID();
+      const paymentDate = new Date(dto.paymentDate);
+      const order = ap.purchaseReceipt.purchaseOrder;
+      const moved = await this.treasury.record(tx, tenantId, {
+        direction: 'OUT',
+        amount: dto.amount,
+        paymentMethod: dto.paymentMethod,
+        branchId: order?.branchId,
+        accountId: dto.financialAccountId,
+        date: paymentDate,
+        sourceType: 'SUPPLIER_PAYMENT',
+        sourceId: paymentId,
+        reference: dto.reference,
+        description: `Pago a ${ap.supplier.name}`,
+        userId,
+      });
       await this.supplierPaymentsRepository.create(
         {
+          id: paymentId,
           tenantId,
           accountsPayableId: apId,
           amount: dto.amount,
           paymentMethod: dto.paymentMethod,
-          paymentDate: new Date(dto.paymentDate),
+          paymentDate,
           reference: dto.reference,
           notes: dto.notes,
           createdById: userId,
+          financialAccountId: moved?.accountId ?? null,
         },
         tx,
       );

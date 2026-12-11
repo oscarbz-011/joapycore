@@ -84,6 +84,8 @@ export class PurchaseOrdersRepository implements PurchaseOrderPdf {
         id: true,
         status: true,
         advanceAmount: true,
+        branchId: true,
+        orderNumber: true,
         items: { select: { quantity: true, unitCost: true } },
       },
     });

@@ -17,6 +17,13 @@ function makeAP(overrides = {}) {
     status: 'PENDING' as const,
     dueDate: null,
     supplier: { id: 'supplier-1', name: 'Importadora ABC' },
+    purchaseReceipt: {
+      purchaseOrder: {
+        id: 'po-1',
+        orderNumber: 'OC-26-0001',
+        branchId: 'branch-1',
+      },
+    },
     supplierPayments: [],
     ...overrides,
   };
@@ -35,6 +42,7 @@ describe('PayablesService', () => {
   };
   let supplierPaymentsRepository: { create: jest.Mock };
   let eventEmitter: { emit: jest.Mock };
+  let treasury: { record: jest.Mock };
   let prisma: { $transaction: jest.Mock };
 
   beforeEach(() => {
@@ -49,6 +57,7 @@ describe('PayablesService', () => {
       create: jest.fn().mockResolvedValue({ id: 'sp-1' }),
     };
     eventEmitter = { emit: jest.fn() };
+    treasury = { record: jest.fn().mockResolvedValue(null) };
 
     const tx = {};
     prisma = {
@@ -60,6 +69,7 @@ describe('PayablesService', () => {
       apRepository as any,
       supplierPaymentsRepository as any,
       eventEmitter as any,
+      treasury,
     );
   });
 
@@ -99,6 +109,54 @@ describe('PayablesService', () => {
   // ── registerPayment ────────────────────────────────────────────────────────
 
   describe('registerPayment', () => {
+    it('takes the payment out of Treasury and keeps the account on it', async () => {
+      apRepository.findById.mockResolvedValue(makeAP());
+      treasury.record.mockResolvedValue({
+        accountId: 'acc-bank',
+        movementId: 'mov-1',
+      });
+
+      await service.registerPayment(
+        'tenant-1',
+        'ap-1',
+        { ...baseDto, financialAccountId: 'acc-bank' },
+        'user-1',
+      );
+
+      const [, tenantId, entry] = treasury.record.mock.calls[0];
+      expect(tenantId).toBe('tenant-1');
+      expect(entry).toEqual(
+        expect.objectContaining({
+          direction: 'OUT',
+          amount: 1_000_000,
+          branchId: 'branch-1',
+          accountId: 'acc-bank',
+          sourceType: 'SUPPLIER_PAYMENT',
+          description: 'Pago a Importadora ABC',
+        }),
+      );
+      expect(supplierPaymentsRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: entry.sourceId,
+          financialAccountId: 'acc-bank',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('does not pay when Treasury refuses', async () => {
+      apRepository.findById.mockResolvedValue(makeAP());
+      treasury.record.mockRejectedValue(
+        new UnprocessableEntityException('No hay una cuenta de Tesorería'),
+      );
+
+      await expect(
+        service.registerPayment('tenant-1', 'ap-1', baseDto),
+      ).rejects.toThrow('No hay una cuenta de Tesorería');
+      expect(supplierPaymentsRepository.create).not.toHaveBeenCalled();
+      expect(apRepository.incrementPaid).not.toHaveBeenCalled();
+    });
+
     it('throws UnprocessableEntityException when AP is already PAID', async () => {
       apRepository.findById.mockResolvedValue(makeAP({ status: 'PAID' }));
 

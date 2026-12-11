@@ -9,6 +9,8 @@ function makeOrder(overrides = {}) {
     id: 'po-1',
     status: 'PENDING',
     advanceAmount: 300_000,
+    branchId: 'branch-1',
+    orderNumber: 'OC-26-0001',
     // Total de la orden: 10 × 100.000 = 1.000.000
     items: [{ quantity: 10, unitCost: 100_000 }],
     ...overrides,
@@ -33,6 +35,7 @@ describe('PurchaseOrderAdvancesService', () => {
   };
   let payments: { create: jest.Mock };
   let eventEmitter: { emit: jest.Mock };
+  let treasury: { record: jest.Mock };
   const tx = { tx: true };
 
   beforeEach(() => {
@@ -45,11 +48,17 @@ describe('PurchaseOrderAdvancesService', () => {
     };
     payments = { create: jest.fn() };
     eventEmitter = { emit: jest.fn() };
+    treasury = {
+      record: jest
+        .fn()
+        .mockResolvedValue({ accountId: 'acc-bank', movementId: 'mov-1' }),
+    };
     service = new PurchaseOrderAdvancesService(
       { $transaction: jest.fn((cb) => cb(tx)) } as never,
       orders as never,
       payments as never,
       eventEmitter as never,
+      treasury,
     );
   });
 
@@ -93,8 +102,20 @@ describe('PurchaseOrderAdvancesService', () => {
         'po-1',
         tx,
       );
+      const [txArg, tenantId, entry] = treasury.record.mock.calls[0];
+      expect([txArg, tenantId]).toEqual([tx, 'tenant-1']);
+      expect(entry).toEqual(
+        expect.objectContaining({
+          direction: 'OUT',
+          amount: 300_000,
+          branchId: 'branch-1',
+          sourceType: 'SUPPLIER_PAYMENT',
+          description: 'Anticipo de la orden OC-26-0001',
+        }),
+      );
       expect(payments.create).toHaveBeenCalledWith(
         {
+          id: entry.sourceId,
           tenantId: 'tenant-1',
           purchaseOrderId: 'po-1',
           kind: 'ADVANCE',
@@ -104,6 +125,7 @@ describe('PurchaseOrderAdvancesService', () => {
           reference: 'TRF-123',
           notes: undefined,
           createdById: 'user-1',
+          financialAccountId: 'acc-bank',
         },
         tx,
       );
@@ -189,6 +211,14 @@ describe('PurchaseOrderAdvancesService', () => {
           amount: 300_000,
         }),
         tx,
+      );
+      expect(treasury.record).toHaveBeenCalledWith(
+        tx,
+        'tenant-1',
+        expect.objectContaining({
+          direction: 'IN',
+          description: 'Devolución del anticipo de la orden OC-26-0001',
+        }),
       );
     });
 
