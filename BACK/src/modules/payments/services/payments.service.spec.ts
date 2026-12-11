@@ -84,7 +84,7 @@ describe('PaymentsService', () => {
       paymentRecordsRepository as any,
       eventEmitter as any,
       new PaymentSourcesRepository(prisma as any),
-      treasury,
+      treasury as never,
     );
   });
 

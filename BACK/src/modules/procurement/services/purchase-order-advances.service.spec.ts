@@ -58,7 +58,7 @@ describe('PurchaseOrderAdvancesService', () => {
       orders as never,
       payments as never,
       eventEmitter as never,
-      treasury,
+      treasury as never,
     );
   });
 

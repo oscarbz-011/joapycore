@@ -271,7 +271,7 @@ describe('SaleOrdersService', () => {
       new SalesSourcesRepository(prisma as any),
       new CustomersRepository(prisma as any),
       tenantModules as any,
-      treasury,
+      treasury as never,
     );
     // approveCredit y collectPayment transicionan dentro de la transacción:
     // mismo mock para no duplicar los setups existentes.

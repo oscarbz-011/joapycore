@@ -53,4 +53,14 @@ export interface TreasuryLedger {
     tenantId: string,
     entry: LedgerEntry,
   ): Promise<RecordedMovement | null>;
+
+  /**
+   * Para asignar la caja de una terminal del POS: tiene que ser de efectivo,
+   * estar activa, en la moneda base y ser de esa sucursal o de ninguna.
+   */
+  assertTillAccount(
+    tenantId: string,
+    accountId: string,
+    branchId: string,
+  ): Promise<void>;
 }

@@ -77,7 +77,7 @@ describe('PayrollService', () => {
       payrollRepository as any,
       employeesRepository as any,
       { $transaction: jest.fn((cb) => cb(tx)) } as any,
-      treasury,
+      treasury as never,
     );
   });
 

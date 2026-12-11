@@ -140,7 +140,7 @@ describe('CreditNotesService', () => {
       receivables as any,
       loanCredits as any,
       stockLedger as any,
-      treasury,
+      treasury as never,
     );
   });
 

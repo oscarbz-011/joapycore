@@ -69,7 +69,7 @@ describe('PayablesService', () => {
       apRepository as any,
       supplierPaymentsRepository as any,
       eventEmitter as any,
-      treasury,
+      treasury as never,
     );
   });
 

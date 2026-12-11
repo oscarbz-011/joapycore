@@ -1,4 +1,7 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { PosTerminalsService } from './pos-terminals.service';
 
 function makeTerminal(overrides: Record<string, unknown> = {}) {
@@ -28,6 +31,7 @@ describe('PosTerminalsService', () => {
   let repo: { findById: jest.Mock; update: jest.Mock };
   let billing: { findSeries: jest.Mock };
   let files: { getById: jest.Mock };
+  let treasury: { record: jest.Mock; assertTillAccount: jest.Mock };
   let service: PosTerminalsService;
 
   beforeEach(() => {
@@ -37,10 +41,58 @@ describe('PosTerminalsService', () => {
     };
     billing = { findSeries: jest.fn().mockResolvedValue(SERIES) };
     files = { getById: jest.fn().mockResolvedValue({ id: 'file-1' }) };
+    treasury = {
+      record: jest.fn(),
+      assertTillAccount: jest.fn().mockResolvedValue(undefined),
+    };
     service = new PosTerminalsService(
       repo as any,
       billing as any,
       files as any,
+      treasury,
+    );
+  });
+
+  it('links the terminal to a till account of its branch', async () => {
+    await service.update('tenant-1', 'terminal-1', {
+      financialAccountId: 'acc-till',
+    });
+
+    expect(treasury.assertTillAccount).toHaveBeenCalledWith(
+      'tenant-1',
+      'acc-till',
+      'branch-1',
+    );
+    expect(repo.update).toHaveBeenCalledWith(
+      'tenant-1',
+      'terminal-1',
+      expect.objectContaining({ financialAccountId: 'acc-till' }),
+    );
+  });
+
+  it('does not link an account Treasury refuses', async () => {
+    treasury.assertTillAccount.mockRejectedValue(
+      new UnprocessableEntityException('La cuenta es de otra sucursal'),
+    );
+
+    await expect(
+      service.update('tenant-1', 'terminal-1', {
+        financialAccountId: 'acc-other',
+      }),
+    ).rejects.toThrow('La cuenta es de otra sucursal');
+    expect(repo.update).not.toHaveBeenCalled();
+  });
+
+  it('unlinks the account without asking Treasury', async () => {
+    await service.update('tenant-1', 'terminal-1', {
+      financialAccountId: null,
+    });
+
+    expect(treasury.assertTillAccount).not.toHaveBeenCalled();
+    expect(repo.update).toHaveBeenCalledWith(
+      'tenant-1',
+      'terminal-1',
+      expect.objectContaining({ financialAccountId: null }),
     );
   });
 

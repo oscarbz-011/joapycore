@@ -64,6 +64,33 @@ export class TreasuryLedgerService implements TreasuryLedger {
     return { accountId, movementId: movement.id };
   }
 
+  async assertTillAccount(
+    tenantId: string,
+    accountId: string,
+    branchId: string,
+  ): Promise<void> {
+    const account = await this.accounts.findById(tenantId, accountId);
+    if (!account?.isActive) {
+      throw new UnprocessableEntityException(
+        'La cuenta de Tesorería elegida no existe o está inactiva',
+      );
+    }
+    if (account.type !== 'CASH') {
+      throw new UnprocessableEntityException(
+        'La caja de la terminal tiene que ser una cuenta de efectivo',
+      );
+    }
+    if (account.branchId && account.branchId !== branchId) {
+      throw new UnprocessableEntityException('La cuenta es de otra sucursal');
+    }
+    const base = await this.sources.baseCurrency(tenantId);
+    if (account.currency !== base) {
+      throw new UnprocessableEntityException(
+        `La cuenta ${account.name} es en ${account.currency}; la caja cobra en ${base}`,
+      );
+    }
+  }
+
   /** El movimiento y su efecto en el saldo, siempre juntos. */
   async post(
     tx: Prisma.TransactionClient,

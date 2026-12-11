@@ -11,6 +11,7 @@ export interface UpdatePosTerminalData {
   name?: string;
   isActive?: boolean;
   invoiceSeriesId?: string | null;
+  financialAccountId?: string | null;
   printFormat?: PosPrintFormat;
   thermalPaperReportFileId?: string | null;
   thermalPaperConservation?: string | null;

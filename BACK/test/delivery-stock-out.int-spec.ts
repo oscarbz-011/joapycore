@@ -68,7 +68,10 @@ describe('Entrega → descuento de stock (PostgreSQL)', () => {
       new SalesSourcesRepository(prisma),
       new CustomersRepository(prisma),
       tenantModules,
-      { record: () => Promise.resolve(null) },
+      {
+        record: () => Promise.resolve(null),
+        assertTillAccount: () => Promise.resolve(),
+      },
     );
     notes = new DeliveryNotesService(
       new DeliveryNotesRepository(prisma),

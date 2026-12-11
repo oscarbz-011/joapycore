@@ -148,6 +148,49 @@ describe('TreasuryLedgerService', () => {
     ).rejects.toThrow('es en USD');
   });
 
+  describe('assertTillAccount', () => {
+    const till = (over: Record<string, unknown> = {}) =>
+      account({ type: 'CASH', branchId: 'br-1', ...over });
+
+    it('accepts a cash account of the branch or of no branch', async () => {
+      await expect(
+        setup({ accounts: { 'acc-1': till() } }).ledger.assertTillAccount(
+          't-1',
+          'acc-1',
+          'br-1',
+        ),
+      ).resolves.toBeUndefined();
+      await expect(
+        setup({
+          accounts: { 'acc-1': till({ branchId: null }) },
+        }).ledger.assertTillAccount('t-1', 'acc-1', 'br-1'),
+      ).resolves.toBeUndefined();
+    });
+
+    it('rejects a bank account, one of another branch, inactive or missing', async () => {
+      const check = (acc: ReturnType<typeof account> | null) =>
+        setup({ accounts: { 'acc-1': acc } }).ledger.assertTillAccount(
+          't-1',
+          'acc-1',
+          'br-1',
+        );
+
+      await expect(check(till({ type: 'BANK' }))).rejects.toThrow(
+        'cuenta de efectivo',
+      );
+      await expect(check(till({ branchId: 'br-2' }))).rejects.toThrow(
+        'otra sucursal',
+      );
+      await expect(check(till({ isActive: false }))).rejects.toThrow(
+        'no existe o está inactiva',
+      );
+      await expect(check(null)).rejects.toThrow('no existe o está inactiva');
+      await expect(check(till({ currency: 'USD' }))).rejects.toThrow(
+        'es en USD',
+      );
+    });
+  });
+
   it('ignores a zero amount', async () => {
     const { ledger, movements } = setup({ accounts: { 'acc-1': account() } });
 
