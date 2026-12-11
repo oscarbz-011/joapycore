@@ -92,12 +92,17 @@ export class LeavesService {
 
   async request(tenantId: string, dto: CreateLeaveDto, userId?: string) {
     const employee = await this.getEmployee(tenantId, dto.employeeId);
-    if (!employee.isActive || employee.terminationDate) {
+    if (!employee.isActive) {
       throw new UnprocessableEntityException('El empleado está dado de baja');
     }
 
     const startDate = toCalendarDay(dto.startDate);
     const endDate = toCalendarDay(dto.endDate);
+    if (employee.terminationDate && endDate > employee.terminationDate) {
+      throw new UnprocessableEntityException(
+        'La licencia termina después de la baja programada del empleado',
+      );
+    }
     if (endDate < startDate) {
       throw new UnprocessableEntityException(
         'La fecha de fin no puede ser anterior a la de inicio',

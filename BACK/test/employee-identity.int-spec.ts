@@ -132,6 +132,7 @@ describeAsApp('alta de empleado con datos de otra empresa (PostgreSQL)', () => {
   afterAll(async () => {
     const where = { tenantId: { in: [tenantA, tenantB] } };
     await prisma.accessRequest.deleteMany({ where });
+    await prisma.employmentPeriod.deleteMany({ where });
     await prisma.employee.deleteMany({ where });
     await prisma.userPermission.deleteMany({ where });
     await prisma.userRole.deleteMany({ where });

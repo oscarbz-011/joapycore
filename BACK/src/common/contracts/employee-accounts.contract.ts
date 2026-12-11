@@ -19,6 +19,7 @@ export interface EmployeeForAccess {
   isActive: boolean;
   userId: string | null;
   branchId: string | null;
+  positionId: string | null;
   position: string | null;
   area: string | null;
   branch: string | null;
@@ -30,11 +31,21 @@ export interface EmployeeAccounts {
     employeeIds: string[],
     tx?: Prisma.TransactionClient,
   ): Promise<EmployeeForAccess[]>;
-  /** false si el empleado ya tiene cuenta, fue dado de baja o no existe. */
+  /**
+   * Le asigna la cuenta. `replacing` es la que tiene hoy (null si ninguna):
+   * false si cambió mientras tanto, fue dado de baja o no existe.
+   */
   linkUser(
     tx: Prisma.TransactionClient,
     tenantId: string,
     employeeId: string,
     userId: string,
+    replacing: string | null,
   ): Promise<boolean>;
+  /** El legajo que ya usa esa cuenta, si hay uno. */
+  findByUser(tenantId: string, userId: string): Promise<{ id: string } | null>;
+  /** Las cuentas de quienes hoy trabajan en el mismo puesto. */
+  colleagueUserIds(tenantId: string, employeeId: string): Promise<string[]>;
+  /** Las cuentas que ya tienen legajo. */
+  linkedUserIds(tenantId: string): Promise<string[]>;
 }

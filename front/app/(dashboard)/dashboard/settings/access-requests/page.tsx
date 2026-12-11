@@ -9,7 +9,7 @@ import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
-import { ACCESS_STATUS_LABEL, employeeName, fullName } from '@/lib/access-requests';
+import { ACCESS_STATUS_LABEL, KIND_LABEL, employeeName, fullName } from '@/lib/access-requests';
 import {
   ACCESS_REQUESTS_PATH,
   accessRequestsApi,
@@ -22,6 +22,7 @@ import { useTableSort } from '@/lib/use-table-sort';
 
 const SORT = {
   employee: (r: AccessRequest) => employeeName(r),
+  kind: (r: AccessRequest) => KIND_LABEL[r.kind],
   position: (r: AccessRequest) => r.employee?.position ?? '',
   area: (r: AccessRequest) => r.employee?.area ?? '',
   branch: (r: AccessRequest) => r.employee?.branch ?? '',
@@ -65,7 +66,8 @@ export default function AccessRequestsPage() {
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Solicitudes de acceso</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Empleados que RRHH cargó y necesitan entrar al sistema. Vos les asignás el correo de la cuenta y elegís qué pueden hacer.
+            Empleados que RRHH cargó y necesitan entrar al sistema, los que cambiaron de puesto, área o sucursal, y los
+            avisos de baja. Vos elegís qué pueden hacer.
           </p>
         </div>
         <Select value={filter} onValueChange={(v) => v && setFilter(v as Filter)}>
@@ -106,6 +108,7 @@ export default function AccessRequestsPage() {
                 <thead className="border-b border-border bg-muted/30 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   <tr>
                     <SortableHeader label="Empleado" sortKey="employee" sort={sort} onSort={toggle} />
+                    <SortableHeader label="Tipo" sortKey="kind" sort={sort} onSort={toggle} />
                     <SortableHeader label="Puesto" sortKey="position" sort={sort} onSort={toggle} />
                     <SortableHeader label="Área" sortKey="area" sort={sort} onSort={toggle} />
                     <SortableHeader label="Sucursal" sortKey="branch" sort={sort} onSort={toggle} />
@@ -119,6 +122,7 @@ export default function AccessRequestsPage() {
                   {pagination.items.map((request) => (
                     <tr key={request.id}>
                       <td className="px-4 py-3 font-medium text-foreground">{employeeName(request)}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{KIND_LABEL[request.kind]}</td>
                       <td className="px-4 py-3 text-muted-foreground">{request.employee?.position ?? '—'}</td>
                       <td className="px-4 py-3 text-muted-foreground">{request.employee?.area ?? '—'}</td>
                       <td className="px-4 py-3 text-muted-foreground">{request.employee?.branch ?? '—'}</td>
@@ -135,7 +139,7 @@ export default function AccessRequestsPage() {
                           variant={request.status === 'PENDING' ? 'default' : 'outline'}
                           onClick={() => router.push(`${ACCESS_REQUESTS_PATH}/${request.id}`)}
                         >
-                          {request.status === 'PENDING' ? 'Resolver' : 'Ver'}
+                          {request.status !== 'PENDING' ? 'Ver' : request.kind === 'TERMINATION' ? 'Ver aviso' : 'Resolver'}
                         </Button>
                       </td>
                     </tr>

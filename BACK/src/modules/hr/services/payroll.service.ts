@@ -73,9 +73,8 @@ export class PayrollService {
     );
 
     const employees = await this.employeesRepository.findAll(tenantId);
-    const activeEmployees = employees.filter(
-      (e) => e.isActive && !e.terminationDate,
-    );
+    // Con baja programada sigue cobrando hasta su fecha.
+    const activeEmployees = employees.filter((e) => e.isActive);
 
     const record = await this.payrollRepository.createRecord({
       tenantId,

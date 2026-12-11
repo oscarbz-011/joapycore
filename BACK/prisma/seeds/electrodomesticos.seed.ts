@@ -230,7 +230,6 @@ export async function seedElectrodomesticos(prisma: PrismaClient) {
       position: posVendedor.id,
       area: areaVentas.id,
       salary: 3_800_000,
-      isCourier: false,
     },
     {
       firstName: 'José',
@@ -239,7 +238,6 @@ export async function seedElectrodomesticos(prisma: PrismaClient) {
       position: posCobrador.id,
       area: areaCobranzas.id,
       salary: 3_500_000,
-      isCourier: true,
     },
     {
       firstName: 'Claudia',
@@ -248,7 +246,6 @@ export async function seedElectrodomesticos(prisma: PrismaClient) {
       position: posAdmin.id,
       area: areaAdmin.id,
       salary: 4_200_000,
-      isCourier: false,
     },
   ];
   for (let i = 0; i < employees.length; i++) {
@@ -268,7 +265,6 @@ export async function seedElectrodomesticos(prisma: PrismaClient) {
         positionId: e.position,
         branchId: branch.id,
         baseSalary: e.salary,
-        isCourier: e.isCourier,
       },
     });
   }

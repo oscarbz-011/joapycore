@@ -11,6 +11,7 @@ import { PayrollRepository } from './repositories/payroll.repository';
 import { PositionsRepository } from './repositories/positions.repository';
 import { AreasService } from './services/areas.service';
 import { EmployeesService } from './services/employees.service';
+import { EmployeeTerminationsScheduler } from './services/employee-terminations.scheduler';
 import { LeavesService } from './services/leaves.service';
 import { PayrollService } from './services/payroll.service';
 import { PositionsService } from './services/positions.service';
@@ -32,6 +33,7 @@ import { PositionsService } from './services/positions.service';
     AreasService,
     PositionsService,
     EmployeesService,
+    EmployeeTerminationsScheduler,
     LeavesService,
     PayrollService,
   ],

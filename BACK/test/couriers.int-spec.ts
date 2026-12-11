@@ -19,14 +19,12 @@ describe('Couriers come from the user permissions (PostgreSQL)', () => {
     account = true,
     status = 'ACTIVE',
     isActive = true,
-    isCourier = false,
   }: {
     roleId?: string;
     extra?: boolean;
     account?: boolean;
     status?: 'ACTIVE' | 'INACTIVE';
     isActive?: boolean;
-    isCourier?: boolean;
   }) => {
     const user = account
       ? await prisma.user.create({
@@ -62,7 +60,6 @@ describe('Couriers come from the user permissions (PostgreSQL)', () => {
         hireDate: new Date('2026-12-01'),
         baseSalary: 1,
         isActive,
-        isCourier,
       },
     });
     return id;
@@ -103,6 +100,7 @@ describe('Couriers come from the user permissions (PostgreSQL)', () => {
 
   afterAll(async () => {
     const where = { tenantId };
+    await prisma.employmentPeriod.deleteMany({ where });
     await prisma.employee.deleteMany({ where });
     await prisma.userPermission.deleteMany({ where });
     await prisma.userRole.deleteMany({ where });
@@ -125,11 +123,8 @@ describe('Couriers come from the user permissions (PostgreSQL)', () => {
     }
   });
 
-  it('leaves out who does not have it, whatever the old mark said', async () => {
-    for (const options of [
-      { roleId: sellerRole, isCourier: true },
-      { account: false, isCourier: true },
-    ]) {
+  it('leaves out who does not have it', async () => {
+    for (const options of [{ roleId: sellerRole }, { account: false }]) {
       expect(await isCourier(await createEmployee(options))).toBe(false);
     }
   });
