@@ -52,7 +52,7 @@ describe('Product presentations (PostgreSQL)', () => {
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantId, otherTenantId] } },
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('stores the exact area of a board computed from its dimensions', async () => {

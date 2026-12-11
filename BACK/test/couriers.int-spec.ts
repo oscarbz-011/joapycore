@@ -110,7 +110,7 @@ describe('Couriers come from the user permissions (PostgreSQL)', () => {
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantId, otherTenantId] } },
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('takes who has the permission: by role, aside, or being the Owner', async () => {

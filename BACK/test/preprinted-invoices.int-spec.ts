@@ -101,7 +101,7 @@ describe('PreprintedInvoicesService (PostgreSQL)', () => {
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantId, otherTenantId].filter(Boolean) } },
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   const issuedOnSheet = (sequential: number) =>

@@ -62,7 +62,7 @@ describe('Cobro de cuotas de varias ventas de un cliente (PostgreSQL)', () => {
     await removeSales();
     await prisma.customer.deleteMany({ where: { tenantId } });
     await prisma.tenant.deleteMany({ where: { id: tenantId } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   /** Venta a crédito con sus cuotas de 100.000, la primera ya vencida. */

@@ -82,7 +82,7 @@ describe('períodos de empleo y reingreso (PostgreSQL)', () => {
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantA, tenantB] } },
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('opens, closes and reopens periods within the same file', async () => {

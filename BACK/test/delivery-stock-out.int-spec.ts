@@ -101,7 +101,7 @@ describe('Entrega → descuento de stock (PostgreSQL)', () => {
     await prisma.warehouse.deleteMany({ where });
     await prisma.tenantModule.deleteMany({ where });
     await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   async function seed(options: {

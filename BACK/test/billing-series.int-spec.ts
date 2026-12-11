@@ -64,7 +64,7 @@ describe('BillingSeriesService (PostgreSQL)', () => {
     await prisma.billingSeries.deleteMany({ where });
     await prisma.branch.deleteMany({ where });
     await prisma.tenant.deleteMany({ where: { id: { in: tenants } } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   afterEach(async () => {

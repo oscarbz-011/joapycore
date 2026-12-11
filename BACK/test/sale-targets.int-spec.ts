@@ -119,7 +119,7 @@ describe('SaleTargetsService (PostgreSQL)', () => {
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantA, tenantB] } },
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('counts paid, delivered, confirmed and invoiced sales, and nothing else', async () => {

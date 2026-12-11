@@ -67,7 +67,7 @@ describe('StockLedgerService.assertAvailable (PostgreSQL)', () => {
     if (tenantId) {
       await prisma.tenant.deleteMany({ where: { id: tenantId } });
     }
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   const sellOne = () =>

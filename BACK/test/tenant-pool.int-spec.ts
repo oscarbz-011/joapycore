@@ -12,7 +12,10 @@ describe('TenantPool', () => {
   });
   const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
-  afterAll(() => prisma.$disconnect());
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pool.end();
+  });
 
   const currentTenant = async () => {
     const [row] = await prisma.$queryRaw<{ tenant: string | null }[]>`

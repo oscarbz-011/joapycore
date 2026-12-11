@@ -168,7 +168,7 @@ describe('CreditNotesService (PostgreSQL)', () => {
     await prisma.customer.deleteMany({ where });
     await prisma.branch.deleteMany({ where });
     await prisma.tenant.deleteMany({ where: { id: { in: tenants } } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   /** Factura de contado emitida, con su cuenta por cobrar. */

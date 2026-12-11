@@ -45,7 +45,7 @@ describe('Supplier commercial terms (PostgreSQL)', () => {
       where: { tenantId: { in: tenantIds } },
     });
     await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('stores the discounts as ordered rows with their exact decimals', async () => {

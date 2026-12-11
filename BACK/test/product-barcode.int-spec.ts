@@ -40,7 +40,7 @@ describe('Product barcode (PostgreSQL)', () => {
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantId, otherTenantId] } },
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('refuses the same code twice in a company', async () => {

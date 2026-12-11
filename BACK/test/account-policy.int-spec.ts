@@ -148,7 +148,7 @@ describe('AccountPolicy (PostgreSQL)', () => {
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantId, otherTenantId] } },
     });
-    await prisma.$disconnect();
+    await prisma.onModuleDestroy();
   });
 
   it('does not let an administrator take over the Owner account', async () => {
