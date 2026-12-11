@@ -15,6 +15,7 @@ import { RequirePermission } from '@/components/require-permission';
 
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { salesChannelProductFilters } from '@/lib/product-catalog';
+import { findByBarcode, matchesProductSearch } from '@/lib/barcode';
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -354,6 +355,18 @@ function SaleScreen({ session }: { session: ActivePosSession }) {
   const rounding = cashRounding(total, paymentParts).toNumber();
   const toPay = amountToPay(total, paymentParts).toNumber();
 
+  function addByBarcode(code: string): boolean {
+    const product = findByBarcode(products, code);
+    if (!product) return false;
+    if (product.stock <= 0) {
+      setError(`${product.name} no tiene stock`);
+      return true;
+    }
+    setError('');
+    addProduct(product);
+    return true;
+  }
+
   function addProduct(product: ProductWithStock) {
     setCart((c) => {
       const existing = !product.isSerialized
@@ -493,14 +506,13 @@ function SaleScreen({ session }: { session: ActivePosSession }) {
               items={products.filter((p) => p.stock > 0)}
               value=""
               onChange={(_, product) => product && addProduct(product)}
+              onEnter={addByBarcode}
+              stayOpen
               getKey={(p) => p.id}
               getLabel={(p) => p.name}
               getDescription={(p) => `${money(p.salePrice ?? 0)} · Stock: ${formatQty(p.stock)}`}
-              filterFn={(p, q) =>
-                p.name.toLowerCase().includes(q.toLowerCase()) ||
-                (p.model ?? '').toLowerCase().includes(q.toLowerCase())
-              }
-              placeholder="Buscar producto por nombre o modelo..."
+              filterFn={matchesProductSearch}
+              placeholder="Buscar por nombre o modelo, o leer el código de barras..."
               emptyMessage="Sin productos con stock"
             />
           </div>

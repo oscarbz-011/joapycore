@@ -100,6 +100,8 @@ model Product {
   model                  String?
   name                   String
   description            String?
+  // Único en la empresa: el lector de la caja agrega el producto con él.
+  barcode                String?
   // Texto de búsqueda: en minúsculas y sin acentos. Lo calcula la base
   // (columna generada con unaccent, ver la migración); la aplicación solo
   // lo lee. Es null en una base creada sin migraciones (`db push`).
@@ -160,6 +162,7 @@ model Product {
   supplierCatalogItems SupplierCatalogItem[]
   presentations        ProductPresentation[]
 
+  @@unique([tenantId, barcode])
   @@index([tenantId, status])
   @@index([categoryId])
   @@index([brandId])

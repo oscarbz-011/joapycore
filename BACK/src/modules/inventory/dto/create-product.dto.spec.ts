@@ -32,3 +32,40 @@ describe('product unit of measure', () => {
     },
   );
 });
+
+describe('product barcode', () => {
+  const parse = (
+    dto: typeof CreateProductDto | typeof UpdateProductDto,
+    barcode: unknown,
+  ) => {
+    const instance = plainToInstance<
+      CreateProductDto | UpdateProductDto,
+      object
+    >(dto, { name: 'Gaseosa 500 ml', isSerialized: false, barcode });
+    const errors = validateSync(instance).filter(
+      (error) => error.property === 'barcode',
+    );
+    return { barcode: instance.barcode, errors };
+  };
+
+  it.each([CreateProductDto, UpdateProductDto])(
+    '%p trims the code and treats an empty one as none',
+    (dto) => {
+      expect(parse(dto, ' 7840058000163 ')).toEqual({
+        barcode: '7840058000163',
+        errors: [],
+      });
+      expect(parse(dto, '   ')).toEqual({ barcode: null, errors: [] });
+    },
+  );
+
+  it.each([CreateProductDto, UpdateProductDto])(
+    '%p rejects a code with spaces inside',
+    (dto) => {
+      const [error] = parse(dto, '784 0058').errors;
+      expect(Object.values(error?.constraints ?? {})).toContain(
+        'El código de barras no lleva espacios',
+      );
+    },
+  );
+});

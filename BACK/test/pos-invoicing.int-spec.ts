@@ -19,6 +19,9 @@ import { InvoicesRepository } from '../src/modules/billing/repositories/invoices
 import { BillingSeriesService } from '../src/modules/billing/services/billing-series.service';
 import { PosInvoicingService } from '../src/modules/billing/services/pos-invoicing.service';
 
+// La impresión propia lleva la actividad económica del emisor.
+const ACTIVITY = [{ codigo: '47190', descripcion: 'Comercio al por menor' }];
+
 describe('PosInvoicingService (PostgreSQL)', () => {
   let prisma: PrismaService;
   let service: PosInvoicingService;
@@ -48,12 +51,16 @@ describe('PosInvoicingService (PostgreSQL)', () => {
       data: {
         name: `TEST pos ${randomUUID()}`,
         razonSocial: 'Mi Empresa S.A.',
+        actividadesEconomicas: ACTIVITY,
       },
       select: { id: true },
     });
     tenantId = tenant.id;
     const other = await prisma.tenant.create({
-      data: { name: `TEST pos ${randomUUID()}` },
+      data: {
+        name: `TEST pos ${randomUUID()}`,
+        actividadesEconomicas: ACTIVITY,
+      },
       select: { id: true },
     });
     otherTenantId = other.id;

@@ -57,6 +57,7 @@ describe('catalogProductFormFrom', () => {
       catalogProductFormFrom(item({ price: 120_000, conversionFactor: 12 })),
     ).toEqual({
       name: 'ABRIDOR DE VINHO SMARTFY AV01B 10W BLACK',
+      barcode: '',
       categoryId: '',
       brandId: '',
       unitCode: 77,
@@ -111,6 +112,16 @@ describe('toCatalogProductPayload', () => {
       isPurchasable: true,
       sellOnFirstReceipt: true,
     });
+  });
+
+  it('keeps the barcode the supplier informed', () => {
+    const payload = toCatalogProductPayload({
+      ...catalogProductFormFrom(item({ barcode: '7891234567895' })),
+      categoryId: 'cat-1',
+      salePrice: 80_000,
+    });
+
+    expect(payload.barcode).toBe('7891234567895');
   });
 
   it('leaves the brand out when none was chosen', () => {

@@ -12,7 +12,13 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { BillingSeriesRepository } from '../src/modules/billing/repositories/billing-series.repository';
 import { BillingSourcesRepository } from '../src/modules/billing/repositories/billing-sources.repository';
-import { BillingSeriesService } from '../src/modules/billing/services/billing-series.service';
+import {
+  BillingSeriesService,
+  MISSING_ACTIVITY,
+} from '../src/modules/billing/services/billing-series.service';
+
+// La impresión propia lleva la actividad económica del emisor.
+const ACTIVITY = [{ codigo: '47190', descripcion: 'Comercio al por menor' }];
 
 describe('BillingSeriesService (PostgreSQL)', () => {
   let prisma: PrismaService;
@@ -33,7 +39,10 @@ describe('BillingSeriesService (PostgreSQL)', () => {
     );
     const createTenant = async () => {
       const tenant = await prisma.tenant.create({
-        data: { name: `TEST series ${randomUUID()}` },
+        data: {
+          name: `TEST series ${randomUUID()}`,
+          actividadesEconomicas: ACTIVITY,
+        },
         select: { id: true },
       });
       const branch = await prisma.branch.create({
@@ -118,6 +127,35 @@ describe('BillingSeriesService (PostgreSQL)', () => {
       where: { id: series.id },
     });
     expect(stored.nextNumber).toBe(2);
+  });
+
+  it('does not spend a number while the company has no economic activity', async () => {
+    const series = await createSeries();
+    await prisma.tenant.update({
+      where: { id: tenantId },
+      data: { actividadesEconomicas: [] },
+    });
+    try {
+      await expect(
+        prisma.$transaction((tx) =>
+          service.numberForIssue(tenantId, { branchId, at }, tx),
+        ),
+      ).rejects.toThrow(MISSING_ACTIVITY);
+      await expect(
+        prisma.$transaction((tx) =>
+          service.numberForAutomatic(tenantId, branchId, at, tx),
+        ),
+      ).resolves.toBeNull();
+      const stored = await prisma.billingSeries.findUniqueOrThrow({
+        where: { id: series.id },
+      });
+      expect(stored.nextNumber).toBe(1);
+    } finally {
+      await prisma.tenant.update({
+        where: { id: tenantId },
+        data: { actividadesEconomicas: ACTIVITY },
+      });
+    }
   });
 
   it('rolls back the number when the issuance transaction fails', async () => {

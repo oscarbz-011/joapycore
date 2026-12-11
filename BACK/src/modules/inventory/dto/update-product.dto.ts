@@ -1,4 +1,6 @@
 import { UNIT_CODES } from '../../../common/units/units-of-measure';
+import { Transform } from 'class-transformer';
+import { barcodeValue } from './barcode';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayUnique,
@@ -11,6 +13,8 @@ import {
   IsPositive,
   IsString,
   IsUUID,
+  Matches,
+  MaxLength,
   Min,
 } from 'class-validator';
 import {
@@ -35,6 +39,17 @@ export class UpdateProductDto {
   @IsOptional()
   @IsString()
   model?: string;
+
+  @ApiPropertyOptional({
+    description: 'Código de barras; vacío o null lo borra',
+    nullable: true,
+  })
+  @IsOptional()
+  @Transform(barcodeValue)
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^\S+$/, { message: 'El código de barras no lleva espacios' })
+  barcode?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

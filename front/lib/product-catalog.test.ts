@@ -11,6 +11,7 @@ function product(id: string, status: ProductStatus): Product {
     id,
     name: `Producto ${id}`,
     model: null,
+    barcode: null,
     description: null,
     isSerialized: false,
     usesLots: false,

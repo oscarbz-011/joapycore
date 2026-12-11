@@ -6,7 +6,11 @@ import {
 import { Prisma } from '@prisma/client';
 import type { PrismaClientOrTx } from '../../../prisma/types';
 import { DEFAULT_PREPRINTED_LAYOUT } from '../utils/preprinted-layout';
-import { BillingSeriesService, seriesProblem } from './billing-series.service';
+import {
+  BillingSeriesService,
+  MISSING_ACTIVITY,
+  seriesProblem,
+} from './billing-series.service';
 
 const ISSUE_DAY = new Date('2026-06-15T15:00:00.000Z');
 const tx = { marker: 'tx' } as unknown as PrismaClientOrTx;
@@ -94,7 +98,7 @@ describe('BillingSeriesService', () => {
     advanceSuggestedNumber: jest.Mock;
     isNumberUsed: jest.Mock;
   };
-  let sources: { findBranch: jest.Mock };
+  let sources: { findBranch: jest.Mock; findTenantActivities: jest.Mock };
   let service: BillingSeriesService;
 
   beforeEach(() => {
@@ -114,6 +118,9 @@ describe('BillingSeriesService', () => {
       findBranch: jest
         .fn()
         .mockResolvedValue({ id: 'branch-1', name: 'Central' }),
+      findTenantActivities: jest
+        .fn()
+        .mockResolvedValue([{ codigo: '47190', descripcion: 'Comercio' }]),
     };
     service = new BillingSeriesService(repo as any, sources as any);
   });
@@ -376,6 +383,64 @@ describe('BillingSeriesService', () => {
       expect(repo.findById).toHaveBeenCalledWith('tenant-1', 'foreign', tx);
     });
 
+    describe('actividad económica de la empresa', () => {
+      it('blocks a self-printed series when the company has none', async () => {
+        sources.findTenantActivities.mockResolvedValue([]);
+        repo.findActiveForBranch.mockResolvedValue([makeSeries()]);
+
+        await expect(
+          service.numberForIssue('tenant-1', params, tx),
+        ).rejects.toThrow(MISSING_ACTIVITY);
+        expect(sources.findTenantActivities).toHaveBeenCalledWith(
+          'tenant-1',
+          tx,
+        );
+        expect(repo.claimNextNumber).not.toHaveBeenCalled();
+      });
+
+      it('ignores activities without a description', async () => {
+        sources.findTenantActivities.mockResolvedValue([
+          { codigo: '47190', descripcion: '  ' },
+        ]);
+        repo.findActiveForBranch.mockResolvedValue([makeSeries()]);
+
+        await expect(
+          service.numberForIssue('tenant-1', params, tx),
+        ).rejects.toThrow(MISSING_ACTIVITY);
+      });
+
+      it('lets a talonario through: the printer already printed it', async () => {
+        sources.findTenantActivities.mockResolvedValue(null);
+        repo.findActiveForBranch.mockResolvedValue([
+          makeSeries({ modality: 'PREPRINTED' }),
+        ]);
+
+        const numbering = await service.numberForIssue(
+          'tenant-1',
+          { ...params, documentNumber: 42 },
+          tx,
+        );
+
+        expect(numbering.sequential).toBe(42);
+      });
+
+      it('explains it among the issue options of the branch', async () => {
+        sources.findTenantActivities.mockResolvedValue([]);
+        repo.findActiveForBranch.mockResolvedValue([
+          makeSeries(),
+          makeSeries({ id: 'talonario', modality: 'PREPRINTED' }),
+        ]);
+
+        const options = await service.findIssueOptions(
+          'tenant-1',
+          'branch-1',
+          ISSUE_DAY,
+        );
+
+        expect(options.map((o) => o.problem)).toEqual([MISSING_ACTIVITY, null]);
+      });
+    });
+
     it('reports an exhausted range', async () => {
       repo.findActiveForBranch.mockResolvedValue([makeSeries()]);
       repo.claimNextNumber.mockResolvedValue(null);
@@ -461,6 +526,16 @@ describe('BillingSeriesService', () => {
       repo.findActiveForBranch.mockResolvedValue([
         makeSeries({ modality: 'PREPRINTED' }),
       ]);
+
+      await expect(
+        service.numberForAutomatic('tenant-1', 'branch-1', ISSUE_DAY, tx),
+      ).resolves.toBeNull();
+      expect(repo.claimNextNumber).not.toHaveBeenCalled();
+    });
+
+    it('leaves the invoice unnumbered when the company has no activity', async () => {
+      sources.findTenantActivities.mockResolvedValue([]);
+      repo.findActiveForBranch.mockResolvedValue([makeSeries()]);
 
       await expect(
         service.numberForAutomatic('tenant-1', 'branch-1', ISSUE_DAY, tx),

@@ -21,7 +21,7 @@ import { buildFiscalReceipt } from '../utils/fiscal-receipt.util';
 import { toInvoiceItem } from '../utils/invoice-items.util';
 import { cashRounding } from '../../../common/money/cash-rounding';
 import { sumMoney } from '../../../common/money/money';
-import { BillingSeriesService, seriesProblem } from './billing-series.service';
+import { BillingSeriesService } from './billing-series.service';
 
 @Injectable()
 export class PosInvoicingService implements BillingGateway {
@@ -54,7 +54,11 @@ export class PosInvoicingService implements BillingGateway {
       rangeTo: series.rangeTo,
       nextNumber: series.nextNumber,
       isInvoiceSeries: series.documentType === BillingDocumentType.INVOICE,
-      problem: seriesProblem(series, new Date()),
+      problem: await this.seriesService.issueProblem(
+        tenantId,
+        series,
+        new Date(),
+      ),
     };
   }
 
@@ -135,13 +139,35 @@ export class PosInvoicingService implements BillingGateway {
     void this.generatePdf(tenantId, invoiceId);
   }
 
-  async recordFormPrint(tenantId: string, invoiceId: string): Promise<void> {
+  async recordFormPrint(
+    tenantId: string,
+    invoiceId: string,
+    userId?: string,
+  ): Promise<void> {
     await this.invoicesRepository.recordFormPrint(
       tenantId,
       invoiceId,
       new Date(),
     );
-    await this.events.record({ tenantId, invoiceId, type: 'FORM_PRINTED' });
+    await this.events.record({
+      tenantId,
+      invoiceId,
+      type: 'FORM_PRINTED',
+      userId,
+    });
+  }
+
+  async recordReprint(
+    tenantId: string,
+    invoiceId: string,
+    userId?: string,
+  ): Promise<void> {
+    await this.events.record({
+      tenantId,
+      invoiceId,
+      type: 'REPRINTED',
+      userId,
+    });
   }
 
   async findReceiptBySaleOrder(

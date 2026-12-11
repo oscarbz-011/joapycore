@@ -153,7 +153,18 @@ export interface BillingGateway {
   requestPdf(tenantId: string, invoiceId: string): void;
 
   /** Registra una impresión sobre la hoja de un talonario de imprenta. */
-  recordFormPrint(tenantId: string, invoiceId: string): Promise<void>;
+  recordFormPrint(
+    tenantId: string,
+    invoiceId: string,
+    userId?: string,
+  ): Promise<void>;
+
+  /** Deja en el historial de la factura que se imprimió una copia. */
+  recordReprint(
+    tenantId: string,
+    invoiceId: string,
+    userId?: string,
+  ): Promise<void>;
 
   findReceiptBySaleOrder(
     tenantId: string,

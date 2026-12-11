@@ -59,6 +59,7 @@ export interface Product {
   id: string;
   name: string;
   model: string | null;
+  barcode: string | null;
   description: string | null;
   isSerialized: boolean;
   usesLots: boolean;
@@ -114,6 +115,8 @@ export interface CreateProductPayload {
   brandId?: string;
   name: string;
   model?: string;
+  // Vacío o null lo borra.
+  barcode?: string | null;
   description?: string;
   isSerialized: boolean;
   usesLots?: boolean;

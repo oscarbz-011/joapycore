@@ -648,7 +648,10 @@ export default function TenantPage() {
                 )}
               </div>
               {actividades.length === 0 ? (
-                <p className="text-xs text-muted-foreground/60">Sin actividades cargadas.</p>
+                <p className="text-xs text-muted-foreground">
+                  Sin actividades cargadas. Hace falta al menos una para emitir facturas, notas de crédito y notas de remisión
+                  de impresión propia: el sistema la imprime en el documento.
+                </p>
               ) : (
                 <div className="space-y-2">
                   {actividades.map((act, i) => (

@@ -28,6 +28,9 @@ import { StockSourcesRepository } from '../src/modules/inventory/repositories/st
 import { StockLedgerService } from '../src/modules/inventory/services/stock-ledger.service';
 import { createOutbox } from './support/outbox';
 
+// La impresión propia lleva la actividad económica del emisor.
+const ACTIVITY = [{ codigo: '47190', descripcion: 'Comercio al por menor' }];
+
 const TODAY = startOfBusinessDay().toISOString().slice(0, 10);
 
 const transport = {
@@ -93,7 +96,12 @@ describe('RemissionNotesService (PostgreSQL)', () => {
     const tenant = (name: string) =>
       prisma.tenant
         .create({
-          data: { name, razonSocial: 'Electro SA', ruc: '80000001-1' },
+          data: {
+            name,
+            razonSocial: 'Electro SA',
+            ruc: '80000001-1',
+            actividadesEconomicas: ACTIVITY,
+          },
           select: { id: true },
         })
         .then((t) => t.id);
