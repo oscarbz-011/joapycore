@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CreditableInvoiceItem, CreditNote } from './api/billing';
 import {
+  BILLING_EVENT_LABELS,
   billingEventDetail,
   canCreditInvoice,
   canVoidInvoice,
@@ -77,6 +78,10 @@ describe('credit note labels', () => {
     [{ type: 'ISSUED', detail: null }, ''],
   ])('describes event %j', (event, text) => {
     expect(billingEventDetail(event as never)).toBe(text);
+  });
+
+  it('shows a reprint from the cash register as a copy', () => {
+    expect(BILLING_EVENT_LABELS.REPRINTED).toBe('Reimpresa (copia)');
   });
 });
 

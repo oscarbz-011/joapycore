@@ -307,6 +307,7 @@ export default function ProductDetailPage() {
               setEditForm({
                 name: product.name,
                 model: product.model ?? undefined,
+                barcode: product.barcode ?? '',
                 description: product.description ?? undefined,
                 costPrice: product.costPrice ?? undefined,
                 salePrice: product.salePrice ?? undefined,
@@ -429,6 +430,16 @@ export default function ProductDetailPage() {
                   <Label>Modelo</Label>
                   <Input value={editForm.model ?? ''} onChange={(e) => setEditForm((f) => ({ ...f, model: e.target.value || undefined }))} />
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="product-barcode">Código de barras</Label>
+                  <Input
+                    id="product-barcode"
+                    value={editForm.barcode ?? ''}
+                    onChange={(e) => setEditForm((f) => ({ ...f, barcode: e.target.value }))}
+                    inputMode="numeric"
+                    autoComplete="off"
+                  />
+                </div>
               </div>
               <div className="space-y-1.5">
                 <Label>Descripción</Label>
@@ -547,6 +558,7 @@ export default function ProductDetailPage() {
               {[
                 { label: 'Nombre',      value: product.name },
                 { label: 'Modelo',      value: product.model ?? '—' },
+                { label: 'Código de barras', value: product.barcode ?? '—' },
                 { label: 'Descripción', value: product.description ?? '—' },
                 { label: 'Categoría',   value: product.category?.name ?? '—' },
                 { label: 'Marca',       value: product.brand?.name ?? '—' },
@@ -776,6 +788,7 @@ export default function ProductDetailPage() {
               setEditForm({
                 name: product.name,
                 model: product.model ?? undefined,
+                barcode: product.barcode ?? '',
                 description: product.description ?? undefined,
                 costPrice: product.costPrice ?? undefined,
                 salePrice: product.salePrice ?? undefined,

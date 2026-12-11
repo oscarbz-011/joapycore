@@ -178,7 +178,7 @@ type ProductForm = Omit<CreateProductPayload, 'costPrice' | 'salePrice'> & {
 };
 
 const EMPTY_FORM: ProductForm = {
-  categoryId: '', brandId: '', name: '', model: '', description: '',
+  categoryId: '', brandId: '', name: '', model: '', barcode: '', description: '',
   isSerialized: false, usesLots: false, unitCode: DEFAULT_UNIT_CODE, costPrice: 0, salePrice: 0,
 };
 
@@ -195,7 +195,8 @@ function ProductModal({
   const [form, setForm] = useState<ProductForm>(
     initial
       ? { categoryId: initial.category?.id ?? '', brandId: initial.brand?.id ?? '', name: initial.name,
-          model: initial.model ?? '', description: initial.description ?? '', isSerialized: initial.isSerialized,
+          model: initial.model ?? '', barcode: initial.barcode ?? '', description: initial.description ?? '',
+          isSerialized: initial.isSerialized,
           usesLots: initial.usesLots,
           unitCode: initial.unitCode, costPrice: initial.costPrice ?? 0, salePrice: initial.salePrice ?? 0 }
       : EMPTY_FORM,
@@ -382,6 +383,16 @@ function ProductModal({
                 <div>
                   <Label className="mb-1 text-[12px]">Modelo</Label>
                   <Input value={form.model ?? ''} onChange={(e) => set('model', e.target.value)} placeholder="HRT-500" />
+                </div>
+                <div>
+                  <Label htmlFor="product-barcode" className="mb-1 text-[12px]">Código de barras</Label>
+                  <Input
+                    id="product-barcode"
+                    value={form.barcode ?? ''}
+                    onChange={(e) => set('barcode', e.target.value)}
+                    inputMode="numeric"
+                    autoComplete="off"
+                  />
                 </div>
               </div>
               <div className="mt-3">
@@ -734,7 +745,7 @@ export default function InventoryPage() {
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/50" />
           <Input
             className="pl-8"
-            placeholder="Buscar por nombre o modelo..."
+            placeholder="Buscar por nombre, modelo o código de barras..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

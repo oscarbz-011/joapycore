@@ -212,6 +212,17 @@ export class BillingSourcesRepository {
     return result;
   }
 
+  async findTenantActivities(
+    tenantId: string,
+    client: PrismaClientOrTx = this.prisma,
+  ): Promise<unknown> {
+    const tenant = await client.tenant.findUnique({
+      where: { id: tenantId },
+      select: { actividadesEconomicas: true },
+    });
+    return tenant?.actividadesEconomicas ?? null;
+  }
+
   // La empresa: destinataria de un traslado entre sus sucursales y
   // transportista cuando el vehículo es propio.
   findTenantForRemission(

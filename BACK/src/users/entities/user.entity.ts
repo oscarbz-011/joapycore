@@ -1,10 +1,7 @@
 import { User } from '@prisma/client';
 
-// tempPasswordEncrypted y sessionsValidAfter son internos — nunca van al cliente
-export type SafeUser = Omit<
-  User,
-  'passwordHash' | 'tempPasswordEncrypted' | 'sessionsValidAfter'
->;
+// sessionsValidAfter es interno — nunca va al cliente
+export type SafeUser = Omit<User, 'passwordHash' | 'sessionsValidAfter'>;
 
 export type SafeUserWithRoles = SafeUser & {
   roles: Array<{ id: string; name: string; isSystem: boolean }>;
@@ -14,12 +11,7 @@ export type SafeUserWithRoles = SafeUser & {
 };
 
 export function toSafeUser(user: User): SafeUser {
-  const {
-    passwordHash: _h,
-    tempPasswordEncrypted: _e,
-    sessionsValidAfter: _s,
-    ...safe
-  } = user;
+  const { passwordHash: _h, sessionsValidAfter: _s, ...safe } = user;
   return safe;
 }
 
@@ -34,7 +26,6 @@ export function toSafeUserWithRoles(
 ): SafeUserWithRoles {
   const {
     passwordHash: _h,
-    tempPasswordEncrypted: _e,
     sessionsValidAfter: _s,
     userRoles,
     userPermissions,

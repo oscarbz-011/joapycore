@@ -24,6 +24,15 @@ enum AccessRequestStatus {
   CANCELLED
 }
 
+// ACCESS: darle cuenta a quien no tiene. REVIEW: revisar lo que puede hacer
+// alguien con cuenta al que le cambiaron el puesto, el área o la sucursal.
+// TERMINATION: aviso de que la cuenta se desactiva por la baja del empleado.
+enum AccessRequestKind {
+  ACCESS
+  REVIEW
+  TERMINATION
+}
+
 // Rubro del tenant. Era texto libre y solo servía para sembrar categorías por
 // defecto; un typo en el registro dejaba al tenant sin defaults en silencio.
 // Como ahora también decide el ProductKind por defecto, pasó a lista cerrada.
@@ -200,8 +209,6 @@ model User {
   phone                 String?    @map("phone")
   status                UserStatus @default(ACTIVE)
   mustChangePassword    Boolean    @default(false) @map("must_change_password")
-  // En desuso: la clave temporal ya no se guarda. Se borra en otra entrega.
-  tempPasswordEncrypted String?    @map("temp_password_encrypted")
   tempPasswordExpiresAt DateTime?  @map("temp_password_expires_at")
   lastLoginAt           DateTime?  @map("last_login_at")
   // Tokens (access y refresh) emitidos antes de este momento dejan de valer:
@@ -293,7 +300,6 @@ model Role {
   tenant          Tenant           @relation(fields: [tenantId], references: [id])
   userRoles       UserRole[]
   rolePermissions RolePermission[]
-  positions       Position[]
 
   @@unique([tenantId, name])
   @@map("roles")
@@ -345,6 +351,10 @@ model AccessRequest {
   employeeId        String              @map("employee_id")
   // El empleado mientras el pedido está pendiente: impide tener dos a la vez.
   pendingEmployeeId String?             @unique @map("pending_employee_id")
+  kind              AccessRequestKind   @default(ACCESS)
+  // REVIEW: el puesto, área y sucursal antes y después del cambio.
+  // TERMINATION: la fecha de la baja y el correo de la cuenta.
+  detail            Json?
   // El de la cuenta: lo asigna quien aprueba.
   email             String?
   note              String?

@@ -8,13 +8,18 @@ import type { Prisma } from '@prisma/client';
 export const USER_ACCOUNTS = Symbol('USER_ACCOUNTS');
 
 export interface UserAccounts {
-  /** Desactiva la cuenta y cierra sus sesiones. */
+  /**
+   * Desactiva la cuenta y cierra sus sesiones. Sin actor la desactiva el
+   * sistema, cuando llega la fecha de una baja programada.
+   */
   deactivate(
     tx: Prisma.TransactionClient,
     tenantId: string,
-    actorId: string,
+    actorId: string | null,
     userId: string,
   ): Promise<void>;
+  /** Rechaza lo que `deactivate` rechazaría, para no programar una baja imposible. */
+  assertCanDeactivate(actorId: string, userId: string): Promise<void>;
   setBranch(
     tenantId: string,
     userId: string,

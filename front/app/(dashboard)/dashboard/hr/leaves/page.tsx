@@ -66,7 +66,7 @@ export default function LeavesPage() {
     queryKey: ['hr-employees'],
     queryFn: hrApi.listEmployees,
   });
-  const activeEmployees = employees.filter((e) => e.isActive && !e.terminationDate);
+  const activeEmployees = employees.filter((e) => e.isActive);
 
   const { data: leaves = [], isLoading } = useQuery({
     queryKey: ['hr-leaves', year, status, employeeId],

@@ -7,6 +7,8 @@ import { hrApi } from '../../../../../../lib/api/hr';
 import { Button } from '@/components/ui/button';
 import { AccessSection } from '../../_access-section';
 import { EmployeeForm } from '../../_form';
+import { EmploymentHistory } from '../../_periods';
+import { TerminationBanner } from '../../_termination';
 
 export default function EditEmployeePage() {
   const { id } = useParams<{ id: string }>();
@@ -50,8 +52,10 @@ export default function EditEmployeePage() {
       </div>
 
       <div className="space-y-4">
+        <TerminationBanner employee={employee} />
         <AccessSection employee={employee} />
         <EmployeeForm key={employee.id} initial={employee} onDone={back} />
+        <EmploymentHistory periods={employee.periods ?? []} />
       </div>
     </div>
   );

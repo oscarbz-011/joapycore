@@ -32,6 +32,9 @@ import { AccountsReceivableRepository } from '../src/modules/payments/repositori
 import { ReceivablesService } from '../src/modules/payments/services/receivables.service';
 import { createOutbox } from './support/outbox';
 
+// La impresión propia lleva la actividad económica del emisor.
+const ACTIVITY = [{ codigo: '47190', descripcion: 'Comercio al por menor' }];
+
 describe('CreditNotesService (PostgreSQL)', () => {
   let prisma: PrismaService;
   let service: CreditNotesService;
@@ -78,13 +81,19 @@ describe('CreditNotesService (PostgreSQL)', () => {
 
     tenantId = (
       await prisma.tenant.create({
-        data: { name: `TEST nc ${randomUUID()}` },
+        data: {
+          name: `TEST nc ${randomUUID()}`,
+          actividadesEconomicas: ACTIVITY,
+        },
         select: { id: true },
       })
     ).id;
     otherTenantId = (
       await prisma.tenant.create({
-        data: { name: `TEST nc ${randomUUID()}` },
+        data: {
+          name: `TEST nc ${randomUUID()}`,
+          actividadesEconomicas: ACTIVITY,
+        },
         select: { id: true },
       })
     ).id;

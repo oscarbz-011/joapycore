@@ -19,6 +19,13 @@ interface SearchSelectProps<T> {
   createLabel?: string;
   disabled?: boolean;
   required?: boolean;
+  /**
+   * Enter con lo escrito (un lector de código de barras termina así). True si
+   * lo resolvió: se limpia la búsqueda.
+   */
+  onEnter?: (query: string) => boolean;
+  /** Sigue abierto después de elegir, para cargar varios seguidos. */
+  stayOpen?: boolean;
 }
 
 export function SearchSelect<T>({
@@ -35,6 +42,8 @@ export function SearchSelect<T>({
   createLabel = 'Crear nuevo',
   disabled,
   required,
+  onEnter,
+  stayOpen,
 }: SearchSelectProps<T>) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -62,8 +71,15 @@ export function SearchSelect<T>({
 
   function handleSelect(item: T) {
     onChange(getKey(item), item);
-    setOpen(false);
+    if (!stayOpen) setOpen(false);
     setQuery('');
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== 'Enter' || !onEnter) return;
+    // Sin esto, el Enter del lector enviaría el formulario que lo contiene.
+    e.preventDefault();
+    if (onEnter(query)) setQuery('');
   }
 
   function handleClear(e: React.MouseEvent) {
@@ -98,6 +114,7 @@ export function SearchSelect<T>({
               placeholder={placeholder}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleKeyDown}
               onClick={(e) => e.stopPropagation()}
             />
             {required && (

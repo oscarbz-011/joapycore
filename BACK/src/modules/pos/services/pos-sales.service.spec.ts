@@ -62,6 +62,7 @@ describe('PosSalesService', () => {
     requestPdf: jest.Mock;
     findReceiptBySaleOrder: jest.Mock;
     recordFormPrint: jest.Mock;
+    recordReprint: jest.Mock;
   };
   let prisma: { $transaction: jest.Mock };
   let outbox: { dispatch: jest.Mock };
@@ -96,6 +97,7 @@ describe('PosSalesService', () => {
       requestPdf: jest.fn(),
       findReceiptBySaleOrder: jest.fn().mockResolvedValue(FISCAL),
       recordFormPrint: jest.fn().mockResolvedValue(undefined),
+      recordReprint: jest.fn().mockResolvedValue(undefined),
     };
     prisma = {
       $transaction: jest.fn().mockImplementation(async (cb) => {
@@ -341,14 +343,25 @@ describe('PosSalesService', () => {
         modality: 'PREPRINTED',
       });
 
-      await service.reprint('tenant-1', 'order-1', ALL);
+      await service.reprint('tenant-1', 'order-1', ALL, 'cashier-1');
 
-      expect(billing.recordFormPrint).toHaveBeenCalledWith('tenant-1', 'inv-1');
+      expect(billing.recordFormPrint).toHaveBeenCalledWith(
+        'tenant-1',
+        'inv-1',
+        'cashier-1',
+      );
+      expect(billing.recordReprint).not.toHaveBeenCalled();
     });
 
-    it('does not count prints of a self-printed invoice as sheets', async () => {
-      await service.reprint('tenant-1', 'order-1', ALL);
+    it('records the copy of a self-printed invoice in its history', async () => {
+      await service.reprint('tenant-1', 'order-1', ALL, 'cashier-1');
+
       expect(billing.recordFormPrint).not.toHaveBeenCalled();
+      expect(billing.recordReprint).toHaveBeenCalledWith(
+        'tenant-1',
+        'inv-1',
+        'cashier-1',
+      );
     });
 
     it('does not find a sale of another tenant', async () => {

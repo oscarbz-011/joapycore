@@ -215,20 +215,24 @@ describe('PayrollService', () => {
       );
     });
 
-    it('skips terminated employees', async () => {
-      const active = makeEmployee({ id: 'emp-active' });
+    it('skips who already left, and pays who leaves later', async () => {
+      const leaving = makeEmployee({
+        id: 'emp-leaving',
+        terminationDate: new Date('2099-01-31'),
+      });
       const terminated = makeEmployee({
         id: 'emp-term',
+        isActive: false,
         terminationDate: new Date(),
       });
-      employeesRepository.findAll.mockResolvedValue([active, terminated]);
+      employeesRepository.findAll.mockResolvedValue([leaving, terminated]);
       payrollRepository.findRecord.mockResolvedValue(makeRecord());
 
       await service.runPayroll('tenant-1', '2025-06');
 
       expect(payrollRepository.createItem).toHaveBeenCalledTimes(1);
       expect(payrollRepository.createItem).toHaveBeenCalledWith(
-        expect.objectContaining({ employeeId: 'emp-active' }),
+        expect.objectContaining({ employeeId: 'emp-leaving' }),
       );
     });
 

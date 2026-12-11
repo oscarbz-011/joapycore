@@ -237,6 +237,17 @@ function NewProduct({
           />
         </div>
 
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label htmlFor="catalog-product-barcode">Código de barras</Label>
+          <Input
+            id="catalog-product-barcode"
+            value={form.barcode}
+            onChange={(e) => set('barcode', e.target.value)}
+            inputMode="numeric"
+            autoComplete="off"
+          />
+        </div>
+
         <div className="sm:col-span-2">
           <LookupSelect
             label="Categoría"

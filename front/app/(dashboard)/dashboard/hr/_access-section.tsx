@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { employeeAccess } from '@/lib/access-requests';
+import { canAskAccess, employeeAccess } from '@/lib/access-requests';
 import { ACCESS_REQUESTS_PATH, RESOLVE_ACCESS_PERMISSIONS } from '@/lib/api/access-requests';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { hrApi, type Employee } from '@/lib/api/hr';
@@ -59,7 +59,7 @@ export function AccessSection({ employee }: { employee: Employee }) {
   });
   const cancel = useMutation({ mutationFn: () => hrApi.cancelAccessRequest(employee.id), onSuccess });
   const failure = request.error ?? cancel.error;
-  const canAsk = employee.isActive && (access.kind === 'none' || access.kind === 'rejected');
+  const canAsk = canAskAccess(employee, access);
 
   return (
     <section className="rounded-xl border border-border bg-card p-6">
@@ -70,9 +70,16 @@ export function AccessSection({ employee }: { employee: Employee }) {
           </h2>
           <p className="mt-1 text-sm font-medium text-foreground">{access.label}</p>
           {access.kind === 'granted' && <p className="text-sm text-muted-foreground">{access.email}</p>}
+          {access.kind === 'granted' && access.review && (
+            <p className="text-sm text-muted-foreground">
+              Un administrador revisa sus permisos por el cambio de puesto. Mientras tanto sigue con los que tiene.
+            </p>
+          )}
           {access.kind === 'pending' && (
             <p className="text-sm text-muted-foreground">
-              Un administrador tiene que crearle la cuenta.
+              {employee.user
+                ? `Un administrador tiene que darle acceso. Tuvo la cuenta ${employee.user.email}.`
+                : 'Un administrador tiene que crearle la cuenta.'}
             </p>
           )}
           {access.kind === 'rejected' && (
@@ -80,6 +87,14 @@ export function AccessSection({ employee }: { employee: Employee }) {
           )}
         </div>
         <div className="flex gap-2">
+          {access.kind === 'granted' && access.review && canResolve && (
+            <Link
+              href={`${ACCESS_REQUESTS_PATH}/${access.review.id}`}
+              className="inline-flex h-9 items-center rounded-3xl bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              Revisar ahora
+            </Link>
+          )}
           {access.kind === 'pending' && (
             <>
               <Button

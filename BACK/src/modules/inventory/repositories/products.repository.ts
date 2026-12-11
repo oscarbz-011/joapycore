@@ -63,6 +63,7 @@ export class ProductsRepository {
         OR: [
           { name: { contains: filters.search, mode: 'insensitive' } },
           { model: { contains: filters.search, mode: 'insensitive' } },
+          { barcode: filters.search.trim() },
         ],
       }),
     };
@@ -138,10 +139,22 @@ export class ProductsRepository {
     });
   }
 
+  // Libera el código de barras para que otro producto lo pueda usar.
   softDelete(tenantId: string, id: string) {
     return this.prisma.product.updateMany({
       where: { tenantId, id },
-      data: { deletedAt: new Date(), status: ProductStatus.INACTIVE },
+      data: {
+        deletedAt: new Date(),
+        status: ProductStatus.INACTIVE,
+        barcode: null,
+      },
+    });
+  }
+
+  findByBarcode(tenantId: string, barcode: string) {
+    return this.prisma.product.findFirst({
+      where: { tenantId, barcode },
+      select: { id: true, name: true },
     });
   }
 

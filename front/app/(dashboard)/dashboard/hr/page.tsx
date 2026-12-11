@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Plus, Pencil } from 'lucide-react';
 import { hrApi, type Employee } from '../../../../lib/api/hr';
 import { employeeAccess } from '@/lib/access-requests';
+import { formatDatePY } from '@/lib/date';
 import { money, type MoneyValue } from '@/lib/money';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,8 +37,11 @@ const DOC_LABELS: Record<string, string> = {
 // ── Status badge ───────────────────────────────────────────────────────────────
 
 function StatusBadge({ isActive, terminationDate }: { isActive: boolean; terminationDate?: string | null }) {
-  if (!isActive || terminationDate) {
+  if (!isActive) {
     return <Badge variant="destructive">Baja</Badge>;
+  }
+  if (terminationDate) {
+    return <Badge variant="outline">Baja el {formatDatePY(terminationDate)}</Badge>;
   }
   return (
     <Badge variant="outline" className="bg-accent-subtle text-accent-on border-accent-on/20">

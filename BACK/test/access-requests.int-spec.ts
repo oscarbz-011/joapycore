@@ -18,6 +18,7 @@ import { AccessRequestsService } from '../src/access-requests/access-requests.se
 import { EventBus } from '../src/common/events/event-bus';
 import { EmployeesRepository } from '../src/modules/hr/repositories/employees.repository';
 import { HrSourcesRepository } from '../src/modules/hr/repositories/hr-sources.repository';
+import { EmployeeTerminationsScheduler } from '../src/modules/hr/services/employee-terminations.scheduler';
 import { EmployeesService } from '../src/modules/hr/services/employees.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { RolesRepository } from '../src/users/repositories/roles.repository';
@@ -41,6 +42,7 @@ describe('Access requests (PostgreSQL)', () => {
   let sellerRole: string;
   let managerRole: string;
   let positionId: string;
+  let cashierId: string;
 
   const createRole = async (name: string, keys: string[], isSystem = false) => {
     const role = await prisma.role.create({
@@ -159,6 +161,9 @@ describe('Access requests (PostgreSQL)', () => {
       data: { tenantId, name: 'VENDEDOR' },
     });
     positionId = position.id;
+    cashierId = (
+      await prisma.position.create({ data: { tenantId, name: 'CAJERO' } })
+    ).id;
   });
 
   beforeEach(() => mailer.sendTempPassword.mockClear());
@@ -166,6 +171,7 @@ describe('Access requests (PostgreSQL)', () => {
   afterAll(async () => {
     const where = { tenantId: { in: [tenantId, otherTenantId] } };
     await prisma.accessRequest.deleteMany({ where });
+    await prisma.employmentPeriod.deleteMany({ where });
     await prisma.employee.deleteMany({ where });
     await prisma.userPermission.deleteMany({ where });
     await prisma.userRole.deleteMany({ where });
@@ -384,6 +390,268 @@ describe('Access requests (PostgreSQL)', () => {
       where: { id: employee.id },
       data: { userId: null },
     });
+  });
+
+  const linkable = (view: object) =>
+    ((view as { linkableUsers?: { id: string }[] }).linkableUsers ?? []).map(
+      (u) => u.id,
+    );
+
+  /** Alguien con cuenta que se fue y vuelve: queda su pedido de acceso. */
+  const leftAndBack = async () => {
+    const { employee, id, email: address } = await hire();
+    const { userId } = await approve(id, address);
+    await hr.terminate(tenantId, owner, employee.id);
+    await hr.rehire(tenantId, clerk, employee.id, {
+      hireDate: '2027-02-01',
+      positionId,
+      baseSalary: 2_700_000,
+      requestAccess: true,
+    });
+    const request = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, status: 'PENDING' },
+    });
+    return { employee, userId, address, id: request.id };
+  };
+
+  it('shows the closed account and what colleagues of the same position have', async () => {
+    const { userId, address, id } = await leftAndBack();
+
+    const view = await access.getById(tenantId, id);
+
+    expect(view).toMatchObject({
+      previousAccount: { id: userId, email: address, status: 'INACTIVE' },
+    });
+    expect('colleagueRoles' in view ? view.colleagueRoles : undefined).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: sellerRole, name: 'Vendedor' }),
+      ]),
+    );
+  });
+
+  it('reopens the old account with a new password and only the roles chosen now', async () => {
+    const { employee, userId, address, id } = await leftAndBack();
+
+    const result = await access.approve(tenantId, owner, id, {
+      account: 'REACTIVATE',
+      roleIds: [managerRole],
+      permissions: [],
+    });
+
+    expect(result).toEqual({ userId, email: address, emailDelivery: 'SENT' });
+    expect(mailer.sendTempPassword).toHaveBeenLastCalledWith(
+      tenantId,
+      expect.objectContaining({ id: userId }),
+      expect.any(String),
+      'reset',
+    );
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      include: { userRoles: true },
+    });
+    expect(user).toMatchObject({ status: 'ACTIVE', mustChangePassword: true });
+    expect(user.userRoles.map((r) => r.roleId)).toEqual([managerRole]);
+    expect((await hr.getById(tenantId, employee.id)).userId).toBe(userId);
+    expect(await prisma.user.count({ where: { email: address } })).toBe(1);
+  });
+
+  it('links an account already in use, keeping its password', async () => {
+    const { employee, id } = await hire();
+    const existing = await createUser(sellerRole);
+
+    const before = await access.getById(tenantId, id);
+    expect(linkable(before)).toContain(existing);
+
+    const result = await access.approve(tenantId, admin, id, {
+      account: 'LINK',
+      userId: existing,
+      roleIds: [],
+      permissions: [],
+    });
+
+    expect(result).toMatchObject({ userId: existing, emailDelivery: null });
+    expect(mailer.sendTempPassword).not.toHaveBeenCalled();
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: existing },
+    });
+    expect(user.passwordHash).toBe('unchanged');
+    expect((await hr.getById(tenantId, employee.id)).userId).toBe(existing);
+  });
+
+  it('does not link the account of another employee', async () => {
+    const first = await hire();
+    const { userId } = await approve(first.id, first.email);
+    const { employee, id } = await hire();
+
+    const view = await access.getById(tenantId, id);
+    expect(linkable(view)).not.toContain(userId);
+    await expect(
+      access.approve(tenantId, admin, id, {
+        account: 'LINK',
+        userId,
+        roleIds: [],
+        permissions: [],
+      }),
+    ).rejects.toThrow('Esa cuenta ya es de otro empleado');
+    expect((await hr.getById(tenantId, employee.id)).userId).toBeNull();
+  });
+
+  it('does not offer or link an account of another company', async () => {
+    const foreign = await prisma.user.create({
+      data: {
+        tenantId: otherTenantId,
+        email: email(),
+        passwordHash: 'unchanged',
+        firstName: 'Ajena',
+        lastName: 'Cuenta',
+      },
+    });
+    const { employee, id } = await hire();
+
+    const view = await access.getById(tenantId, id);
+    expect(linkable(view)).not.toContain(foreign.id);
+    await expect(
+      access.approve(tenantId, owner, id, {
+        account: 'LINK',
+        userId: foreign.id,
+        roleIds: [],
+        permissions: [],
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect((await hr.getById(tenantId, employee.id)).userId).toBeNull();
+    expect((await access.getById(tenantId, id)).status).toBe('PENDING');
+  });
+
+  it('asks to review the access of who changes position, and keeps it meanwhile', async () => {
+    const { employee, id, email: address } = await hire();
+    const { userId } = await approve(id, address);
+
+    await hr.update(tenantId, clerk, employee.id, { positionId: cashierId });
+
+    const review = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, status: 'PENDING' },
+    });
+    expect(review).toMatchObject({
+      kind: 'REVIEW',
+      detail: {
+        before: { position: 'VENDEDOR' },
+        after: { position: 'CAJERO' },
+      },
+    });
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.status).toBe('ACTIVE');
+    await expect(
+      hr.cancelAccessRequest(tenantId, clerk, employee.id),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    const result = await access.approve(tenantId, owner, review.id, {
+      roleIds: [managerRole],
+      permissions: [],
+    });
+
+    expect(result).toEqual({ userId, email: address, emailDelivery: null });
+    expect(mailer.sendTempPassword).toHaveBeenCalledTimes(1);
+    const roles = await prisma.userRole.findMany({ where: { userId } });
+    expect(roles.map((r) => r.roleId)).toEqual([managerRole]);
+  });
+
+  it('drops the review when the change is undone', async () => {
+    const { employee, id, email: address } = await hire();
+    await approve(id, address);
+
+    await hr.update(tenantId, clerk, employee.id, { positionId: cashierId });
+    await hr.update(tenantId, clerk, employee.id, { positionId });
+
+    const requests = await prisma.accessRequest.findMany({
+      where: { tenantId, employeeId: employee.id, kind: 'REVIEW' },
+    });
+    expect(requests.map((r) => r.status)).toEqual(['CANCELLED']);
+  });
+
+  it('tells the administrator when an account closes because its employee left', async () => {
+    const { employee, id, email: address } = await hire();
+    await approve(id, address);
+
+    await hr.terminate(tenantId, owner, employee.id);
+
+    const notice = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, status: 'PENDING' },
+    });
+    expect(notice).toMatchObject({
+      kind: 'TERMINATION',
+      detail: { accountEmail: address },
+    });
+    await expect(
+      access.acknowledge(otherTenantId, admin, notice.id),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await access.acknowledge(tenantId, admin, notice.id);
+    expect((await access.getById(tenantId, notice.id)).status).toBe('APPROVED');
+  });
+
+  it('keeps who leaves later working until the date, and lets HR take it back', async () => {
+    const { employee, id, email: address } = await hire();
+    const { userId } = await approve(id, address);
+
+    await hr.terminate(tenantId, owner, employee.id, '2099-01-31');
+
+    const scheduled = await prisma.employee.findUniqueOrThrow({
+      where: { id: employee.id },
+      include: { user: true },
+    });
+    expect(scheduled).toMatchObject({ isActive: true });
+    expect(scheduled.terminationDate).toEqual(new Date('2099-01-31'));
+    expect(scheduled.user?.status).toBe('ACTIVE');
+    const notice = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, status: 'PENDING' },
+    });
+    expect(notice.kind).toBe('TERMINATION');
+
+    await hr.cancelTermination(tenantId, clerk, employee.id);
+
+    const after = await prisma.employee.findUniqueOrThrow({
+      where: { id: employee.id },
+    });
+    expect(after.terminationDate).toBeNull();
+    expect(
+      (
+        await prisma.accessRequest.findUniqueOrThrow({
+          where: { id: notice.id },
+        })
+      ).status,
+    ).toBe('CANCELLED');
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).status,
+    ).toBe('ACTIVE');
+  });
+
+  it('closes the account on the date of a scheduled termination', async () => {
+    const { employee, id, email: address } = await hire();
+    const { userId } = await approve(id, address);
+    await hr.terminate(tenantId, owner, employee.id, '2099-01-31');
+    const scheduler = new EmployeeTerminationsScheduler(
+      new EmployeesRepository(prisma),
+      hr,
+    );
+
+    await scheduler.applyDue(new Date('2099-01-30'));
+    expect(
+      (await prisma.employee.findUniqueOrThrow({ where: { id: employee.id } }))
+        .isActive,
+    ).toBe(true);
+
+    const result = await scheduler.applyDue(new Date('2099-01-31'));
+
+    expect(result.applied).toBeGreaterThanOrEqual(1);
+    const after = await prisma.employee.findUniqueOrThrow({
+      where: { id: employee.id },
+      include: { user: true },
+    });
+    expect(after.isActive).toBe(false);
+    expect(after.user).toMatchObject({ id: userId, status: 'INACTIVE' });
+    const notice = await prisma.accessRequest.findFirstOrThrow({
+      where: { tenantId, employeeId: employee.id, kind: 'TERMINATION' },
+    });
+    expect(notice.status).toBe('PENDING');
   });
 
   it('never shows or resolves a request of another company', async () => {

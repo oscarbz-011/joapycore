@@ -152,7 +152,12 @@ export class PosSalesService {
     let receipt: Awaited<ReturnType<PosSalesService['buildReceipt']>> | null =
       null;
     try {
-      receipt = await this.buildReceipt(tenantId, result.saleOrderId, false);
+      receipt = await this.buildReceipt(
+        tenantId,
+        result.saleOrderId,
+        false,
+        cashierId,
+      );
     } catch (error) {
       this.logger.error(
         `No se pudo armar el comprobante de la venta ${result.saleOrderId}: ${(error as Error).message}`,
@@ -163,7 +168,7 @@ export class PosSalesService {
 
   /**
    * Reimpresión: siempre sale como copia (RG 27/19, art. 3) y queda en la
-   * auditoría. El original solo viaja en la respuesta del cobro.
+   * auditoría y en el historial de la factura. El original solo viaja en la respuesta del cobro.
    */
   async reprint(
     tenantId: string,
@@ -175,6 +180,7 @@ export class PosSalesService {
       tenantId,
       saleOrderId,
       true,
+      userId,
       cashierOf(scope),
     );
     this.eventEmitter.emit('audit.log', {
@@ -191,6 +197,7 @@ export class PosSalesService {
     tenantId: string,
     saleOrderId: string,
     copy: boolean,
+    userId?: string,
     cashierId?: string,
   ) {
     const sale = await this.sources.findForReceipt(
@@ -206,9 +213,12 @@ export class PosSalesService {
     if (!fiscal) {
       throw new NotFoundException('La venta no tiene factura emitida');
     }
-    // Con talonario cada impresión es sobre la hoja: queda registrada.
+    // Con talonario cada impresión es sobre la hoja; si no, la copia queda
+    // en el historial de la factura.
     if (fiscal.modality === 'PREPRINTED') {
-      await this.billing.recordFormPrint(tenantId, fiscal.invoiceId);
+      await this.billing.recordFormPrint(tenantId, fiscal.invoiceId, userId);
+    } else if (copy) {
+      await this.billing.recordReprint(tenantId, fiscal.invoiceId, userId);
     }
 
     const payments = sale.salePayments.map((p) => ({
