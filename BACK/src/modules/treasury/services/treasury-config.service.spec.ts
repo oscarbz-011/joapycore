@@ -74,6 +74,19 @@ describe('TreasuryConfigService', () => {
       ]);
     });
 
+    it('accepts any ISO 4217 currency, not only the usual ones', async () => {
+      const { service, settings } = setup({ enabled: [] });
+
+      await service.updateSettings('t-1', 'user-1', {
+        enabledCurrencies: ['UYU', 'CLP'],
+      });
+
+      expect(settings.saveCurrencies).toHaveBeenCalledWith('t-1', [
+        'UYU',
+        'CLP',
+      ]);
+    });
+
     it('rejects a currency it does not know', async () => {
       await expect(
         setup().service.updateSettings('t-1', 'user-1', {
