@@ -1,22 +1,40 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { branchesApi } from '@/lib/api/branches';
-import { treasuryApi, type AccountDefault, type TreasurySettings } from '@/lib/api/treasury';
+import { treasuryApi, type AccountDefault, type CurrencyInfo, type TreasurySettings } from '@/lib/api/treasury';
+import { formatDatePY, todayISODate } from '@/lib/date';
+import { money } from '@/lib/money';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, type PaymentMethod } from '@/lib/payment-methods';
-import { defaultAccountOptions } from '@/lib/treasury';
+import {
+  AMOUNT_INPUT_CLASS,
+  TREASURY_PATH,
+  addableCurrencies,
+  defaultAccountOptions,
+  foreignCurrencies,
+  formatAmount,
+} from '@/lib/treasury';
+import { usePermission } from '@/lib/permissions';
 import { useTableSort } from '@/lib/use-table-sort';
 import { usePagination } from '@/lib/use-pagination';
+import { NumericInput } from '@/components/numeric-input';
 import { SortableHeader } from '@/components/sortable-header';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+} from '@/components/ui/select';
 
 const SECTION_LABEL = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground/60';
 const ALL_BRANCHES = 'all';
@@ -35,7 +53,7 @@ export default function TreasurySettingsPage() {
       <div>
         <h1 className="text-xl font-semibold text-foreground">Configuración de Tesorería</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Las monedas con las que trabaja la empresa y en qué cuenta entra cada cobro según el medio de pago.
+          Las monedas con las que trabaja la empresa, su cotización y en qué cuenta entra cada cobro según el medio de pago.
         </p>
       </div>
 
@@ -47,7 +65,7 @@ export default function TreasurySettingsPage() {
         </div>
       ) : (
         <>
-          <CurrenciesCard key={settingsQuery.data.enabledCurrencies.join(',')} settings={settingsQuery.data} />
+          <CurrenciesCard settings={settingsQuery.data} />
           <DefaultsCard baseCurrency={settingsQuery.data.baseCurrency} />
         </>
       )}
@@ -55,72 +73,282 @@ export default function TreasurySettingsPage() {
   );
 }
 
+type ForeignRow = CurrencyInfo & { rate: string | null; since: string | null };
+
+const CURRENCY_SORT = {
+  name: (c: ForeignRow) => c.name,
+  code: (c: ForeignRow) => c.code,
+  rate: (c: ForeignRow) => (c.rate === null ? -1 : money(c.rate).toNumber()),
+  since: (c: ForeignRow) => c.since ?? '',
+};
+
 function CurrenciesCard({ settings }: Readonly<{ settings: TreasurySettings }>) {
   const queryClient = useQueryClient();
-  const [enabled, setEnabled] = useState<string[]>(settings.enabledCurrencies);
+  const canManage = usePermission('treasury:manage');
+  const today = todayISODate();
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
-  const changed = [...enabled].sort().join(',') !== [...settings.enabledCurrencies].sort().join(',');
+  const base = settings.currencies.find((c) => c.code === settings.baseCurrency);
+  const baseLabel = base ? `${base.name} (${base.code})` : settings.baseCurrency;
+  const baseSymbol = base?.symbol ?? settings.baseCurrency;
 
-  const save = useMutation({
-    mutationFn: () => treasuryApi.updateSettings(enabled),
-    onSuccess: async () => {
-      setSaved(true);
-      await queryClient.invalidateQueries({ queryKey: ['treasury-settings'] });
-    },
-    onError: (err) => setError(apiErrorMessage(err, 'No se pudieron guardar las monedas')),
+  const foreign = foreignCurrencies(settings);
+  const rateQueries = useQueries({
+    queries: foreign.map((c) => ({
+      queryKey: ['treasury-rate', c.code, today],
+      queryFn: () => treasuryApi.effectiveRate(c.code, today),
+    })),
+  });
+  const rows: ForeignRow[] = foreign.map((c, i) => {
+    const rate = rateQueries[i]?.data ?? null;
+    return { ...c, rate: rate?.rate ?? null, since: rate?.date ?? null };
+  });
+  const { sorted, sort, toggle } = useTableSort(rows, CURRENCY_SORT);
+
+  const refreshRates = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['treasury-rate'] });
+    await queryClient.invalidateQueries({ queryKey: ['treasury-rates'] });
+  };
+  const remove = useMutation({
+    mutationFn: (code: string) => treasuryApi.updateSettings(settings.enabledCurrencies.filter((c) => c !== code)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['treasury-settings'] }),
+    onError: (err) => setError(apiErrorMessage(err, 'No se pudo quitar la moneda')),
   });
 
   return (
-    <Card className="space-y-4 p-6">
-      <p className={SECTION_LABEL}>Monedas</p>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {settings.currencies.map((c) => {
-          const isBase = c.code === settings.baseCurrency;
-          const id = `currency-${c.code}`;
-          return (
-            <div key={c.code} className="flex items-center gap-2">
-              <Checkbox
-                id={id}
-                checked={isBase || enabled.includes(c.code)}
-                disabled={isBase}
-                onCheckedChange={(checked) => {
-                  setSaved(false);
-                  setEnabled((list) => (checked ? [...list, c.code] : list.filter((code) => code !== c.code)));
-                }}
-              />
-              <Label htmlFor={id}>
-                {c.name} ({c.code}){isBase && ' · moneda base'}
-              </Label>
-            </div>
-          );
-        })}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        La moneda base es la de la empresa y no se puede cambiar. Para quitar una moneda, primero desactivá sus cuentas.
-      </p>
-      {error && (
-        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
+    <Card className="divide-y divide-border p-0">
+      <section className="space-y-1 p-6">
+        <p className={SECTION_LABEL}>Monedas</p>
+        <p className="text-sm text-muted-foreground">
+          La moneda base de la empresa es {baseLabel}. La cotización dice cuántos {baseSymbol} vale una unidad de cada
+          moneda; se carga una por día y, si un día no se cargó, se usa la última anterior.
+        </p>
+      </section>
+
+      {canManage && (
+        <AddCurrencyForm
+          settings={settings}
+          today={today}
+          baseSymbol={baseSymbol}
+          onAdded={refreshRates}
+          onError={setError}
+        />
       )}
-      <div className="flex items-center justify-end gap-3">
-        {saved && !changed && (
-          <p role="status" className="text-sm text-primary">
-            Monedas guardadas
-          </p>
+
+      <section className="space-y-3 p-6">
+        {error && (
+          <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {error}
+          </div>
         )}
-        <Button
-          disabled={save.isPending || !changed}
-          onClick={() => {
-            setError('');
-            save.mutate();
-          }}
-        >
-          {save.isPending ? 'Guardando…' : 'Guardar monedas'}
-        </Button>
-      </div>
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Solo se trabaja en {baseLabel}. Agregá una moneda para abrir cuentas en esa moneda y transferir entre ellas.
+          </p>
+        ) : (
+          <div className="-mx-6 overflow-x-auto border-y border-border">
+            <table className="w-full text-sm">
+              <thead className="border-b border-border bg-muted/30 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <SortableHeader label="Moneda" sortKey="name" sort={sort} onSort={toggle} />
+                  <SortableHeader label="Código" sortKey="code" sort={sort} onSort={toggle} />
+                  <SortableHeader label="Cotización vigente" sortKey="rate" sort={sort} onSort={toggle} align="right" />
+                  <SortableHeader label="Desde" sortKey="since" sort={sort} onSort={toggle} />
+                  {canManage && <th className="px-4 py-3 text-left">Cotización de hoy</th>}
+                  {canManage && (
+                    <th className="px-4 py-3">
+                      <span className="sr-only">Acciones</span>
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {sorted.map((row) => (
+                  <tr key={row.code} className="transition-colors hover:bg-muted/20">
+                    <td className="px-4 py-3">{row.name}</td>
+                    <td className="px-4 py-3 font-mono">{row.code}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.rate === null ? (
+                        <span className="text-destructive">Sin cotización</span>
+                      ) : (
+                        formatAmount(row.rate, settings.baseCurrency)
+                      )}
+                    </td>
+                    <td className="px-4 py-3">{row.since ? formatDatePY(row.since) : '—'}</td>
+                    {canManage && (
+                      <td className="px-4 py-3">
+                        <TodayRateForm
+                          currency={row}
+                          today={today}
+                          onSaved={refreshRates}
+                          onError={setError}
+                        />
+                      </td>
+                    )}
+                    {canManage && (
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          aria-label={`Quitar ${row.name}`}
+                          disabled={remove.isPending}
+                          onClick={() => {
+                            setError('');
+                            remove.mutate(row.code);
+                          }}
+                        >
+                          <Trash2 size={15} />
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Para quitar una moneda, primero desactivá sus cuentas. El historial está en{' '}
+          <Link href={`${TREASURY_PATH}/rates`} className="text-primary hover:underline">
+            Cotizaciones
+          </Link>
+          .
+        </p>
+      </section>
     </Card>
+  );
+}
+
+function AddCurrencyForm({
+  settings,
+  today,
+  baseSymbol,
+  onAdded,
+  onError,
+}: Readonly<{
+  settings: TreasurySettings;
+  today: string;
+  baseSymbol: string;
+  onAdded: () => Promise<void>;
+  onError: (message: string) => void;
+}>) {
+  const queryClient = useQueryClient();
+  const [code, setCode] = useState('');
+  const [rate, setRate] = useState(0);
+  const { frequent, others } = addableCurrencies(settings);
+  const chosen = settings.currencies.find((c) => c.code === code);
+
+  const add = useMutation({
+    mutationFn: async () => {
+      await treasuryApi.updateSettings([...settings.enabledCurrencies, code]);
+      await treasuryApi.upsertRate({ currency: code, date: today, rate });
+    },
+    onSuccess: async () => {
+      setCode('');
+      setRate(0);
+      await onAdded();
+    },
+    onError: (err) => onError(apiErrorMessage(err, 'No se pudo agregar la moneda')),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['treasury-settings'] }),
+  });
+
+  return (
+    <form
+      className="grid gap-4 p-6 md:grid-cols-[2fr_1fr_auto] md:items-end"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onError('');
+        add.mutate();
+      }}
+    >
+      <div className="space-y-1.5">
+        <Label>Agregar moneda</Label>
+        <Select value={code} onValueChange={(v) => setCode(v ?? '')}>
+          <SelectTrigger className="w-full" aria-label="Moneda a agregar">
+            <span className="flex-1 truncate text-left text-sm">
+              {chosen ? `${chosen.name} (${chosen.code})` : 'Elegí una moneda'}
+            </span>
+          </SelectTrigger>
+          <SelectContent>
+            {frequent.length > 0 && (
+              <SelectGroup>
+                <SelectLabel>De la región</SelectLabel>
+                {frequent.map((c) => (
+                  <SelectItem key={c.code} value={c.code}>
+                    {c.name} ({c.code})
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            )}
+            <SelectGroup>
+              <SelectLabel>Todas</SelectLabel>
+              {others.map((c) => (
+                <SelectItem key={c.code} value={c.code}>
+                  {c.name} ({c.code})
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="new-currency-rate">Cotización de hoy ({baseSymbol})</Label>
+        <NumericInput
+          id="new-currency-rate"
+          className={AMOUNT_INPUT_CLASS}
+          value={rate}
+          decimals={4}
+          onChange={setRate}
+        />
+      </div>
+      <Button type="submit" disabled={!code || rate <= 0 || add.isPending}>
+        {add.isPending ? 'Agregando…' : 'Agregar'}
+      </Button>
+    </form>
+  );
+}
+
+function TodayRateForm({
+  currency,
+  today,
+  onSaved,
+  onError,
+}: Readonly<{
+  currency: CurrencyInfo;
+  today: string;
+  onSaved: () => Promise<void>;
+  onError: (message: string) => void;
+}>) {
+  const [rate, setRate] = useState(0);
+  const save = useMutation({
+    mutationFn: () => treasuryApi.upsertRate({ currency: currency.code, date: today, rate }),
+    onSuccess: async () => {
+      setRate(0);
+      await onSaved();
+    },
+    onError: (err) => onError(apiErrorMessage(err, `No se pudo guardar la cotización de ${currency.code}`)),
+  });
+
+  return (
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onError('');
+        save.mutate();
+      }}
+    >
+      <NumericInput
+        aria-label={`Cotización de hoy de ${currency.name}`}
+        className={`${AMOUNT_INPUT_CLASS} w-32`}
+        value={rate}
+        decimals={4}
+        onChange={setRate}
+      />
+      <Button type="submit" size="sm" variant="outline" disabled={rate <= 0 || save.isPending}>
+        {save.isPending ? 'Guardando…' : 'Guardar'}
+      </Button>
+    </form>
   );
 }
 

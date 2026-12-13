@@ -9,6 +9,7 @@ import type {
   TreasurySettings,
   TreasurySource,
 } from './api/treasury';
+import { CURRENCY_FORMATS } from './currency-catalog';
 
 export const TREASURY_PATH = '/dashboard/treasury';
 
@@ -40,21 +41,12 @@ export const DIRECTION_LABELS: Record<TreasuryDirection, string> = {
   OUT: 'Salida',
 };
 
-// Espejo de BACK/src/modules/treasury/currencies.ts.
-const CURRENCIES: Record<string, { symbol: string; decimals: number }> = {
-  PYG: { symbol: 'Gs.', decimals: 0 },
-  USD: { symbol: 'US$', decimals: 2 },
-  BRL: { symbol: 'R$', decimals: 2 },
-  ARS: { symbol: 'AR$', decimals: 2 },
-  EUR: { symbol: '€', decimals: 2 },
-};
-
 export function currencyDecimals(currency: string): number {
-  return CURRENCIES[currency]?.decimals ?? 2;
+  return CURRENCY_FORMATS[currency]?.decimals ?? 2;
 }
 
 export function formatAmount(value: Decimal.Value | null | undefined, currency: string): string {
-  const info = CURRENCIES[currency] ?? { symbol: currency, decimals: 2 };
+  const info = CURRENCY_FORMATS[currency] ?? { symbol: currency, decimals: 2 };
   const amount = money(value).toDecimalPlaces(info.decimals, Decimal.ROUND_HALF_UP);
   const text = new Intl.NumberFormat('es-PY', {
     minimumFractionDigits: info.decimals,
@@ -201,4 +193,25 @@ export function tillAccountOptions<T extends Pick<FinancialAccount, 'type' | 'br
   branchId: string,
 ): T[] {
   return accounts.filter((a) => a.type === 'CASH' && (a.branchId === null || a.branchId === branchId));
+}
+
+const FREQUENT_CURRENCIES = ['USD', 'BRL', 'ARS', 'EUR', 'UYU', 'CLP', 'BOB'];
+
+type CurrencySettings = Pick<TreasurySettings, 'baseCurrency' | 'enabledCurrencies' | 'currencies'>;
+
+/** Las monedas habilitadas además de la base, con su nombre y símbolo. */
+export function foreignCurrencies(settings: CurrencySettings) {
+  return usableCurrencies(settings).filter((c) => c.code !== settings.baseCurrency);
+}
+
+/** Las que todavía se pueden agregar: primero las de la región, después el resto por nombre. */
+export function addableCurrencies(settings: CurrencySettings) {
+  const available = settings.currencies.filter(
+    (c) => c.code !== settings.baseCurrency && !settings.enabledCurrencies.includes(c.code),
+  );
+  const frequent = FREQUENT_CURRENCIES.flatMap((code) => available.filter((c) => c.code === code));
+  const others = available
+    .filter((c) => !FREQUENT_CURRENCIES.includes(c.code))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  return { frequent, others };
 }

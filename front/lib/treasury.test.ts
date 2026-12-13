@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   accountFormProblem,
+  addableCurrencies,
   balancesByCurrency,
   defaultAccountOptions,
+  foreignCurrencies,
   formatAmount,
   isCrossCurrency,
   movementConcept,
@@ -197,5 +199,31 @@ describe('tillAccountOptions', () => {
       { id: 'caja-norte', type: 'CASH' as const, branchId: 'norte' },
     ];
     expect(tillAccountOptions(accounts, 'centro').map((a) => a.id)).toEqual(['caja-centro', 'caja-general']);
+  });
+});
+
+describe('monedas del catálogo ISO', () => {
+  const currencies = [
+    { code: 'PYG', name: 'Guaraní paraguayo', symbol: 'Gs.', decimals: 0 },
+    { code: 'USD', name: 'Dólar estadounidense', symbol: 'US$', decimals: 2 },
+    { code: 'BRL', name: 'Real brasileño', symbol: 'R$', decimals: 2 },
+    { code: 'JPY', name: 'Yen japonés', symbol: '¥', decimals: 0 },
+    { code: 'AUD', name: 'Dólar australiano', symbol: 'AU$', decimals: 2 },
+  ];
+  const settings = { baseCurrency: 'PYG', enabledCurrencies: ['BRL'], currencies };
+
+  it('formatea cualquier moneda con su símbolo y sus decimales', () => {
+    expect(formatAmount('1000', 'CLP')).toBe('CL$ 1.000');
+    expect(formatAmount('1.5', 'KWD')).toBe('KWD 1,500');
+  });
+
+  it('lista las habilitadas sin la moneda base', () => {
+    expect(foreignCurrencies(settings).map((c) => c.code)).toEqual(['BRL']);
+  });
+
+  it('ofrece para agregar las de la región primero y el resto por nombre, sin la base ni las ya habilitadas', () => {
+    const { frequent, others } = addableCurrencies(settings);
+    expect(frequent.map((c) => c.code)).toEqual(['USD']);
+    expect(others.map((c) => c.code)).toEqual(['AUD', 'JPY']);
   });
 });
