@@ -3,6 +3,7 @@ import {
   accountFormProblem,
   addableCurrencies,
   balancesByCurrency,
+  currencyOptionGroups,
   defaultAccountOptions,
   foreignCurrencies,
   formatAmount,
@@ -10,7 +11,6 @@ import {
   movementConcept,
   movementTotals,
   proposedToAmount,
-  searchCurrencies,
   tillAccountOptions,
   payableAccountState,
   transferProblem,
@@ -228,15 +228,16 @@ describe('monedas del catálogo ISO', () => {
     expect(others.map((c) => c.code)).toEqual(['AUD', 'JPY']);
   });
 
-  it('busca por código o por nombre sin importar tildes ni mayúsculas', () => {
-    expect(searchCurrencies(settings, 'jp').map((c) => c.code)).toEqual(['JPY']);
-    expect(searchCurrencies(settings, 'japones').map((c) => c.code)).toEqual(['JPY']);
-    expect(searchCurrencies(settings, 'DÓLAR').map((c) => c.code)).toEqual(['USD', 'AUD']);
-  });
-
-  it('no busca sin texto, no ofrece las ya habilitadas y corta en el límite', () => {
-    expect(searchCurrencies(settings, '  ')).toEqual([]);
-    expect(searchCurrencies(settings, 'real')).toEqual([]);
-    expect(searchCurrencies(settings, 'a', 1)).toHaveLength(1);
+  it('arma los grupos del selector con nombre y código', () => {
+    expect(currencyOptionGroups(settings)).toEqual([
+      { label: 'De la región', options: [{ value: 'USD', label: 'Dólar estadounidense (USD)' }] },
+      {
+        label: 'Todas',
+        options: [
+          { value: 'AUD', label: 'Dólar australiano (AUD)' },
+          { value: 'JPY', label: 'Yen japonés (JPY)' },
+        ],
+      },
+    ]);
   });
 });

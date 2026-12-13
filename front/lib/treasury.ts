@@ -216,21 +216,12 @@ export function addableCurrencies(settings: CurrencySettings) {
   return { frequent, others };
 }
 
-const SEARCH_LIMIT = 8;
-
-const normalize = (text: string) =>
-  text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
-
-/** Busca entre las que se pueden agregar por código o nombre, sin importar tildes; primero las que coinciden por código. */
-export function searchCurrencies(settings: CurrencySettings, query: string, limit = SEARCH_LIMIT) {
-  const q = normalize(query.trim());
-  if (!q) return [];
+/** Grupos para elegir la moneda a agregar: las de la región arriba, después todas. */
+export function currencyOptionGroups(settings: CurrencySettings) {
   const { frequent, others } = addableCurrencies(settings);
-  const all = [...frequent, ...others];
-  const byCode = all.filter((c) => normalize(c.code).startsWith(q));
-  const byName = all.filter((c) => !byCode.includes(c) && normalize(c.name).includes(q));
-  return [...byCode, ...byName].slice(0, limit);
+  const option = (c: { code: string; name: string }) => ({ value: c.code, label: `${c.name} (${c.code})` });
+  return [
+    { label: 'De la región', options: frequent.map(option) },
+    { label: 'Todas', options: others.map(option) },
+  ];
 }

@@ -59,15 +59,11 @@ describe('treasury settings currencies', () => {
     expect(render()).toContain('Cotización de hoy de Dólar estadounidense');
   });
 
-  it('offers the regional currencies as buttons and a search for any other', () => {
+  it('offers the currencies to add in a searchable select', () => {
     state.permissions = ['treasury:manage'];
     const html = render();
-    expect(html).toContain('aria-label="Monedas de la región"');
-    expect(html).toContain('Real brasileño (BRL)');
-    expect(html).not.toMatch(/Monedas de la región[^]*Dólar estadounidense \(USD\)/);
-    expect(html).toContain('Buscar por nombre o código');
-    expect(html).not.toContain('role="listbox"');
-    expect(html).toContain('Elegí una moneda de la región o buscá otra.');
+    expect(html).toContain('aria-label="Moneda a agregar"');
+    expect(html).toContain('Elegí una moneda');
   });
 
   it('warns about a currency without any rate', () => {
