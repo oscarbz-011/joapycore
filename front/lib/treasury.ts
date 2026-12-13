@@ -215,3 +215,22 @@ export function addableCurrencies(settings: CurrencySettings) {
     .sort((a, b) => a.name.localeCompare(b.name, 'es'));
   return { frequent, others };
 }
+
+const SEARCH_LIMIT = 8;
+
+const normalize = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase();
+
+/** Busca entre las que se pueden agregar por código o nombre, sin importar tildes; primero las que coinciden por código. */
+export function searchCurrencies(settings: CurrencySettings, query: string, limit = SEARCH_LIMIT) {
+  const q = normalize(query.trim());
+  if (!q) return [];
+  const { frequent, others } = addableCurrencies(settings);
+  const all = [...frequent, ...others];
+  const byCode = all.filter((c) => normalize(c.code).startsWith(q));
+  const byName = all.filter((c) => !byCode.includes(c) && normalize(c.name).includes(q));
+  return [...byCode, ...byName].slice(0, limit);
+}

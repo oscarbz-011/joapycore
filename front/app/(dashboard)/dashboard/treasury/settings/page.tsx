@@ -17,6 +17,7 @@ import {
   defaultAccountOptions,
   foreignCurrencies,
   formatAmount,
+  searchCurrencies,
 } from '@/lib/treasury';
 import { usePermission } from '@/lib/permissions';
 import { useTableSort } from '@/lib/use-table-sort';
@@ -26,15 +27,9 @@ import { SortableHeader } from '@/components/sortable-header';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-} from '@/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 
 const SECTION_LABEL = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground/60';
 const ALL_BRANCHES = 'all';
@@ -234,8 +229,10 @@ function AddCurrencyForm({
 }>) {
   const queryClient = useQueryClient();
   const [code, setCode] = useState('');
+  const [query, setQuery] = useState('');
   const [rate, setRate] = useState(0);
-  const { frequent, others } = addableCurrencies(settings);
+  const { frequent } = addableCurrencies(settings);
+  const results = searchCurrencies(settings, query);
   const chosen = settings.currencies.find((c) => c.code === code);
 
   const add = useMutation({
@@ -254,56 +251,91 @@ function AddCurrencyForm({
 
   return (
     <form
-      className="grid gap-4 p-6 md:grid-cols-[2fr_1fr_auto] md:items-end"
+      className="space-y-4 p-6"
       onSubmit={(e) => {
         e.preventDefault();
         onError('');
         add.mutate();
       }}
     >
+      <p className="text-sm font-medium text-foreground">Agregar moneda</p>
+
+      {frequent.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">De la región</p>
+          <div role="group" aria-label="Monedas de la región" className="flex flex-wrap gap-2">
+            {frequent.map((c) => (
+              <Button
+                key={c.code}
+                type="button"
+                size="sm"
+                variant={c.code === code ? 'default' : 'outline'}
+                aria-pressed={c.code === code}
+                onClick={() => setCode(c.code)}
+              >
+                {c.name} ({c.code})
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="space-y-1.5">
-        <Label>Agregar moneda</Label>
-        <Select value={code} onValueChange={(v) => setCode(v ?? '')}>
-          <SelectTrigger className="w-full" aria-label="Moneda a agregar">
-            <span className="flex-1 truncate text-left text-sm">
-              {chosen ? `${chosen.name} (${chosen.code})` : 'Elegí una moneda'}
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            {frequent.length > 0 && (
-              <SelectGroup>
-                <SelectLabel>De la región</SelectLabel>
-                {frequent.map((c) => (
-                  <SelectItem key={c.code} value={c.code}>
-                    {c.name} ({c.code})
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            )}
-            <SelectGroup>
-              <SelectLabel>Todas</SelectLabel>
-              {others.map((c) => (
-                <SelectItem key={c.code} value={c.code}>
-                  {c.name} ({c.code})
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="new-currency-rate">Cotización de hoy ({baseSymbol})</Label>
-        <NumericInput
-          id="new-currency-rate"
-          className={AMOUNT_INPUT_CLASS}
-          value={rate}
-          decimals={4}
-          onChange={setRate}
+        <Label htmlFor="currency-search">Otra moneda</Label>
+        <Input
+          id="currency-search"
+          type="search"
+          autoComplete="off"
+          placeholder="Buscar por nombre o código, por ejemplo yen o GBP"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
         />
+        {query.trim() !== '' &&
+          (results.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Ninguna moneda coincide con «{query.trim()}».</p>
+          ) : (
+            <ul aria-label="Monedas encontradas" className="divide-y divide-border rounded-lg border border-border">
+              {results.map((c) => (
+                <li key={c.code}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-auto w-full justify-between rounded-none px-3 py-2 font-normal"
+                    onClick={() => {
+                      setCode(c.code);
+                      setQuery('');
+                    }}
+                  >
+                    <span>{c.name}</span>
+                    <span className="font-mono text-muted-foreground">{c.code}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ))}
       </div>
-      <Button type="submit" disabled={!code || rate <= 0 || add.isPending}>
-        {add.isPending ? 'Agregando…' : 'Agregar'}
-      </Button>
+
+      {chosen ? (
+        <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
+          <div className="space-y-1.5">
+            <Label htmlFor="new-currency-rate">
+              Cotización de hoy de {chosen.name} ({baseSymbol} por {chosen.symbol} 1)
+            </Label>
+            <NumericInput
+              id="new-currency-rate"
+              className={AMOUNT_INPUT_CLASS}
+              value={rate}
+              decimals={4}
+              onChange={setRate}
+            />
+          </div>
+          <Button type="submit" disabled={rate <= 0 || add.isPending}>
+            {add.isPending ? 'Agregando…' : `Agregar ${chosen.code}`}
+          </Button>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">Elegí una moneda de la región o buscá otra.</p>
+      )}
     </form>
   );
 }
