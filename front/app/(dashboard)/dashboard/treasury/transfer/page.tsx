@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api/api-error';
@@ -43,11 +43,20 @@ function useRate(currency: string | undefined, base: string | undefined, date: s
 }
 
 export default function TreasuryTransferPage() {
+  return (
+    <Suspense fallback={null}>
+      <TransferScreen />
+    </Suspense>
+  );
+}
+
+function TransferScreen() {
   const router = useRouter();
+  const presetFrom = useSearchParams().get('from');
   const queryClient = useQueryClient();
   const back = () => router.push(TREASURY_PATH);
   const [form, setForm] = useState<TransferForm>({
-    fromAccountId: null,
+    fromAccountId: presetFrom,
     toAccountId: null,
     amount: 0,
     toAmount: 0,

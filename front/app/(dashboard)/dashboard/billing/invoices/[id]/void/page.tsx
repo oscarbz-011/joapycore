@@ -36,7 +36,11 @@ export default function VoidInvoicePage() {
     queryFn: () => billingApi.getInvoice(id),
   });
   const refunding = invoice?.status === 'PAID' && settlement.mode === 'REFUND';
-  const account = useTreasuryAccount(refunding ? settlement.method : null, invoice?.saleOrder?.branchId ?? null);
+  const account = useTreasuryAccount(
+    refunding ? settlement.method : null,
+    invoice?.saleOrder?.branchId ?? null,
+    'OUT',
+  );
 
   const voidInvoice = useMutation({
     mutationFn: () =>

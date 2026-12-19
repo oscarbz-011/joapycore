@@ -1,6 +1,10 @@
 import Decimal from 'decimal.js';
 import { money } from './money';
 import type {
+  CashOutflowKind,
+  CashOutflowMode,
+  CashOutflowStatus,
+  CashSessionStatus,
   FinancialAccount,
   FinancialAccountType,
   PayableAccounts,
@@ -10,6 +14,7 @@ import type {
   TreasurySource,
 } from './api/treasury';
 import { CURRENCY_FORMATS } from './currency-catalog';
+import { formatDatePY } from './date';
 import type { PaymentMethod } from './payment-methods';
 
 export const TREASURY_PATH = '/dashboard/treasury';
@@ -35,7 +40,68 @@ export const SOURCE_LABELS: Record<TreasurySource, string> = {
   SUPPLIER_PAYMENT: 'Pago a proveedor',
   BILLING_REFUND: 'Devolución al cliente',
   PAYROLL: 'Sueldos',
+  CASH_COUNT: 'Diferencia de arqueo',
+  CASH_OUTFLOW: 'Egreso de caja',
 };
+
+export const CASH_PATH = `${TREASURY_PATH}/cash`;
+
+export const CASH_SESSION_STATUS_LABELS: Record<CashSessionStatus, string> = {
+  OPEN: 'Abierta',
+  CLOSED: 'Cerrada',
+  DISCREPANCY: 'Cerrada con diferencia',
+};
+
+export const CASH_OUTFLOW_KIND_LABELS: Record<CashOutflowKind, string> = {
+  WITHDRAWAL: 'Retiro',
+  EXPENSE: 'Gasto',
+};
+
+export const CASH_OUTFLOW_STATUS_LABELS: Record<CashOutflowStatus, string> = {
+  PENDING: 'Pendiente',
+  APPROVED: 'Aprobado',
+  REJECTED: 'Rechazado',
+};
+
+export const CASH_OUTFLOW_MODE_LABELS: Record<CashOutflowMode, string> = {
+  PERMISSION: 'Quien tenga el permiso los registra',
+  APPROVAL: 'Los aprueba un supervisor',
+};
+
+export function personName(person: { firstName: string; lastName: string } | null | undefined): string {
+  return person ? `${person.firstName} ${person.lastName}`.trim() : '—';
+}
+
+/** Lo contado frente a lo esperado: la diferencia, y si hace falta explicarla. */
+export function countGap(declared: number | null, expected: Decimal.Value | null | undefined) {
+  if (declared === null || expected === null || expected === undefined) return null;
+  const gap = money(declared).minus(money(expected));
+  return { gap, needsNote: !gap.isZero() };
+}
+
+export function countProblem(
+  declared: number | null,
+  expected: Decimal.Value | null | undefined,
+  note: string,
+): string | null {
+  if (declared === null || declared < 0) return 'Indicá cuánto efectivo contaste';
+  if (countGap(declared, expected)?.needsNote && !note.trim()) {
+    return 'Lo contado no coincide con lo esperado: explicá la diferencia';
+  }
+  return null;
+}
+
+export function outflowProblem(
+  form: { amount: number; reason: string },
+  available: Decimal.Value | null | undefined,
+): string | null {
+  if (form.amount <= 0) return 'Indicá el monto';
+  if (form.reason.trim().length < 3) return 'Explicá el motivo';
+  if (available !== null && available !== undefined && money(form.amount).gt(money(available))) {
+    return 'No hay suficiente efectivo en la caja';
+  }
+  return null;
+}
 
 export const DIRECTION_LABELS: Record<TreasuryDirection, string> = {
   IN: 'Entrada',
@@ -246,4 +312,16 @@ export function currencyOptionGroups(settings: CurrencySettings) {
     { label: 'De la región', options: frequent.map(option) },
     { label: 'Todas', options: others.map(option) },
   ];
+}
+
+/** Fecha y hora de Paraguay de un instante (apertura o cierre de caja). */
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const time = new Date(iso).toLocaleTimeString('es-PY', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'America/Asuncion',
+  });
+  return `${formatDatePY(iso, 'local')} ${time}`;
 }

@@ -98,6 +98,7 @@ function IssueCreditNote() {
   const account = useTreasuryAccount(
     settlement.mode === 'REFUND' ? settlement.method : null,
     options?.invoice.branchId ?? null,
+    'OUT',
   );
   const [printError, setPrintError] = useState('');
 

@@ -15,6 +15,9 @@ type Choice = Parameters<typeof TreasuryAccountField>[0]['account'];
 const TILL = { id: 'till', name: 'Caja Central', type: 'CASH' as const, currency: 'PYG', branchId: null };
 const BASE: Choice = {
   active: true,
+  direction: 'IN',
+  till: null,
+  needsTill: false,
   paymentMethod: 'CASH',
   isLoading: false,
   error: null,
@@ -26,8 +29,8 @@ const BASE: Choice = {
   blocked: false,
 };
 
-const render = (account: Choice, direction?: 'IN' | 'OUT') =>
-  renderToStaticMarkup(createElement(TreasuryAccountField, { account, direction }));
+const render = (account: Choice, direction: 'IN' | 'OUT' = 'IN') =>
+  renderToStaticMarkup(createElement(TreasuryAccountField, { account: { ...account, direction } }));
 
 describe('treasury account field', () => {
   it('shows nothing when the treasury module is off', () => {
@@ -50,6 +53,20 @@ describe('treasury account field', () => {
     state.permissions = ['treasury:manage'];
     expect(render(noDefault)).toContain('Efectivo no tiene cuenta por defecto.');
     expect(render(noDefault)).toContain('href="/dashboard/treasury/settings"');
+  });
+
+  it('asks to open the till before collecting cash, with a link only for who can open one', () => {
+    const noTill = { ...BASE, needsTill: true, blocked: true, financialAccountId: undefined };
+    state.permissions = [];
+    expect(render(noTill)).toContain('Para cobrar en efectivo tenés que tener tu caja abierta.');
+    expect(render(noTill)).not.toContain('Abrir mi caja');
+    state.permissions = ['treasury:cash:operate'];
+    expect(render(noTill)).toContain('href="/dashboard/treasury/cash"');
+  });
+
+  it('says the cash goes into the open till of the cashier', () => {
+    const html = render({ ...BASE, till: { id: 'cs-1', accountId: 'till', accountName: 'Caja Central' } });
+    expect(html).toContain('El efectivo entra en tu caja abierta, Caja Central.');
   });
 
   it('warns when there are no accounts and links to create one only for who can', () => {

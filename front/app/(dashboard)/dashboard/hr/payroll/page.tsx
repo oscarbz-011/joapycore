@@ -151,7 +151,7 @@ function ConfigPanel() {
 function PayPayrollForm({ record, onDone }: { record: PayrollRecord; onDone: () => void }) {
   const queryClient = useQueryClient();
   const [method, setMethod] = useState<PaymentMethod>('BANK_TRANSFER');
-  const account = useTreasuryAccount(method);
+  const account = useTreasuryAccount(method, null, 'OUT');
   const pay = useMutation({
     mutationFn: () => hrApi.markPaid(record.id, { paymentMethod: method, financialAccountId: account.financialAccountId }),
     onSuccess: async () => {
@@ -179,7 +179,7 @@ function PayPayrollForm({ record, onDone }: { record: PayrollRecord; onDone: () 
             </SelectContent>
           </Select>
         </div>
-        <TreasuryAccountField account={account} direction="OUT" id={`payroll-account-${record.id}`} />
+        <TreasuryAccountField account={account} id={`payroll-account-${record.id}`} />
       </div>
       {pay.isError && (
         <p role="alert" className="text-xs text-destructive">

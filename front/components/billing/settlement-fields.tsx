@@ -128,7 +128,7 @@ export function SettlementFields({
           </div>
           {account && value.method && (
             <div className="sm:col-span-2">
-              <TreasuryAccountField account={account} direction="OUT" id="refund-account" />
+              <TreasuryAccountField account={account} id="refund-account" />
             </div>
           )}
         </div>
