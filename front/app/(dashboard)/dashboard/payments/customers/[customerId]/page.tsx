@@ -11,10 +11,12 @@ import { financeApi, type Loan } from "@/lib/api/finance";
 import { paymentsApi, type AccountsReceivable } from "@/lib/api/payments";
 import { arUrgency } from "@/lib/ar-urgency";
 import {
+  ALL_PRODUCTS,
   customerSummary,
   loanInvoiceRef,
   loanProgress,
   loanTitle,
+  loansFor,
   selectAllAcross,
   selectByAmountAcross,
   selectedByLoan,
@@ -30,6 +32,7 @@ import { RequirePermission } from "@/components/require-permission";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -135,6 +138,7 @@ function CreditSection({
   const [paying, setPaying] = useState(false);
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
   const [openLoans, setOpenLoans] = useState<Set<string>>(new Set());
+  const [target, setTarget] = useState<string>(ALL_PRODUCTS);
   // Elegir a mano deja sin efecto el monto tipeado.
   const pick = (next: Selection) => {
     setSelection(next);
@@ -169,7 +173,16 @@ function CreditSection({
   const groups = selectedByLoan(loans, selection);
   const selectedCount = groups.reduce((count, group) => count + group.length, 0);
   const toCollect = selectionTotal(selection);
-  const preview = amount > 0 ? selectByAmountAcross(loans, amount) : null;
+  const targetLoan = loans.length > 1 ? loans.find((loan) => loan.id === target) : undefined;
+  const preview = amount > 0 ? selectByAmountAcross(loansFor(loans, target), amount) : null;
+  const payPartial = (loanId: string) => {
+    setTarget(loanId);
+    document.getElementById("collect-amount")?.focus();
+  };
+  const payFull = (loan: Loan) => {
+    setTarget(loan.id);
+    pick(selectAllAcross([loan]));
+  };
   const previewCount = preview ? Object.keys(preview.selection).length : 0;
   const nextDueLoan = summary.nextDue
     ? loans.find((loan) => loan.installments.some((inst) => inst.id === summary.nextDue?.id))
@@ -267,6 +280,10 @@ function CreditSection({
                 selection={selection}
                 onToggle={(inst) => pick(toggle(selection, inst))}
                 onShowInvoice={setInvoiceId}
+                {...(loans.length > 1 && {
+                  onPayFull: () => payFull(loan),
+                  onPayPartial: () => payPartial(loan.id),
+                })}
               />
             ))}
           </div>
@@ -274,6 +291,31 @@ function CreditSection({
 
         <aside aria-label="Cobrar" className={cn(PANEL, "h-fit space-y-4 xl:sticky xl:top-4")}>
           <h2 className="text-base font-semibold">Cobrar</h2>
+
+          {loans.length > 1 && (
+            <div className="space-y-1.5">
+              <Label htmlFor="collect-target">Aplicar a</Label>
+              <Select value={target} onValueChange={(value) => value && setTarget(value)}>
+                <SelectTrigger id="collect-target" className="w-full" aria-label="Aplicar a">
+                  <span className="flex-1 truncate text-left text-sm">
+                    {targetLoan ? loanTitle(targetLoan) : "Todos los productos"}
+                  </span>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_PRODUCTS}>Todos los productos</SelectItem>
+                  {loans.map((loan) => {
+                    const invoice = loanInvoiceRef(loan);
+                    return (
+                      <SelectItem key={loan.id} value={loan.id}>
+                        {loanTitle(loan)}
+                        {invoice ? ` · Factura ${invoice}` : ""}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="collect-amount">Monto que entrega el cliente</Label>
@@ -296,7 +338,9 @@ function CreditSection({
             </div>
             <p className="text-xs text-muted-foreground">
               {!preview
-                ? "Se reparte entre todos los productos, primero las cuotas que vencieron antes."
+                ? targetLoan
+                  ? `Se aplica solo a ${loanTitle(targetLoan)}, primero las cuotas que vencieron antes.`
+                  : "Se reparte entre todos los productos, primero las cuotas que vencieron antes."
                 : previewCount === 0
                   ? "No hay cuotas pendientes para cubrir."
                   : `Cubre ${previewCount} ${previewCount === 1 ? "cuota" : "cuotas"}${preview.lastIsPartial ? "; la última queda parcial" : ""}.`}
@@ -370,6 +414,8 @@ function LoanPanel({
   selection,
   onToggle,
   onShowInvoice,
+  onPayFull,
+  onPayPartial,
 }: {
   loan: Loan;
   open: boolean;
@@ -378,6 +424,9 @@ function LoanPanel({
   selection: Selection;
   onToggle: Parameters<typeof InstallmentsTable>[0]["onToggle"];
   onShowInvoice: (invoiceId: string) => void;
+  /** Solo con varios productos: cobrar este producto entero o una parte. */
+  onPayFull?: () => void;
+  onPayPartial?: () => void;
 }) {
   const [showPaid, setShowPaid] = useState(false);
   const summary = loanSummary(loan.installments);
@@ -465,6 +514,16 @@ function LoanPanel({
               {loan.totalInstallments} cuotas de {formatPrice(Number(loan.installments[0]?.amount ?? 0))}
             </p>
             <div className="flex flex-wrap gap-2">
+              {summary.nextDue && onPayPartial && (
+                <Button variant="outline" size="sm" onClick={onPayPartial}>
+                  Pago parcial
+                </Button>
+              )}
+              {summary.nextDue && onPayFull && (
+                <Button variant="outline" size="sm" onClick={onPayFull}>
+                  Cobrar todo el producto
+                </Button>
+              )}
               {progress.paidCount > 0 && (
                 <Button variant="ghost" size="sm" onClick={() => setShowPaid((value) => !value)}>
                   {showPaid ? "Ocultar pagadas" : `Mostrar pagadas (${progress.paidCount})`}
