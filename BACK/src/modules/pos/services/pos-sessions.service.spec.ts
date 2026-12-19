@@ -31,7 +31,10 @@ describe('PosSessionsService', () => {
     findAll: jest.Mock;
     create: jest.Mock;
     close: jest.Mock;
+    linkCashSession: jest.Mock;
   };
+  let cashSessions: { openForPos: jest.Mock; closeForPos: jest.Mock };
+  const tx = { tx: true };
   let posTerminalsService: { findOne: jest.Mock };
   let eventEmitter: { emit: jest.Mock };
   let billing: { findSeries: jest.Mock };
@@ -45,6 +48,13 @@ describe('PosSessionsService', () => {
       findAll: jest.fn(),
       create: jest.fn(),
       close: jest.fn(),
+      linkCashSession: jest.fn((_t, id, cashSessionId) =>
+        Promise.resolve(makeSession({ id, cashSessionId })),
+      ),
+    };
+    cashSessions = {
+      openForPos: jest.fn().mockResolvedValue({ id: 'till-1' }),
+      closeForPos: jest.fn(),
     };
     posTerminalsService = {
       findOne: jest.fn().mockResolvedValue({ id: 'terminal-1' }),
@@ -58,6 +68,8 @@ describe('PosSessionsService', () => {
       eventEmitter as any,
       billing as any,
       sources as any,
+      { $transaction: (fn: (client: unknown) => unknown) => fn(tx) } as any,
+      cashSessions,
     );
   });
 
@@ -146,11 +158,12 @@ describe('PosSessionsService', () => {
       );
 
       expect(result.id).toBe('session-1');
-      expect(posSessionsRepository.create).toHaveBeenCalledWith('tenant-1', {
-        terminalId: 'terminal-1',
-        cashierId: 'user-1',
-        openingCash: 500_000,
-      });
+      expect(posSessionsRepository.create).toHaveBeenCalledWith(
+        'tenant-1',
+        { terminalId: 'terminal-1', cashierId: 'user-1', openingCash: 500_000 },
+        tx,
+      );
+      expect(cashSessions.openForPos).not.toHaveBeenCalled();
       expect(eventEmitter.emit).toHaveBeenCalledWith(
         'pos.session.opened',
         expect.objectContaining({
@@ -158,6 +171,108 @@ describe('PosSessionsService', () => {
           sessionId: 'session-1',
         }),
       );
+    });
+  });
+
+  describe('caja de Tesorería de la terminal', () => {
+    it('opens the till of the terminal account in the same transaction', async () => {
+      posTerminalsService.findOne.mockResolvedValue({
+        id: 'terminal-1',
+        financialAccountId: 'acc-1',
+      });
+      posSessionsRepository.findActiveByTerminal.mockResolvedValue(null);
+      posSessionsRepository.create.mockResolvedValue(makeSession());
+
+      const result = await service.open(
+        'tenant-1',
+        { terminalId: 'terminal-1', openingCash: 500_000 },
+        'user-1',
+      );
+
+      expect(cashSessions.openForPos).toHaveBeenCalledWith(tx, 'tenant-1', {
+        accountId: 'acc-1',
+        userId: 'user-1',
+        declared: 500_000,
+      });
+      expect(posSessionsRepository.linkCashSession).toHaveBeenCalledWith(
+        'tenant-1',
+        'session-1',
+        'till-1',
+        tx,
+      );
+      expect(result).toMatchObject({ cashSessionId: 'till-1' });
+    });
+
+    it('keeps the POS session alone when Tesorería is not active', async () => {
+      posTerminalsService.findOne.mockResolvedValue({
+        id: 'terminal-1',
+        financialAccountId: 'acc-1',
+      });
+      posSessionsRepository.findActiveByTerminal.mockResolvedValue(null);
+      posSessionsRepository.create.mockResolvedValue(makeSession());
+      cashSessions.openForPos.mockResolvedValue(null);
+
+      const result = await service.open(
+        'tenant-1',
+        { terminalId: 'terminal-1', openingCash: 500_000 },
+        'user-1',
+      );
+
+      expect(posSessionsRepository.linkCashSession).not.toHaveBeenCalled();
+      expect(result.id).toBe('session-1');
+    });
+
+    it('takes expected and difference from the till when closing', async () => {
+      posSessionsRepository.findById.mockResolvedValue(
+        makeSession({ cashSessionId: 'till-1' }),
+      );
+      cashSessions.closeForPos.mockResolvedValue({
+        expected: '820000',
+        difference: '-5000',
+      });
+      posSessionsRepository.close.mockImplementation((_t, id, data) =>
+        Promise.resolve({ id, ...data }),
+      );
+
+      const result = await service.close(
+        'tenant-1',
+        'session-1',
+        { closingCash: 815_000, notes: 'Faltó cambio' },
+        'user-2',
+      );
+
+      expect(cashSessions.closeForPos).toHaveBeenCalledWith(tx, 'tenant-1', {
+        sessionId: 'till-1',
+        userId: 'user-2',
+        declared: 815_000,
+        note: 'Faltó cambio',
+      });
+      expect(sources.sumCashPayments).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        expectedCash: 820_000,
+        difference: -5_000,
+        status: 'DISCREPANCY',
+      });
+    });
+
+    it('falls back to the POS count when the till was already closed', async () => {
+      posSessionsRepository.findById.mockResolvedValue(
+        makeSession({ cashSessionId: 'till-1', openingCash: 500_000 }),
+      );
+      cashSessions.closeForPos.mockResolvedValue(null);
+      sources.sumCashPayments.mockResolvedValue({ _sum: { amount: 100_000 } });
+      posSessionsRepository.close.mockImplementation((_t, id, data) =>
+        Promise.resolve({ id, ...data }),
+      );
+
+      const result = await service.close(
+        'tenant-1',
+        'session-1',
+        { closingCash: 600_000 },
+        'user-1',
+      );
+
+      expect(result).toMatchObject({ expectedCash: 600_000, status: 'CLOSED' });
     });
   });
 
@@ -192,7 +307,7 @@ describe('PosSessionsService', () => {
       sources.sumCashPayments.mockResolvedValue({
         _sum: { amount: 150_000 },
       });
-      posSessionsRepository.close.mockImplementation((id, data) =>
+      posSessionsRepository.close.mockImplementation((_t, id, data) =>
         Promise.resolve({ id, ...data }),
       );
 
@@ -204,12 +319,14 @@ describe('PosSessionsService', () => {
       );
 
       expect(posSessionsRepository.close).toHaveBeenCalledWith(
+        'tenant-1',
         'session-1',
         expect.objectContaining({
           expectedCash: 650_000,
           difference: 0,
           status: 'CLOSED',
         }),
+        tx,
       );
       expect(result.status).toBe('CLOSED');
     });
@@ -221,7 +338,7 @@ describe('PosSessionsService', () => {
       sources.sumCashPayments.mockResolvedValue({
         _sum: { amount: 150_000 },
       });
-      posSessionsRepository.close.mockImplementation((id, data) =>
+      posSessionsRepository.close.mockImplementation((_t, id, data) =>
         Promise.resolve({ id, ...data }),
       );
 
@@ -233,12 +350,14 @@ describe('PosSessionsService', () => {
       );
 
       expect(posSessionsRepository.close).toHaveBeenCalledWith(
+        'tenant-1',
         'session-1',
         expect.objectContaining({
           expectedCash: 650_000,
           difference: 200,
           status: 'DISCREPANCY',
         }),
+        tx,
       );
       expect(result.status).toBe('DISCREPANCY');
       expect(eventEmitter.emit).toHaveBeenCalledWith(

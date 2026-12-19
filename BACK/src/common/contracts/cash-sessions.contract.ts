@@ -23,6 +23,7 @@ export interface CashSessions {
     input: { accountId: string; userId: string; declared: MoneyValue },
   ): Promise<{ id: string } | null>;
 
+  /** Null si la caja ya se cerró por otro camino. */
   closeForPos(
     tx: Prisma.TransactionClient,
     tenantId: string,
@@ -32,5 +33,5 @@ export interface CashSessions {
       declared: MoneyValue;
       note?: string | null;
     },
-  ): Promise<PosTillClosing>;
+  ): Promise<PosTillClosing | null>;
 }

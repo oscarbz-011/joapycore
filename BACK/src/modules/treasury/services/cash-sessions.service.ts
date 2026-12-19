@@ -222,7 +222,9 @@ export class CashSessionsService implements CashSessions {
       declared: MoneyValue;
       note?: string | null;
     },
-  ): Promise<PosTillClosing> {
+  ): Promise<PosTillClosing | null> {
+    const session = await this.sessions.findById(tenantId, input.sessionId, tx);
+    if (session?.status !== 'OPEN') return null;
     const closing = await this.closeIn(tx, tenantId, {
       sessionId: input.sessionId,
       actor: { id: input.userId, permissions: [] },
@@ -465,7 +467,11 @@ export class CashSessionsService implements CashSessions {
         'Esta caja está abierta en el POS: cerrala desde ahí',
       );
     }
-    if (session.openedById !== input.actor.id && !canApprove(input.actor)) {
+    if (
+      !input.fromPos &&
+      session.openedById !== input.actor.id &&
+      !canApprove(input.actor)
+    ) {
       throw new ForbiddenException('Solo quien abrió la caja puede cerrarla');
     }
     if ((await this.sessions.countPending(tx, tenantId, session.id)) > 0) {

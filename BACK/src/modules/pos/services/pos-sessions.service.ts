@@ -6,8 +6,13 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { RowScope } from '../../../common/access/row-scope';
+import {
+  CASH_SESSIONS,
+  type CashSessions,
+} from '../../../common/contracts/cash-sessions.contract';
 import { EventBus } from '../../../common/events/event-bus';
-import { PosSessionStatus } from '@prisma/client';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { PosSessionStatus, type Prisma } from '@prisma/client';
 import type { AuditLogEvent } from '../../../audit/audit-log.event';
 import {
   BILLING_GATEWAY,
@@ -31,11 +36,15 @@ export class PosSessionsService {
     private readonly eventEmitter: EventBus,
     @Inject(BILLING_GATEWAY) private readonly billing: BillingGateway,
     private readonly sources: PosSourcesRepository,
+    private readonly prisma: PrismaService,
+    @Inject(CASH_SESSIONS) private readonly cashSessions: CashSessions,
   ) {}
 
   async open(tenantId: string, dto: OpenPosSessionDto, cashierId: string) {
-    // 404s if the terminal doesn't belong to this tenant
-    await this.posTerminalsService.findOne(tenantId, dto.terminalId);
+    const terminal = await this.posTerminalsService.findOne(
+      tenantId,
+      dto.terminalId,
+    );
 
     const existing = await this.posSessionsRepository.findActiveByTerminal(
       tenantId,
@@ -47,10 +56,31 @@ export class PosSessionsService {
       );
     }
 
-    const session = await this.posSessionsRepository.create(tenantId, {
-      terminalId: dto.terminalId,
-      cashierId,
-      openingCash: dto.openingCash,
+    // Abrir el POS abre la caja de Tesorería de su terminal: una sola sesión.
+    const session = await this.prisma.$transaction(async (tx) => {
+      const created = await this.posSessionsRepository.create(
+        tenantId,
+        {
+          terminalId: dto.terminalId,
+          cashierId,
+          openingCash: dto.openingCash,
+        },
+        tx,
+      );
+      if (!terminal.financialAccountId) return created;
+      const till = await this.cashSessions.openForPos(tx, tenantId, {
+        accountId: terminal.financialAccountId,
+        userId: cashierId,
+        declared: dto.openingCash,
+      });
+      return till
+        ? this.posSessionsRepository.linkCashSession(
+            tenantId,
+            created.id,
+            till.id,
+            tx,
+          )
+        : created;
     });
 
     this.eventEmitter.emit('pos.session.opened', {
@@ -114,22 +144,32 @@ export class PosSessionsService {
       throw new UnprocessableEntityException('Esta sesión ya está cerrada');
     }
 
-    const cashSum = await this.sources.sumCashPayments(tenantId, id);
-    const expected = money(session.openingCash).plus(
-      money(cashSum._sum.amount),
-    );
-    const gap = money(dto.closingCash).minus(expected);
-    const status = gap.isZero() ? 'CLOSED' : 'DISCREPANCY';
-    const expectedCash = expected.toNumber();
-    const difference = gap.toNumber();
-
-    const closed = await this.posSessionsRepository.close(id, {
-      closingCash: dto.closingCash,
-      expectedCash,
-      difference,
-      status,
-      notes: dto.notes,
-    });
+    const { closed, expectedCash, difference, status } =
+      await this.prisma.$transaction(async (tx) => {
+        const till = session.cashSessionId
+          ? await this.cashSessions.closeForPos(tx, tenantId, {
+              sessionId: session.cashSessionId,
+              userId,
+              declared: dto.closingCash,
+              note: dto.notes,
+            })
+          : null;
+        const counted =
+          till ?? (await this.countPosCash(tenantId, session, dto));
+        const gap = money(counted.difference);
+        const result = {
+          expectedCash: money(counted.expected).toNumber(),
+          difference: gap.toNumber(),
+          status: gap.isZero() ? ('CLOSED' as const) : ('DISCREPANCY' as const),
+        };
+        const updated = await this.posSessionsRepository.close(
+          tenantId,
+          id,
+          { closingCash: dto.closingCash, notes: dto.notes, ...result },
+          tx,
+        );
+        return { closed: updated, ...result };
+      });
 
     this.eventEmitter.emit('pos.session.closed', {
       tenantId,
@@ -149,5 +189,18 @@ export class PosSessionsService {
     } satisfies AuditLogEvent);
 
     return closed;
+  }
+
+  /** Sin caja de Tesorería, lo esperado es la apertura más lo cobrado en efectivo. */
+  private async countPosCash(
+    tenantId: string,
+    session: { id: string; openingCash: Prisma.Decimal | number },
+    dto: ClosePosSessionDto,
+  ) {
+    const cashSum = await this.sources.sumCashPayments(tenantId, session.id);
+    const expected = money(session.openingCash).plus(
+      money(cashSum._sum.amount),
+    );
+    return { expected, difference: money(dto.closingCash).minus(expected) };
   }
 }

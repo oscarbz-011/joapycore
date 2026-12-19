@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PosSessionStatus } from '@prisma/client';
+import type { Prisma, PosSessionStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 export interface CreatePosSessionData {
@@ -76,16 +76,38 @@ export class PosSessionsRepository {
     });
   }
 
-  create(tenantId: string, data: CreatePosSessionData) {
-    return this.prisma.posSession.create({
+  create(
+    tenantId: string,
+    data: CreatePosSessionData,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    return db.posSession.create({
       data: { tenantId, ...data, status: 'OPEN', openedAt: new Date() },
       include: this.include,
     });
   }
 
-  close(id: string, data: ClosePosSessionData) {
-    return this.prisma.posSession.update({
-      where: { id },
+  linkCashSession(
+    tenantId: string,
+    id: string,
+    cashSessionId: string,
+    db: Prisma.TransactionClient,
+  ) {
+    return db.posSession.update({
+      where: { id, tenantId },
+      data: { cashSessionId },
+      include: this.include,
+    });
+  }
+
+  close(
+    tenantId: string,
+    id: string,
+    data: ClosePosSessionData,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    return db.posSession.update({
+      where: { id, tenantId },
       data: { ...data, closedAt: new Date() },
       include: this.include,
     });

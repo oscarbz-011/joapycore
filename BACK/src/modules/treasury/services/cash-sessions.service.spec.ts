@@ -401,8 +401,39 @@ describe('CashSessionsService', () => {
         declared: 490000,
       });
 
-      expect(closing.expected.toString()).toBe('500000');
-      expect(closing.difference.toString()).toBe('-10000');
+      expect(closing?.expected.toString()).toBe('500000');
+      expect(closing?.difference.toString()).toBe('-10000');
+    });
+
+    it('returns nothing to the POS when its till was already closed', async () => {
+      const { service, sessions, tx } = setup({
+        session: openSession({ status: 'CLOSED' }),
+      });
+
+      await expect(
+        service.closeForPos(tx as never, 't-1', {
+          sessionId: 'cs-1',
+          userId: 'u-1',
+          declared: 0,
+        }),
+      ).resolves.toBeNull();
+      expect(sessions.close).not.toHaveBeenCalled();
+    });
+
+    it('lets whoever closes the POS close its till', async () => {
+      const { service, sessions, tx } = setup({
+        session: openSession({ openedFromPos: true }),
+      });
+
+      await service.closeForPos(tx as never, 't-1', {
+        sessionId: 'cs-1',
+        userId: 'u-3',
+        declared: 500000,
+      });
+
+      expect(sessions.close.mock.calls[0][3]).toMatchObject({
+        closedById: 'u-3',
+      });
     });
 
     it('rejects closing a till that is already closed', async () => {
