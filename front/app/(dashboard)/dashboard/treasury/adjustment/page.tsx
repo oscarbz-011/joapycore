@@ -8,7 +8,7 @@ import { apiErrorMessage } from '@/lib/api/api-error';
 import { treasuryApi, type TreasuryDirection } from '@/lib/api/treasury';
 import { todayISODate } from '@/lib/date';
 import { money } from '@/lib/money';
-import { AMOUNT_INPUT_CLASS, DIRECTION_LABELS, TREASURY_PATH, currencyDecimals, formatAmount } from '@/lib/treasury';
+import { AMOUNT_INPUT_CLASS, DIRECTION_LABELS, TREASURY_PATH, currencyDecimals, formatAmount, accountLabel } from '@/lib/treasury';
 import { NumericInput } from '@/components/numeric-input';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -100,13 +100,13 @@ function AdjustmentForm() {
               <Select value={accountId ?? ''} onValueChange={(v) => setAccountId(v || null)}>
                 <SelectTrigger className="w-full" aria-label="Cuenta" disabled={accountsQuery.isLoading}>
                   <span className="flex-1 truncate text-left text-sm">
-                    {account ? `${account.name} · ${formatAmount(account.balance, account.currency)}` : 'Elegir cuenta'}
+                    {account ? `${accountLabel(account)} · ${formatAmount(account.balance, account.currency)}` : 'Elegir cuenta'}
                   </span>
                 </SelectTrigger>
                 <SelectContent>
                   {accounts.map((a) => (
                     <SelectItem key={a.id} value={a.id}>
-                      {a.name} · {formatAmount(a.balance, a.currency)}
+                      {accountLabel(a)} · {formatAmount(a.balance, a.currency)}
                     </SelectItem>
                   ))}
                 </SelectContent>

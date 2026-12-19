@@ -325,3 +325,7 @@ export function formatDateTime(iso: string | null | undefined): string {
   });
   return `${formatDatePY(iso, 'local')} ${time}`;
 }
+
+/** "Caja 1 · Casa Matriz": el mismo nombre puede repetirse en otra sucursal. */
+export const accountLabel = (account: { name: string; branch?: { name: string } | null }) =>
+  account.branch ? `${account.name} · ${account.branch.name}` : account.name;

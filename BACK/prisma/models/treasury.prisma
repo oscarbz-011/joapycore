@@ -77,7 +77,7 @@ model FinancialAccount {
   cashSessions CashSession[]
   cashOutflows CashOutflow[]
 
-  @@unique([tenantId, name])
+  @@unique([tenantId, branchId, name])
   @@index([tenantId, isActive])
   @@map("financial_accounts")
 }

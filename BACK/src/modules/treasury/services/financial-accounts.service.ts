@@ -27,6 +27,8 @@ import { TreasuryLedgerService } from './treasury-ledger.service';
 const isUniqueViolation = (error: unknown) =>
   (error as { code?: string }).code === 'P2002';
 
+const NAME_TAKEN = 'Ya hay una cuenta con ese nombre en esa sucursal';
+
 @Injectable()
 export class FinancialAccountsService {
   constructor(
@@ -66,6 +68,7 @@ export class FinancialAccountsService {
     const base = await this.sources.baseCurrency(tenantId);
     await this.assertCurrencyEnabled(tenantId, base, dto.currency);
     if (dto.branchId) await this.assertBranch(tenantId, dto.branchId);
+    await this.assertNameFree(tenantId, dto.name.trim(), dto.branchId ?? null);
 
     const opening = roundIn(dto.currency, dto.openingBalance ?? 0);
     const openingDate = dateOnly(dto.openingDate);
@@ -115,7 +118,7 @@ export class FinancialAccountsService {
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException('Ya hay una cuenta con ese nombre');
+        throw new ConflictException(NAME_TAKEN);
       }
       throw error;
     }
@@ -136,6 +139,14 @@ export class FinancialAccountsService {
   ) {
     const current = await this.findOne(tenantId, id);
     if (dto.branchId) await this.assertBranch(tenantId, dto.branchId);
+    if (dto.name !== undefined || dto.branchId !== undefined) {
+      await this.assertNameFree(
+        tenantId,
+        (dto.name ?? current.name).trim(),
+        dto.branchId !== undefined ? dto.branchId : current.branchId,
+        id,
+      );
+    }
     if (dto.isActive === false && current.isActive) {
       const asDefault = await this.accounts.countDefaultsOf(tenantId, id);
       if (asDefault > 0) {
@@ -157,7 +168,7 @@ export class FinancialAccountsService {
       return updated;
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException('Ya hay una cuenta con ese nombre');
+        throw new ConflictException(NAME_TAKEN);
       }
       throw error;
     }
@@ -311,6 +322,26 @@ export class FinancialAccountsService {
         `La moneda ${currency} no está habilitada en Tesorería`,
       );
     }
+  }
+
+  private async assertNameFree(
+    tenantId: string,
+    name: string,
+    branchId: string | null,
+    excludeId?: string,
+  ) {
+    const clash = await this.accounts.findNameClash(
+      tenantId,
+      name,
+      branchId,
+      excludeId,
+    );
+    if (!clash) return;
+    throw new ConflictException(
+      clash.branch
+        ? `Ya hay una cuenta con ese nombre en ${clash.branch.name}`
+        : 'Ya hay una cuenta con ese nombre para todas las sucursales',
+    );
   }
 
   private async assertBranch(tenantId: string, branchId: string) {

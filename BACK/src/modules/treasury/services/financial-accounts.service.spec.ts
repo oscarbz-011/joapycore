@@ -27,6 +27,7 @@ describe('FinancialAccountsService', () => {
       found?: unknown[];
       account?: unknown;
       defaults?: number;
+      clash?: { id: string; branch: { id: string; name: string } | null };
     } = {},
   ) => {
     const tx = {};
@@ -45,6 +46,7 @@ describe('FinancialAccountsService', () => {
       findManyById: jest.fn().mockResolvedValue(opts.found ?? [pyg, usd]),
       countDefaultsOf: jest.fn().mockResolvedValue(opts.defaults ?? 0),
       update: jest.fn().mockResolvedValue({ id: 'acc-new' }),
+      findNameClash: jest.fn().mockResolvedValue(opts.clash ?? null),
     };
     const rates = {
       findEffective: jest.fn((_t: string, currency: string) => {
@@ -170,6 +172,39 @@ describe('FinancialAccountsService', () => {
       ).rejects.toThrow('La moneda USD no está habilitada');
     });
 
+    it('repeats a name only in another branch', async () => {
+      const { service, accounts } = setup();
+
+      await service.create('t-1', 'user-1', { ...DTO, branchId: 'br-1' });
+
+      expect(accounts.findNameClash).toHaveBeenCalledWith(
+        't-1',
+        'Caja Casa Matriz',
+        'br-1',
+        undefined,
+      );
+      expect(accounts.create).toHaveBeenCalled();
+    });
+
+    it('names the branch that already has that name', async () => {
+      const { service, accounts } = setup({
+        clash: { id: 'acc-2', branch: { id: 'br-1', name: 'Casa Matriz' } },
+      });
+
+      await expect(
+        service.create('t-1', 'user-1', { ...DTO, branchId: 'br-1' }),
+      ).rejects.toThrow('Ya hay una cuenta con ese nombre en Casa Matriz');
+      expect(accounts.create).not.toHaveBeenCalled();
+    });
+
+    it('does not repeat the name of an account for all branches', async () => {
+      const { service } = setup({ clash: { id: 'acc-2', branch: null } });
+
+      await expect(service.create('t-1', 'user-1', DTO)).rejects.toThrow(
+        'Ya hay una cuenta con ese nombre para todas las sucursales',
+      );
+    });
+
     it('explains a repeated name', async () => {
       const { service, accounts } = setup();
       accounts.create.mockRejectedValue({ code: 'P2002' });
@@ -188,6 +223,31 @@ describe('FinancialAccountsService', () => {
         service.update('t-1', 'user-1', 'acc-new', { isActive: false }),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
       expect(accounts.update).not.toHaveBeenCalled();
+    });
+
+    it('checks the name against the branch the account ends up in', async () => {
+      const { service, accounts } = setup({
+        account: { ...pyg, id: 'acc-new', name: 'Caja 1', branchId: 'br-1' },
+      });
+
+      await service.update('t-1', 'user-1', 'acc-new', { branchId: null });
+
+      expect(accounts.findNameClash).toHaveBeenCalledWith(
+        't-1',
+        'Caja 1',
+        null,
+        'acc-new',
+      );
+    });
+
+    it('does not check the name when only the bank changes', async () => {
+      const { service, accounts } = setup();
+
+      await service.update('t-1', 'user-1', 'acc-new', {
+        bankName: 'Banco Atlas',
+      });
+
+      expect(accounts.findNameClash).not.toHaveBeenCalled();
     });
 
     it('does not find an account of another company', async () => {

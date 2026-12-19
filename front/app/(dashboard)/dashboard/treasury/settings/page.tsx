@@ -24,6 +24,7 @@ import {
   defaultAccountOptions,
   foreignCurrencies,
   formatAmount,
+  accountLabel,
 } from '@/lib/treasury';
 import { usePermission } from '@/lib/permissions';
 import { useTableSort } from '@/lib/use-table-sort';
@@ -430,13 +431,13 @@ function DefaultsCard({ baseCurrency }: Readonly<{ baseCurrency: string }>) {
             <Select value={accountId} onValueChange={(v) => setAccountId(v ?? '')}>
               <SelectTrigger className="w-full" aria-label="Cuenta" disabled={options.length === 0}>
                 <span className="flex-1 truncate text-left text-sm">
-                  {selectedAccount?.name ?? (options.length === 0 ? `Sin cuentas en ${baseCurrency}` : 'Elegir cuenta')}
+                  {selectedAccount ? accountLabel(selectedAccount) : options.length === 0 ? `Sin cuentas en ${baseCurrency}` : 'Elegir cuenta'}
                 </span>
               </SelectTrigger>
               <SelectContent>
                 {options.map((a) => (
                   <SelectItem key={a.id} value={a.id}>
-                    {a.name}
+                    {accountLabel(a)}
                   </SelectItem>
                 ))}
               </SelectContent>
