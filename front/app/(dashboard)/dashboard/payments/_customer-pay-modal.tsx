@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TreasuryAccountField, useTreasuryAccount } from "@/components/treasury/treasury-account-field";
+import { CashChangeField, useCashChange } from "@/components/treasury/cash-change-field";
 import { formatPrice } from "./_shared";
 
 /** Cobro de cuotas de uno o varios productos del cliente. */
@@ -48,6 +49,7 @@ export function PayCustomerInstallmentsModal({
   const [error, setError] = useState("");
   // Un solo cobro entra en una sola cuenta, aunque salgan varios recibos.
   const account = useTreasuryAccount(method, items[0]?.loan.saleOrder.branchId ?? null);
+  const change = useCashChange(total);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -167,6 +169,8 @@ export function PayCustomerInstallmentsModal({
             </Select>
           </div>
 
+          {method === "CASH" && <CashChangeField id="customer-cash-received" state={change} />}
+
           <div className="space-y-1.5">
             <Label htmlFor="pay-reference">Referencia / Comprobante</Label>
             <Input
@@ -197,7 +201,10 @@ export function PayCustomerInstallmentsModal({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={mutation.isPending || items.length === 0 || account.blocked}>
+            <Button
+              type="submit"
+              disabled={mutation.isPending || items.length === 0 || account.blocked || (method === "CASH" && change.short > 0)}
+            >
               {mutation.isPending ? "Registrando…" : "Confirmar cobro"}
             </Button>
           </div>
