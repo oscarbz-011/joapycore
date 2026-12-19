@@ -208,7 +208,7 @@ export class TreasuryConfigService {
     query: PayableAccountsQueryDto,
   ) {
     const collectsCash =
-      query.paymentMethod === 'CASH' && (query.direction ?? 'IN') === 'IN';
+      query.paymentMethod === 'CASH' && query.direction === 'IN';
     if (!collectsCash) return { required: false, session: null };
     const settings = await this.settings.find(tenantId);
     if (settings && !settings.requireCashSession) {

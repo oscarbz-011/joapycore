@@ -237,7 +237,10 @@ describe('TreasuryConfigService', () => {
       });
 
       await expect(
-        service.payableAccounts('t-1', 'u-1', { paymentMethod: 'CASH' }),
+        service.payableAccounts('t-1', 'u-1', {
+          paymentMethod: 'CASH',
+          direction: 'IN',
+        }),
       ).resolves.toEqual({
         accounts: [{ id: 'acc-1' }],
         defaultAccountId: 'acc-1',
@@ -253,6 +256,7 @@ describe('TreasuryConfigService', () => {
       await expect(
         setup({ requireCash: true }).service.payableAccounts('t-1', 'u-1', {
           paymentMethod: 'CASH',
+          direction: 'IN',
         }),
       ).resolves.toMatchObject({ till: { required: true, session: null } });
     });
@@ -268,6 +272,10 @@ describe('TreasuryConfigService', () => {
       ).resolves.toMatchObject({ till: { required: false } });
       await expect(
         service.payableAccounts('t-1', 'u-1', { paymentMethod: 'CARD' }),
+      ).resolves.toMatchObject({ till: { required: false } });
+      // Sin dirección es una consulta de configuración (la caja de una terminal).
+      await expect(
+        service.payableAccounts('t-1', 'u-1', { paymentMethod: 'CASH' }),
       ).resolves.toMatchObject({ till: { required: false } });
       expect(cashSessions.openOf).not.toHaveBeenCalled();
     });
