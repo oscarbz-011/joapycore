@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Installment, Loan } from './api/finance';
 import {
+  ALL_PRODUCTS,
   customerSummary,
   loanInvoiceRef,
   loanProgress,
   loanTitle,
+  loansFor,
   selectAllAcross,
   selectByAmountAcross,
   selectedByLoan,
@@ -166,5 +168,25 @@ describe('loanProgress', () => {
       selectedCount: 2,
       selectedAmount: 140_000,
     });
+  });
+});
+
+describe('paying one product only', () => {
+  it('spreads the amount over the chosen product, leaving its last installment partial', () => {
+    const { selection, leftover, lastIsPartial } = selectByAmountAcross(loansFor(fourProducts, 'b'), 150_000);
+    expect(selection).toEqual({ 'b-1': 100_000, 'b-2': 50_000 });
+    expect(lastIsPartial).toBe(true);
+    expect(leftover).toBe(0);
+  });
+
+  it('pays the whole product and says what is left over', () => {
+    const { selection, leftover } = selectByAmountAcross(loansFor(fourProducts, 'c'), 150_000);
+    expect(selection).toEqual({ 'c-1': 100_000 });
+    expect(leftover).toBe(50_000);
+  });
+
+  it('uses every product for "all" or for a product that is no longer listed', () => {
+    expect(loansFor(fourProducts, ALL_PRODUCTS)).toHaveLength(4);
+    expect(loansFor(fourProducts, 'gone')).toHaveLength(4);
   });
 });

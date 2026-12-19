@@ -40,6 +40,16 @@ export function selectAllAcross(loans: Loan[]): Selection {
   return Object.assign({}, ...loans.map((loan) => selectAll(loan.installments)));
 }
 
+/** Valor del selector "Aplicar a" que reparte entre todos los productos. */
+export const ALL_PRODUCTS = 'all';
+
+/** Los productos entre los que se reparte el monto: todos o solo el elegido. */
+export function loansFor(loans: Loan[], target: string): Loan[] {
+  if (target === ALL_PRODUCTS) return loans;
+  const chosen = loans.filter((loan) => loan.id === target);
+  return chosen.length > 0 ? chosen : loans;
+}
+
 /** Reparte un monto entre todos los productos, por fecha de vencimiento. */
 export function selectByAmountAcross(
   loans: Loan[],
