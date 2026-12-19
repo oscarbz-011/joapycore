@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import { NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { LedgerEntry } from '../src/common/contracts/treasury-ledger.contract';
+import { CashSessionsRepository } from '../src/modules/treasury/repositories/cash-sessions.repository';
 import { ExchangeRatesRepository } from '../src/modules/treasury/repositories/exchange-rates.repository';
 import { FinancialAccountsRepository } from '../src/modules/treasury/repositories/financial-accounts.repository';
 import { TreasuryMovementsRepository } from '../src/modules/treasury/repositories/treasury-movements.repository';
@@ -30,9 +31,15 @@ describe('Libro de Tesorería (PostgreSQL)', () => {
   const settings = new TreasurySettingsRepository(prisma);
   const rates = new ExchangeRatesRepository(prisma);
   const events = { emit: () => undefined };
-  const ledger = new TreasuryLedgerService(accountsRepo, movements, sources, {
-    isActive: () => Promise.resolve(true),
-  } as never);
+  // Las cajas obligatorias tienen su propia suite (cash-sessions.int-spec).
+  const ledger = new TreasuryLedgerService(
+    accountsRepo,
+    movements,
+    sources,
+    { isActive: () => Promise.resolve(true) } as never,
+    new CashSessionsRepository(prisma),
+    { find: () => Promise.resolve({ requireCashSession: false }) } as never,
+  );
   const accounts = new FinancialAccountsService(
     prisma,
     accountsRepo,
@@ -49,6 +56,7 @@ describe('Libro de Tesorería (PostgreSQL)', () => {
     accountsRepo,
     sources,
     events as never,
+    new CashSessionsRepository(prisma),
   );
 
   const tenantA = randomUUID();

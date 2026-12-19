@@ -30,8 +30,30 @@ describe('TreasuryLedgerService', () => {
       active?: boolean;
       fallback?: { accountId: string } | null;
       accounts?: Record<string, ReturnType<typeof account> | null>;
+      requireCashSession?: boolean;
+      till?: Array<{
+        id: string;
+        accountId: string;
+        account: { name: string; currency: string };
+      } | null>;
+      openInAccount?: { id: string } | null;
     } = {},
   ) => {
+    const tills = [...(opts.till ?? [])];
+    const sessions = {
+      findOpenByUser: jest.fn(() =>
+        Promise.resolve(tills.length > 1 ? tills.shift() : (tills[0] ?? null)),
+      ),
+      findOpenByAccount: jest
+        .fn()
+        .mockResolvedValue(opts.openInAccount ?? null),
+      lockAccount: jest.fn().mockResolvedValue({}),
+    };
+    const settings = {
+      find: jest.fn().mockResolvedValue({
+        requireCashSession: opts.requireCashSession ?? false,
+      }),
+    };
     const accounts = {
       findById: jest.fn((_t: string, id: string) =>
         Promise.resolve(opts.accounts?.[id] ?? null),
@@ -54,11 +76,14 @@ describe('TreasuryLedgerService', () => {
       accounts,
       movements,
       modules,
+      sessions,
       ledger: new TreasuryLedgerService(
         accounts as never,
         movements as never,
         sources as never,
         modules as never,
+        sessions as never,
+        settings as never,
       ),
     };
   };
@@ -198,5 +223,113 @@ describe('TreasuryLedgerService', () => {
       ledger.record(tx, 't-1', { ...ENTRY, amount: 0 }),
     ).resolves.toBeNull();
     expect(movements.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('TreasuryLedgerService with the till required', () => {
+  const till = (over: Record<string, unknown> = {}) => ({
+    id: 'ses-1',
+    accountId: 'till-1',
+    account: { name: 'Caja 01', currency: 'PYG' },
+    ...over,
+  });
+  const build = (opts: {
+    till?: Array<ReturnType<typeof till> | null>;
+    require?: boolean;
+  }) => {
+    const tills = [...(opts.till ?? [])];
+    const sessions = {
+      findOpenByUser: jest.fn(() =>
+        Promise.resolve(tills.length > 1 ? tills.shift() : (tills[0] ?? null)),
+      ),
+      findOpenByAccount: jest.fn().mockResolvedValue(null),
+      lockAccount: jest.fn().mockResolvedValue({}),
+    };
+    const movements = { create: jest.fn().mockResolvedValue({ id: 'mov-1' }) };
+    const accounts = {
+      findById: jest.fn().mockResolvedValue({
+        id: 'bank-1',
+        name: 'Banco',
+        currency: 'PYG',
+        isActive: true,
+      }),
+      findDefaultFor: jest.fn().mockResolvedValue({ accountId: 'bank-1' }),
+      applyToBalance: jest.fn().mockResolvedValue({ count: 1 }),
+    };
+    const ledger = new TreasuryLedgerService(
+      accounts as never,
+      movements as never,
+      { baseCurrency: jest.fn().mockResolvedValue('PYG') } as never,
+      { isActive: jest.fn().mockResolvedValue(true) } as never,
+      sessions as never,
+      {
+        find: jest
+          .fn()
+          .mockResolvedValue(
+            opts.require === false ? { requireCashSession: false } : null,
+          ),
+      } as never,
+    );
+    return { ledger, sessions, movements, accounts };
+  };
+
+  it('puts the cash in the cashier open till and tags the session', async () => {
+    const { ledger, sessions, movements, accounts } = build({ till: [till()] });
+
+    await expect(ledger.record(tx, 't-1', ENTRY)).resolves.toEqual({
+      accountId: 'till-1',
+      movementId: 'mov-1',
+    });
+    expect(sessions.lockAccount).toHaveBeenCalledWith(tx, 't-1', 'till-1');
+    expect(accounts.findDefaultFor).not.toHaveBeenCalled();
+    expect(movements.create).toHaveBeenCalledWith(
+      tx,
+      't-1',
+      expect.objectContaining({ accountId: 'till-1', cashSessionId: 'ses-1' }),
+    );
+  });
+
+  it('refuses cash when the cashier has no open till', async () => {
+    const { ledger, movements } = build({ till: [null] });
+
+    await expect(ledger.record(tx, 't-1', ENTRY)).rejects.toThrow(
+      'Abrí tu caja para cobrar en efectivo',
+    );
+    expect(movements.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses cash into an account that is not the cashier till', async () => {
+    const { ledger } = build({ till: [till()] });
+
+    await expect(
+      ledger.record(tx, 't-1', { ...ENTRY, accountId: 'other' }),
+    ).rejects.toThrow('solo puede entrar en tu caja abierta, Caja 01');
+  });
+
+  it('refuses when the till closed while collecting', async () => {
+    const { ledger } = build({ till: [till(), null] });
+
+    await expect(ledger.record(tx, 't-1', ENTRY)).rejects.toThrow(
+      'Tu caja se cerró mientras cobrabas',
+    );
+  });
+
+  it('does not ask for a till for transfers, payments out or when the company turned it off', async () => {
+    for (const entry of [
+      { ...ENTRY, paymentMethod: 'BANK_TRANSFER' as const },
+      { ...ENTRY, direction: 'OUT' as const },
+    ]) {
+      const { ledger, sessions } = build({ till: [null] });
+      await expect(ledger.record(tx, 't-1', entry)).resolves.toEqual({
+        accountId: 'bank-1',
+        movementId: 'mov-1',
+      });
+      expect(sessions.findOpenByUser).not.toHaveBeenCalled();
+    }
+    const off = build({ till: [null], require: false });
+    await expect(off.ledger.record(tx, 't-1', ENTRY)).resolves.toEqual({
+      accountId: 'bank-1',
+      movementId: 'mov-1',
+    });
   });
 });

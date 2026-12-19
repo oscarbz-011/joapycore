@@ -22,6 +22,35 @@ enum TreasurySource {
   SUPPLIER_PAYMENT
   BILLING_REFUND
   PAYROLL
+  /// Diferencia entre lo contado y lo esperado al abrir o cerrar una caja.
+  CASH_COUNT
+  /// Retiro o gasto pagado con el efectivo de una caja.
+  CASH_OUTFLOW
+}
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+  DISCREPANCY
+}
+
+/// Cómo se autoriza un egreso de caja.
+enum CashOutflowMode {
+  /// Lo registra quien tiene el permiso.
+  PERMISSION
+  /// Lo pide el cajero y sale cuando lo aprueba un supervisor.
+  APPROVAL
+}
+
+enum CashOutflowKind {
+  WITHDRAWAL
+  EXPENSE
+}
+
+enum CashOutflowStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 model FinancialAccount {
@@ -41,10 +70,12 @@ model FinancialAccount {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  tenant    Tenant                    @relation(fields: [tenantId], references: [id])
-  branch    Branch?                   @relation(fields: [branchId], references: [id])
-  movements TreasuryMovement[]
-  defaults  FinancialAccountDefault[]
+  tenant       Tenant                    @relation(fields: [tenantId], references: [id])
+  branch       Branch?                   @relation(fields: [branchId], references: [id])
+  movements    TreasuryMovement[]
+  defaults     FinancialAccountDefault[]
+  cashSessions CashSession[]
+  cashOutflows CashOutflow[]
 
   @@unique([tenantId, name])
   @@index([tenantId, isActive])
@@ -72,31 +103,35 @@ model FinancialAccountDefault {
 }
 
 model TreasuryMovement {
-  id           String            @id @default(uuid())
-  tenantId     String            @map("tenant_id")
-  accountId    String            @map("account_id")
-  direction    TreasuryDirection
+  id            String            @id @default(uuid())
+  tenantId      String            @map("tenant_id")
+  accountId     String            @map("account_id")
+  direction     TreasuryDirection
   /// En la moneda de la cuenta, siempre positivo.
-  amount       Decimal           @db.Decimal(23, 8)
+  amount        Decimal           @db.Decimal(23, 8)
   /// Unidades de la moneda base por unidad de la moneda de la cuenta.
-  exchangeRate Decimal           @default(1) @map("exchange_rate") @db.Decimal(23, 8)
-  baseAmount   Decimal           @map("base_amount") @db.Decimal(23, 8)
-  valueDate    DateTime          @map("value_date") @db.Date
-  sourceType   TreasurySource    @map("source_type")
-  sourceId     String            @map("source_id")
+  exchangeRate  Decimal           @default(1) @map("exchange_rate") @db.Decimal(23, 8)
+  baseAmount    Decimal           @map("base_amount") @db.Decimal(23, 8)
+  valueDate     DateTime          @map("value_date") @db.Date
+  sourceType    TreasurySource    @map("source_type")
+  sourceId      String            @map("source_id")
   /// Las dos patas de una transferencia comparten este ID.
-  transferId   String?           @map("transfer_id")
-  reference    String?
-  description  String?
-  createdById  String?           @map("created_by_id")
-  reconciledAt DateTime?         @map("reconciled_at")
+  transferId    String?           @map("transfer_id")
+  reference     String?
+  description   String?
+  createdById   String?           @map("created_by_id")
+  reconciledAt  DateTime?         @map("reconciled_at")
+  /// La sesión de caja abierta en la cuenta cuando se registró.
+  cashSessionId String?           @map("cash_session_id")
 
   createdAt DateTime @default(now()) @map("created_at")
 
-  tenant  Tenant           @relation(fields: [tenantId], references: [id])
-  account FinancialAccount @relation(fields: [accountId], references: [id])
+  tenant      Tenant           @relation(fields: [tenantId], references: [id])
+  account     FinancialAccount @relation(fields: [accountId], references: [id])
+  cashSession CashSession?     @relation(fields: [cashSessionId], references: [id])
 
   @@unique([tenantId, sourceType, sourceId, accountId])
+  @@index([cashSessionId])
   @@index([accountId, valueDate])
   @@index([tenantId, transferId])
   @@map("treasury_movements")
@@ -120,14 +155,77 @@ model ExchangeRate {
 }
 
 model TreasurySettings {
-  id                String   @id @default(uuid())
-  tenantId          String   @unique @map("tenant_id")
+  id                 String          @id @default(uuid())
+  tenantId           String          @unique @map("tenant_id")
   /// Además de la moneda base de la empresa.
-  enabledCurrencies String[] @default([]) @map("enabled_currencies")
+  enabledCurrencies  String[]        @default([]) @map("enabled_currencies")
+  /// Cobrar en efectivo pide tener la caja propia abierta.
+  requireCashSession Boolean         @default(true) @map("require_cash_session")
+  cashOutflowMode    CashOutflowMode @default(PERMISSION) @map("cash_outflow_mode")
 
   updatedAt DateTime @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
   @@map("treasury_settings")
+}
+
+/// Apertura y cierre de una caja (cuenta de efectivo). Lo esperado sale del
+/// saldo de la cuenta: todo lo que entra o sale de ella cuenta.
+model CashSession {
+  id              String            @id @default(uuid())
+  tenantId        String            @map("tenant_id")
+  accountId       String            @map("account_id")
+  status          CashSessionStatus @default(OPEN)
+  /// La abrió el POS: se cierra desde ahí.
+  openedFromPos   Boolean           @default(false) @map("opened_from_pos")
+  openedById      String            @map("opened_by_id")
+  openedAt        DateTime          @default(now()) @map("opened_at")
+  openingExpected Decimal           @map("opening_expected") @db.Decimal(23, 8)
+  openingDeclared Decimal           @map("opening_declared") @db.Decimal(23, 8)
+  openingNote     String?           @map("opening_note")
+  closedById      String?           @map("closed_by_id")
+  closedAt        DateTime?         @map("closed_at")
+  closingExpected Decimal?          @map("closing_expected") @db.Decimal(23, 8)
+  closingDeclared Decimal?          @map("closing_declared") @db.Decimal(23, 8)
+  difference      Decimal?          @db.Decimal(23, 8)
+  closingNote     String?           @map("closing_note")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant    Tenant             @relation(fields: [tenantId], references: [id])
+  account   FinancialAccount   @relation(fields: [accountId], references: [id])
+  movements TreasuryMovement[]
+  outflows  CashOutflow[]
+
+  @@index([tenantId, status])
+  @@index([accountId, openedAt])
+  @@index([openedById])
+  @@map("cash_sessions")
+}
+
+model CashOutflow {
+  id            String            @id @default(uuid())
+  tenantId      String            @map("tenant_id")
+  sessionId     String            @map("session_id")
+  accountId     String            @map("account_id")
+  kind          CashOutflowKind
+  amount        Decimal           @db.Decimal(23, 8)
+  reason        String
+  status        CashOutflowStatus @default(PENDING)
+  requestedById String            @map("requested_by_id")
+  requestedAt   DateTime          @default(now()) @map("requested_at")
+  decidedById   String?           @map("decided_by_id")
+  decidedAt     DateTime?         @map("decided_at")
+  decisionNote  String?           @map("decision_note")
+  movementId    String?           @unique @map("movement_id")
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id])
+  session CashSession      @relation(fields: [sessionId], references: [id])
+  account FinancialAccount @relation(fields: [accountId], references: [id])
+
+  @@index([tenantId, status])
+  @@index([sessionId])
+  @@map("cash_outflows")
 }

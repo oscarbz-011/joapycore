@@ -15,6 +15,8 @@ export interface MovementData {
   reference?: string | null;
   description?: string | null;
   createdById?: string | null;
+  /** Sin indicar, la sesión abierta en la cuenta si la hay. */
+  cashSessionId?: string | null;
 }
 
 export interface MovementFilters {

@@ -63,9 +63,10 @@ export class FinancialAccountsController {
   })
   payable(
     @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
     @Query() query: PayableAccountsQueryDto,
   ) {
-    return this.configService.payableAccounts(tenantId, query);
+    return this.configService.payableAccounts(tenantId, user.sub, query);
   }
 
   @Get(':id')

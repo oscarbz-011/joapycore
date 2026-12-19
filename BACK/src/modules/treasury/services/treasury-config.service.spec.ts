@@ -17,12 +17,15 @@ describe('TreasuryConfigService', () => {
       account?: unknown;
       payable?: { id: string }[];
       fallback?: { accountId: string } | null;
+      requireCash?: boolean;
+      openTill?: { id: string; accountId: string } | null;
     } = {},
   ) => {
     const settings = {
-      find: jest
-        .fn()
-        .mockResolvedValue({ enabledCurrencies: opts.enabled ?? ['USD'] }),
+      find: jest.fn().mockResolvedValue({
+        enabledCurrencies: opts.enabled ?? ['USD'],
+        requireCashSession: opts.requireCash ?? false,
+      }),
       saveCurrencies: jest.fn().mockResolvedValue({}),
     };
     const rates = {
@@ -50,14 +53,24 @@ describe('TreasuryConfigService', () => {
       baseCurrency: jest.fn().mockResolvedValue('PYG'),
       findBranch: jest.fn().mockResolvedValue({ id: 'br-1' }),
     };
+    const cashSessions = {
+      openOf: jest
+        .fn()
+        .mockResolvedValue(
+          opts.openTill
+            ? { ...opts.openTill, account: { name: 'Caja 01' } }
+            : null,
+        ),
+    };
     const service = new TreasuryConfigService(
       settings as never,
       rates as never,
       accounts as never,
       sources as never,
       { emit: jest.fn() } as never,
+      cashSessions as never,
     );
-    return { service, settings, rates, accounts };
+    return { service, settings, rates, accounts, cashSessions };
   };
 
   describe('monedas', () => {
@@ -185,13 +198,14 @@ describe('TreasuryConfigService', () => {
       const { service, accounts } = setup();
 
       await expect(
-        service.payableAccounts('t-1', {
+        service.payableAccounts('t-1', 'u-1', {
           paymentMethod: 'CARD',
           branchId: 'br-1',
         }),
       ).resolves.toEqual({
         accounts: [{ id: 'acc-1' }, { id: 'acc-2' }],
         defaultAccountId: 'acc-2',
+        till: { required: false, session: null },
       });
       expect(accounts.findPayable).toHaveBeenCalledWith('t-1', 'PYG');
       expect(accounts.findDefaultFor).toHaveBeenCalledWith(
@@ -203,16 +217,59 @@ describe('TreasuryConfigService', () => {
 
     it('proposes nothing when there is no default or it is no longer usable', async () => {
       await expect(
-        setup({ fallback: null }).service.payableAccounts('t-1', {
+        setup({ fallback: null }).service.payableAccounts('t-1', 'u-1', {
           paymentMethod: 'CASH',
         }),
       ).resolves.toMatchObject({ defaultAccountId: null });
       await expect(
         setup({ fallback: { accountId: 'acc-9' } }).service.payableAccounts(
           't-1',
+          'u-1',
           { paymentMethod: 'CASH' },
         ),
       ).resolves.toMatchObject({ defaultAccountId: null });
+    });
+
+    it('sends cash into the open till of the user when the till is required', async () => {
+      const { service, cashSessions } = setup({
+        requireCash: true,
+        openTill: { id: 'cs-1', accountId: 'acc-1' },
+      });
+
+      await expect(
+        service.payableAccounts('t-1', 'u-1', { paymentMethod: 'CASH' }),
+      ).resolves.toEqual({
+        accounts: [{ id: 'acc-1' }],
+        defaultAccountId: 'acc-1',
+        till: {
+          required: true,
+          session: { id: 'cs-1', accountId: 'acc-1', accountName: 'Caja 01' },
+        },
+      });
+      expect(cashSessions.openOf).toHaveBeenCalledWith('t-1', 'u-1');
+    });
+
+    it('reports a missing till when cash needs one and none is open', async () => {
+      await expect(
+        setup({ requireCash: true }).service.payableAccounts('t-1', 'u-1', {
+          paymentMethod: 'CASH',
+        }),
+      ).resolves.toMatchObject({ till: { required: true, session: null } });
+    });
+
+    it('does not ask for a till for cash going out or for other methods', async () => {
+      const { service, cashSessions } = setup({ requireCash: true });
+
+      await expect(
+        service.payableAccounts('t-1', 'u-1', {
+          paymentMethod: 'CASH',
+          direction: 'OUT',
+        }),
+      ).resolves.toMatchObject({ till: { required: false } });
+      await expect(
+        service.payableAccounts('t-1', 'u-1', { paymentMethod: 'CARD' }),
+      ).resolves.toMatchObject({ till: { required: false } });
+      expect(cashSessions.openOf).not.toHaveBeenCalled();
     });
   });
 });

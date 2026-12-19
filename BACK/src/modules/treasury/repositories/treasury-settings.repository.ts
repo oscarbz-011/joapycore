@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { CashOutflowMode } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 @Injectable()
@@ -14,6 +15,20 @@ export class TreasurySettingsRepository {
       where: { tenantId },
       create: { tenantId, enabledCurrencies },
       update: { enabledCurrencies },
+    });
+  }
+
+  saveCash(
+    tenantId: string,
+    data: {
+      requireCashSession?: boolean;
+      cashOutflowMode?: CashOutflowMode;
+    },
+  ) {
+    return this.prisma.treasurySettings.upsert({
+      where: { tenantId },
+      create: { tenantId, ...data },
+      update: data,
     });
   }
 }
