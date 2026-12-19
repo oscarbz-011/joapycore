@@ -19,6 +19,7 @@ import {
   type AccountForm,
 } from '@/lib/treasury';
 import { NumericInput } from '@/components/numeric-input';
+import { BankField } from '@/components/treasury/bank-field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -189,10 +190,7 @@ export default function NewTreasuryAccountPage() {
             <section className="space-y-4 p-6">
               <p className={SECTION_LABEL}>Banco</p>
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="bank-name">Banco *</Label>
-                  <Input id="bank-name" value={form.bankName} maxLength={120} onChange={(e) => set('bankName', e.target.value)} />
-                </div>
+                <BankField value={form.bankName} onChange={(v) => set('bankName', v)} />
                 <div className="space-y-1.5">
                   <Label htmlFor="account-number">Número de cuenta</Label>
                   <Input

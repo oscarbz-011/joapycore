@@ -326,6 +326,29 @@ export function formatDateTime(iso: string | null | undefined): string {
   return `${formatDatePY(iso, 'local')} ${time}`;
 }
 
+/** Bancos habilitados por el BCP; una cuenta en el exterior va como "Otro banco". */
+export const PARAGUAY_BANKS = [
+  'Banco Atlas',
+  'Banco Basa',
+  'Banco Continental',
+  'Banco de la Nación Argentina',
+  'Banco do Brasil',
+  'Banco Familiar',
+  'Banco GNB',
+  'Banco Itaú',
+  'Banco Nacional de Fomento (BNF)',
+  'Bancop',
+  'Citibank',
+  'Interfisa Banco',
+  'Solar Banco',
+  'Sudameris Bank',
+  'ueno bank',
+  'Zeta Banco',
+] as const;
+
+export const isListedBank = (name: string) =>
+  PARAGUAY_BANKS.some((bank) => bank.toLowerCase() === name.trim().toLowerCase());
+
 /** "Caja 1 · Casa Matriz": el mismo nombre puede repetirse en otra sucursal. */
 export const accountLabel = (account: { name: string; branch?: { name: string } | null }) =>
   account.branch ? `${account.name} · ${account.branch.name}` : account.name;

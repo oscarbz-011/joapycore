@@ -9,6 +9,7 @@ import { branchesApi } from '@/lib/api/branches';
 import { treasuryApi, type FinancialAccount } from '@/lib/api/treasury';
 import { ACCOUNT_TYPE_LABELS, TREASURY_PATH } from '@/lib/treasury';
 import { RequirePermission } from '@/components/require-permission';
+import { BankField } from '@/components/treasury/bank-field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -121,10 +122,7 @@ function AccountEditForm({ account, onDone }: Readonly<{ account: FinancialAccou
           </div>
           {isBank && (
             <>
-              <div className="space-y-1.5">
-                <Label htmlFor="bank-name">Banco *</Label>
-                <Input id="bank-name" value={bankName} maxLength={120} onChange={(e) => setBankName(e.target.value)} />
-              </div>
+              <BankField value={bankName} onChange={setBankName} />
               <div className="space-y-1.5">
                 <Label htmlFor="account-number">Número de cuenta</Label>
                 <Input
