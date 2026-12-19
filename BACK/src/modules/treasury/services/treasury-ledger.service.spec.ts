@@ -319,17 +319,50 @@ describe('TreasuryLedgerService with the till required', () => {
       { ...ENTRY, paymentMethod: 'BANK_TRANSFER' as const },
       { ...ENTRY, direction: 'OUT' as const },
     ]) {
-      const { ledger, sessions } = build({ till: [null] });
+      const { ledger } = build({ till: [null] });
       await expect(ledger.record(tx, 't-1', entry)).resolves.toEqual({
         accountId: 'bank-1',
         movementId: 'mov-1',
       });
-      expect(sessions.findOpenByUser).not.toHaveBeenCalled();
     }
     const off = build({ till: [null], require: false });
     await expect(off.ledger.record(tx, 't-1', ENTRY)).resolves.toEqual({
       accountId: 'bank-1',
       movementId: 'mov-1',
     });
+  });
+
+  it('records the card collection in the bank but in the cashier session', async () => {
+    const { ledger, movements, sessions } = build({ till: [till()] });
+
+    await expect(
+      ledger.record(tx, 't-1', { ...ENTRY, paymentMethod: 'CARD' }),
+    ).resolves.toEqual({ accountId: 'bank-1', movementId: 'mov-1' });
+    expect(sessions.lockAccount).not.toHaveBeenCalled();
+    expect(movements.create).toHaveBeenCalledWith(
+      tx,
+      't-1',
+      expect.objectContaining({
+        accountId: 'bank-1',
+        paymentMethod: 'CARD',
+        cashSessionId: 'ses-1',
+      }),
+    );
+  });
+
+  it('leaves out of any session what is paid out or collected without a till', async () => {
+    const cases = [
+      { entry: { ...ENTRY, paymentMethod: 'CARD' as const }, open: null },
+      { entry: { ...ENTRY, direction: 'OUT' as const }, open: till() },
+    ];
+    for (const { entry, open } of cases) {
+      const { ledger, movements } = build({ till: [open] });
+      await ledger.record(tx, 't-1', entry);
+      expect(movements.create).toHaveBeenCalledWith(
+        tx,
+        't-1',
+        expect.objectContaining({ cashSessionId: null }),
+      );
+    }
   });
 });

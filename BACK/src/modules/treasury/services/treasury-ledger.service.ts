@@ -54,6 +54,8 @@ export class TreasuryLedgerService implements TreasuryLedger {
     const till = await this.cashierTill(tx, tenantId, base, entry);
     const accountId =
       till?.accountId ?? (await this.resolveAccount(tx, tenantId, base, entry));
+    const sessionId =
+      till?.id ?? (await this.cashierSession(tx, tenantId, entry));
     const movement = await this.post(tx, tenantId, {
       accountId,
       direction: entry.direction,
@@ -66,7 +68,8 @@ export class TreasuryLedgerService implements TreasuryLedger {
       reference: entry.reference ?? null,
       description: entry.description ?? null,
       createdById: entry.userId ?? null,
-      ...(till && { cashSessionId: till.id }),
+      paymentMethod: entry.paymentMethod,
+      ...(sessionId && { cashSessionId: sessionId }),
     });
     return { accountId, movementId: movement.id };
   }
@@ -162,6 +165,21 @@ export class TreasuryLedgerService implements TreasuryLedger {
       );
     }
     return { id: open.id, accountId: open.accountId };
+  }
+
+  /**
+   * Lo que el cajero cobra con otro medio va a su cuenta, pero queda en el
+   * registro de su caja abierta para el cierre.
+   */
+  private async cashierSession(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    entry: LedgerEntry,
+  ): Promise<string | null> {
+    if (entry.paymentMethod === 'CASH' || entry.direction !== 'IN') return null;
+    if (!entry.userId) return null;
+    const open = await this.sessions.findOpenByUser(tx, tenantId, entry.userId);
+    return open?.id ?? null;
   }
 
   private async resolveAccount(

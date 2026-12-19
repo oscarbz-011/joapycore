@@ -159,13 +159,14 @@ export class CashSessionsRepository {
     });
   }
 
-  /** Entradas y salidas de la sesión, sin contar los ajustes de arqueo. */
-  async totals(tenantId: string, sessionId: string) {
+  /** Entradas y salidas de efectivo de la caja, sin los ajustes de arqueo. */
+  async totals(tenantId: string, sessionId: string, accountId: string) {
     const rows = await this.prisma.treasuryMovement.groupBy({
       by: ['direction'],
       where: {
         tenantId,
         cashSessionId: sessionId,
+        accountId,
         sourceType: { not: 'CASH_COUNT' },
       },
       _sum: { amount: true },
@@ -176,9 +177,25 @@ export class CashSessionsRepository {
     return { in: sum('IN'), out: sum('OUT') };
   }
 
+  /** Todo lo que cobró el cajero en la sesión, por medio de pago. */
+  collectionsByMethod(tenantId: string, sessionId: string) {
+    return this.prisma.treasuryMovement.groupBy({
+      by: ['paymentMethod'],
+      where: {
+        tenantId,
+        cashSessionId: sessionId,
+        direction: 'IN',
+        paymentMethod: { not: null },
+      },
+      _count: { _all: true },
+      _sum: { amount: true },
+    });
+  }
+
   movements(tenantId: string, sessionId: string) {
     return this.prisma.treasuryMovement.findMany({
       where: { tenantId, cashSessionId: sessionId },
+      include: { account: { select: { id: true, name: true, type: true } } },
       orderBy: [{ createdAt: 'desc' }],
       take: 1000,
     });

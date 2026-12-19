@@ -5,8 +5,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowLeftRight, LogOut, MinusCircle } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { useAuth } from '@/lib/auth-context';
-import { treasuryApi, type CashOutflow, type TreasuryMovement } from '@/lib/api/treasury';
-import { money } from '@/lib/money';
+import {
+  treasuryApi,
+  type CashOutflow,
+  type CashSessionCollection,
+  type CashSessionMovement,
+} from '@/lib/api/treasury';
+import { paymentMethodLabel } from '@/lib/payment-methods';
+import { money, sumMoney } from '@/lib/money';
 import { usePermission } from '@/lib/permissions';
 import {
   CASH_OUTFLOW_KIND_LABELS,
@@ -29,11 +35,19 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
 const MOVEMENT_SORT = {
-  date: (m: TreasuryMovement) => m.createdAt,
-  source: (m: TreasuryMovement) => SOURCE_LABELS[m.sourceType],
-  concept: (m: TreasuryMovement) => movementConcept(m),
-  direction: (m: TreasuryMovement) => DIRECTION_LABELS[m.direction],
-  amount: (m: TreasuryMovement) => money(m.amount).toNumber(),
+  date: (m: CashSessionMovement) => m.createdAt,
+  source: (m: CashSessionMovement) => SOURCE_LABELS[m.sourceType],
+  concept: (m: CashSessionMovement) => movementConcept(m),
+  method: (m: CashSessionMovement) => (m.paymentMethod ? paymentMethodLabel(m.paymentMethod) : ''),
+  account: (m: CashSessionMovement) => m.account.name,
+  direction: (m: CashSessionMovement) => DIRECTION_LABELS[m.direction],
+  amount: (m: CashSessionMovement) => money(m.amount).toNumber(),
+};
+
+const COLLECTION_SORT = {
+  method: (c: CashSessionCollection) => paymentMethodLabel(c.paymentMethod),
+  count: (c: CashSessionCollection) => c.count,
+  total: (c: CashSessionCollection) => money(c.total).toNumber(),
 };
 
 const OUTFLOW_SORT = {
@@ -71,6 +85,7 @@ export default function CashSessionPage() {
 
   const movements = useTableSort(session?.movements ?? [], MOVEMENT_SORT);
   const movementPages = usePagination(movements.sorted);
+  const collections = useTableSort(session?.collections ?? [], COLLECTION_SORT);
   const outflows = useTableSort(session?.outflows ?? [], OUTFLOW_SORT);
   const outflowPages = usePagination(outflows.sorted);
 
@@ -142,8 +157,8 @@ export default function CashSessionPage() {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Figure label="Apertura" value={formatAmount(session.openingDeclared, currency)} />
-        <Figure label="Entradas" value={formatAmount(session.totalIn, currency)} />
-        <Figure label="Salidas" value={formatAmount(session.totalOut, currency)} />
+        <Figure label="Entradas en efectivo" value={formatAmount(session.totalIn, currency)} />
+        <Figure label="Salidas en efectivo" value={formatAmount(session.totalOut, currency)} />
         <Figure label={open ? 'Esperado ahora' : 'Esperado al cierre'} value={formatAmount(session.expected, currency)} />
         {open ? (
           <Figure label="Contado" value="—" />
@@ -165,6 +180,51 @@ export default function CashSessionPage() {
           {session.closingNote && <p><span className="font-medium">Al cerrar:</span> {session.closingNote}</p>}
         </Card>
       )}
+
+      <Card className="overflow-hidden p-0">
+        <div className="border-b border-border px-4 py-3">
+          <h2 className="text-sm font-semibold text-foreground">Cobros por medio de pago</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Todo lo que cobró {personName(session.openedBy)} con esta caja abierta, aunque la tarjeta o la transferencia
+            vayan a otra cuenta.
+          </p>
+        </div>
+        {session.collections.length === 0 ? (
+          <p className="px-4 py-6 text-sm text-muted-foreground">Todavía no hay cobros en esta sesión.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-b border-border bg-muted/30 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <SortableHeader label="Medio de pago" sortKey="method" sort={collections.sort} onSort={collections.toggle} />
+                  <SortableHeader label="Cobros" sortKey="count" sort={collections.sort} onSort={collections.toggle} align="right" />
+                  <SortableHeader label="Total" sortKey="total" sort={collections.sort} onSort={collections.toggle} align="right" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {collections.sorted.map((c) => (
+                  <tr key={c.paymentMethod}>
+                    <td className="px-4 py-3 text-foreground">{paymentMethodLabel(c.paymentMethod)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">{c.count}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-foreground">{formatAmount(c.total, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t border-border font-semibold">
+                <tr>
+                  <td className="px-4 py-3 text-foreground">Total cobrado</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-foreground">
+                    {session.collections.reduce((n, c) => n + c.count, 0)}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums text-foreground">
+                    {formatAmount(sumMoney(session.collections.map((c) => c.total)), currency)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </Card>
 
       <Card className="overflow-hidden p-0">
         <div className="border-b border-border px-4 py-3">
@@ -251,6 +311,8 @@ export default function CashSessionPage() {
                     <SortableHeader label="Fecha" sortKey="date" sort={movements.sort} onSort={movements.toggle} />
                     <SortableHeader label="Origen" sortKey="source" sort={movements.sort} onSort={movements.toggle} />
                     <SortableHeader label="Concepto" sortKey="concept" sort={movements.sort} onSort={movements.toggle} />
+                    <SortableHeader label="Medio" sortKey="method" sort={movements.sort} onSort={movements.toggle} />
+                    <SortableHeader label="Cuenta" sortKey="account" sort={movements.sort} onSort={movements.toggle} />
                     <SortableHeader label="Tipo" sortKey="direction" sort={movements.sort} onSort={movements.toggle} />
                     <SortableHeader label="Monto" sortKey="amount" sort={movements.sort} onSort={movements.toggle} align="right" />
                   </tr>
@@ -261,6 +323,10 @@ export default function CashSessionPage() {
                       <td className="px-4 py-3 text-muted-foreground">{formatDateTime(m.createdAt)}</td>
                       <td className="px-4 py-3 text-muted-foreground">{SOURCE_LABELS[m.sourceType]}</td>
                       <td className="px-4 py-3 text-foreground">{movementConcept(m)}</td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {m.paymentMethod ? paymentMethodLabel(m.paymentMethod) : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{m.account.name}</td>
                       <td className="px-4 py-3 text-muted-foreground">{DIRECTION_LABELS[m.direction]}</td>
                       <td
                         className={`px-4 py-3 text-right tabular-nums ${m.direction === 'OUT' ? 'text-destructive' : 'text-foreground'}`}

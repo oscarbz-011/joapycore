@@ -239,6 +239,49 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     expect(await asB(() => cash.registers(tenantB))).toEqual([]);
   });
 
+  it('keeps in the cashier session what they collect by card, without touching the cash', async () => {
+    const bank = await asA(() =>
+      accounts.create(tenantA, supervisor.id, {
+        name: 'Banco',
+        type: 'BANK',
+        currency: 'PYG',
+        openingBalance: 0,
+        openingDate: '2026-12-01',
+      }),
+    );
+    await asA(() =>
+      prisma.$transaction((tx) =>
+        ledger.record(tx, tenantA, {
+          direction: 'IN',
+          amount: 120_000,
+          paymentMethod: 'CARD',
+          accountId: bank.id,
+          date: new Date('2026-12-19T14:00:00Z'),
+          sourceType: 'PAYMENT_RECORD',
+          sourceId: randomUUID(),
+          userId: luis.id,
+        }),
+      ),
+    );
+
+    const till = await asA(() => cash.mine(tenantA, luis.id));
+    const detail = await asA(() => cash.detail(tenantA, luis, till?.id ?? ''));
+    expect(await balanceOf(bank.id)).toBe(120_000);
+    expect(await balanceOf(caja02)).toBe(340_000);
+    expect(detail.totalIn).toBe('40000');
+    expect(
+      detail.collections
+        .map((c) => [c.paymentMethod, c.count, Number(c.total)])
+        .sort(),
+    ).toEqual([
+      ['CARD', 1, 120_000],
+      ['CASH', 1, 40_000],
+    ]);
+    expect(
+      detail.movements.find((m) => m.paymentMethod === 'CARD')?.account.name,
+    ).toBe('Banco');
+  });
+
   it('keeps every balance equal to the sum of its movements', async () => {
     const mismatches = await TenantContext.runAsPlatform(() =>
       movements.findBalanceMismatches(1000),

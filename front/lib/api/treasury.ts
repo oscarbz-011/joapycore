@@ -47,6 +47,7 @@ export interface TreasuryMovement {
   transferId: string | null;
   reference: string | null;
   description: string | null;
+  paymentMethod: PaymentMethod | null;
   createdAt: string;
 }
 
@@ -137,9 +138,20 @@ export interface CashOutflow {
   decisionNote: string | null;
 }
 
+export interface CashSessionMovement extends TreasuryMovement {
+  account: { id: string; name: string; type: FinancialAccountType };
+}
+
+export interface CashSessionCollection {
+  paymentMethod: PaymentMethod;
+  count: number;
+  total: string;
+}
+
 export interface CashSessionDetail extends CashSessionSummary {
-  movements: TreasuryMovement[];
+  movements: CashSessionMovement[];
   outflows: CashOutflow[];
+  collections: CashSessionCollection[];
 }
 
 export interface CurrencyInfo {

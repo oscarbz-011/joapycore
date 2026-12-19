@@ -121,7 +121,9 @@ model TreasuryMovement {
   description   String?
   createdById   String?           @map("created_by_id")
   reconciledAt  DateTime?         @map("reconciled_at")
-  /// La sesión de caja abierta en la cuenta cuando se registró.
+  /// Con qué se cobró o pagó; vacío en transferencias y ajustes.
+  paymentMethod PaymentMethod?    @map("payment_method")
+  /// La caja en la que entró el efectivo, o la del cajero que cobró con otro medio.
   cashSessionId String?           @map("cash_session_id")
 
   createdAt DateTime @default(now()) @map("created_at")

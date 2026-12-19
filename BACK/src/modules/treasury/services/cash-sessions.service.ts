@@ -140,10 +140,11 @@ export class CashSessionsService implements CashSessions {
     if (!session || (!seesAll(actor) && session.openedById !== actor.id)) {
       throw new NotFoundException('Sesión de caja no encontrada');
     }
-    const [summary, movements, outflows] = await Promise.all([
+    const [summary, movements, outflows, byMethod] = await Promise.all([
       this.present(tenantId, session),
       this.sessions.movements(tenantId, id),
       this.sessions.outflowsOf(tenantId, id),
+      this.sessions.collectionsByMethod(tenantId, id),
     ]);
     const people = await this.people(
       tenantId,
@@ -158,6 +159,11 @@ export class CashSessionsService implements CashSessions {
         exchangeRate: m.exchangeRate.toString(),
       })),
       outflows: outflows.map((o) => this.shapeOutflow(o, people)),
+      collections: byMethod.map((r) => ({
+        paymentMethod: r.paymentMethod,
+        count: r._count._all,
+        total: (r._sum.amount ?? money(0)).toString(),
+      })),
     };
   }
 
@@ -636,7 +642,7 @@ export class CashSessionsService implements CashSessions {
     >,
   ) {
     const [totals, people] = await Promise.all([
-      this.sessions.totals(tenantId, session.id),
+      this.sessions.totals(tenantId, session.id, session.accountId),
       this.people(tenantId, [session.openedById, session.closedById ?? '']),
     ]);
     return {

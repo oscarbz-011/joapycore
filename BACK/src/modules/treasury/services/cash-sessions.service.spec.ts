@@ -109,6 +109,7 @@ describe('CashSessionsService', () => {
       countPending: jest.fn().mockResolvedValue(opts.pending ?? 0),
       totals: jest.fn().mockResolvedValue({ in: dec(0), out: dec(0) }),
       movements: jest.fn().mockResolvedValue([]),
+      collectionsByMethod: jest.fn().mockResolvedValue([]),
       findAll: jest.fn().mockResolvedValue([]),
       outflowsOf: jest.fn().mockResolvedValue([]),
       createOutflow: jest.fn((_tx, _t, data: Record<string, unknown>) =>
