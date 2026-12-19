@@ -1,0 +1,248 @@
+/**
+ * Integración contra PostgreSQL real de las cajas de Tesorería: el efectivo
+ * solo entra en la caja abierta de quien cobra, dos usuarios no abren la misma
+ * caja, el cierre cuenta todo lo cobrado antes (también en paralelo) y una
+ * empresa no ve las cajas de otra.
+ *
+ * Correr con: pnpm test:int
+ */
+import 'dotenv/config';
+import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
+import type { LedgerEntry } from '../src/common/contracts/treasury-ledger.contract';
+import { CashSessionsRepository } from '../src/modules/treasury/repositories/cash-sessions.repository';
+import { ExchangeRatesRepository } from '../src/modules/treasury/repositories/exchange-rates.repository';
+import { FinancialAccountsRepository } from '../src/modules/treasury/repositories/financial-accounts.repository';
+import { TreasuryMovementsRepository } from '../src/modules/treasury/repositories/treasury-movements.repository';
+import { TreasurySettingsRepository } from '../src/modules/treasury/repositories/treasury-settings.repository';
+import { TreasurySourcesRepository } from '../src/modules/treasury/repositories/treasury-sources.repository';
+import { CashSessionsService } from '../src/modules/treasury/services/cash-sessions.service';
+import { FinancialAccountsService } from '../src/modules/treasury/services/financial-accounts.service';
+import { TreasuryLedgerService } from '../src/modules/treasury/services/treasury-ledger.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { TenantContext } from '../src/prisma/tenant-context';
+
+describe('Cajas de Tesorería (PostgreSQL)', () => {
+  const prisma = new PrismaService(new ConfigService(process.env));
+  const accountsRepo = new FinancialAccountsRepository(prisma);
+  const movements = new TreasuryMovementsRepository(prisma);
+  const sources = new TreasurySourcesRepository(prisma);
+  const settings = new TreasurySettingsRepository(prisma);
+  const sessionsRepo = new CashSessionsRepository(prisma);
+  const events = { emit: () => undefined };
+  const modules = { isActive: () => Promise.resolve(true) } as never;
+  const ledger = new TreasuryLedgerService(
+    accountsRepo,
+    movements,
+    sources,
+    modules,
+    sessionsRepo,
+    settings,
+  );
+  const accounts = new FinancialAccountsService(
+    prisma,
+    accountsRepo,
+    movements,
+    new ExchangeRatesRepository(prisma),
+    settings,
+    sources,
+    ledger,
+    events as never,
+  );
+  const cash = new CashSessionsService(
+    prisma,
+    sessionsRepo,
+    settings,
+    sources,
+    ledger,
+    modules,
+    events as never,
+  );
+
+  const tenantA = randomUUID();
+  const tenantB = randomUUID();
+  const ana = { id: randomUUID(), permissions: ['treasury:cash:operate'] };
+  const luis = { id: randomUUID(), permissions: ['treasury:cash:operate'] };
+  const supervisor = {
+    id: randomUUID(),
+    permissions: ['treasury:cash:operate', 'treasury:cash:approve'],
+  };
+  const asA = <T>(fn: () => Promise<T>) => TenantContext.run(tenantA, fn);
+  const asB = <T>(fn: () => Promise<T>) => TenantContext.run(tenantB, fn);
+  let caja01: string;
+  let caja02: string;
+
+  const collect = (userId: string, amount: number): Promise<unknown> =>
+    asA(() =>
+      prisma.$transaction((tx) =>
+        ledger.record(tx, tenantA, {
+          direction: 'IN',
+          amount,
+          paymentMethod: 'CASH',
+          date: new Date('2026-12-19T13:00:00Z'),
+          sourceType: 'PAYMENT_RECORD',
+          sourceId: randomUUID(),
+          userId,
+        } satisfies LedgerEntry),
+      ),
+    );
+
+  const balanceOf = async (id: string) =>
+    Number((await asA(() => accounts.findOne(tenantA, id))).balance);
+
+  const createCash = (name: string, openingBalance: number) =>
+    asA(() =>
+      accounts.create(tenantA, supervisor.id, {
+        name,
+        type: 'CASH',
+        currency: 'PYG',
+        openingBalance,
+        openingDate: '2026-12-01',
+      }),
+    );
+
+  beforeAll(async () => {
+    await prisma.$connect();
+    await prisma.tenant.createMany({
+      data: [
+        { id: tenantA, name: `TEST cajas A ${tenantA}` },
+        { id: tenantB, name: `TEST cajas B ${tenantB}` },
+      ],
+    });
+    caja01 = (await createCash('Caja 01', 500_000)).id;
+    caja02 = (await createCash('Caja 02', 300_000)).id;
+    await asA(() =>
+      cash.updateSettings(tenantA, supervisor.id, {
+        requireCashSession: true,
+        cashOutflowMode: 'APPROVAL',
+      }),
+    );
+  });
+
+  afterAll(async () => {
+    const where = { tenantId: { in: [tenantA, tenantB] } };
+    await prisma.cashOutflow.deleteMany({ where });
+    await prisma.treasuryMovement.deleteMany({ where });
+    await prisma.cashSession.deleteMany({ where });
+    await prisma.financialAccountDefault.deleteMany({ where });
+    await prisma.financialAccount.deleteMany({ where });
+    await prisma.treasurySettings.deleteMany({ where });
+    await prisma.tenant.deleteMany({
+      where: { id: { in: [tenantA, tenantB] } },
+    });
+    await prisma.onModuleDestroy();
+  });
+
+  it('does not take cash without an open till', async () => {
+    await expect(collect(ana.id, 10_000)).rejects.toThrow('Abrí tu caja');
+    expect(await balanceOf(caja01)).toBe(500_000);
+  });
+
+  it('lets only one of two users open the same till at once', async () => {
+    const results = await Promise.allSettled([
+      asA(() =>
+        cash.open(tenantA, ana.id, { accountId: caja01, declared: 500_000 }),
+      ),
+      asA(() =>
+        cash.open(tenantA, luis.id, { accountId: caja01, declared: 500_000 }),
+      ),
+    ]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    // Que la caja quede de Ana y Luis abra la otra, para el resto de la suite.
+    if (results[0].status !== 'fulfilled') {
+      const mine = await asA(() => cash.mine(tenantA, luis.id));
+      await asA(() =>
+        cash.close(tenantA, luis, mine?.id ?? '', { declared: 500_000 }),
+      );
+      await asA(() =>
+        cash.open(tenantA, ana.id, { accountId: caja01, declared: 500_000 }),
+      );
+    }
+    await asA(() =>
+      cash.open(tenantA, luis.id, { accountId: caja02, declared: 300_000 }),
+    );
+  });
+
+  it('puts the cash of each cashier into their own till', async () => {
+    await collect(ana.id, 250_000);
+    await collect(luis.id, 40_000);
+
+    expect(await balanceOf(caja01)).toBe(750_000);
+    expect(await balanceOf(caja02)).toBe(340_000);
+    const till = await asA(() => cash.mine(tenantA, ana.id));
+    const moved = await prisma.treasuryMovement.count({
+      where: { tenantId: tenantA, cashSessionId: till?.id },
+    });
+    expect(moved).toBe(1);
+  });
+
+  it('pays an outflow only after a supervisor approves it', async () => {
+    const till = await asA(() => cash.mine(tenantA, ana.id));
+    const outflow = await asA(() =>
+      cash.registerOutflow(tenantA, ana, till?.id ?? '', {
+        kind: 'WITHDRAWAL',
+        amount: 100_000,
+        reason: 'Depósito en el banco',
+      }),
+    );
+    expect(outflow.status).toBe('PENDING');
+    expect(await balanceOf(caja01)).toBe(750_000);
+
+    await expect(
+      asA(() =>
+        cash.close(tenantA, ana, till?.id ?? '', { declared: 750_000 }),
+      ),
+    ).rejects.toThrow('Hay egresos pendientes');
+
+    await asA(() => cash.decideOutflow(tenantA, supervisor, outflow.id, true));
+    expect(await balanceOf(caja01)).toBe(650_000);
+  });
+
+  it('counts every collection made before the closing, even in parallel', async () => {
+    const till = await asA(() => cash.mine(tenantA, ana.id));
+    const before = await balanceOf(caja01);
+
+    const [closing, ...collections] = await Promise.allSettled([
+      asA(() =>
+        cash.close(tenantA, ana, till?.id ?? '', {
+          declared: 600_000,
+          note: 'Arqueo de prueba',
+        }),
+      ),
+      ...Array.from({ length: 4 }, () => collect(ana.id, 5_000)),
+    ]);
+
+    expect(closing.status).toBe('fulfilled');
+    const taken = collections.filter((c) => c.status === 'fulfilled').length;
+    const closed = await prisma.cashSession.findUniqueOrThrow({
+      where: { id: till?.id },
+    });
+    expect(Number(closed.closingExpected)).toBe(before + taken * 5_000);
+    expect(Number(closed.difference)).toBe(600_000 - (before + taken * 5_000));
+    expect(closed.status).toBe('DISCREPANCY');
+    expect(await balanceOf(caja01)).toBe(600_000);
+    await expect(collect(ana.id, 1_000)).rejects.toThrow('Abrí tu caja');
+  });
+
+  it('keeps the till of one company out of reach of another', async () => {
+    const luisTill = await asA(() => cash.mine(tenantA, luis.id));
+
+    await expect(
+      asB(() => cash.detail(tenantB, supervisor, luisTill?.id ?? '')),
+    ).rejects.toThrow('Sesión de caja no encontrada');
+    await expect(
+      asB(() =>
+        cash.open(tenantB, supervisor.id, { accountId: caja02, declared: 0 }),
+      ),
+    ).rejects.toThrow('La caja no existe o está inactiva');
+    expect(await asB(() => cash.registers(tenantB))).toEqual([]);
+  });
+
+  it('keeps every balance equal to the sum of its movements', async () => {
+    const mismatches = await TenantContext.runAsPlatform(() =>
+      movements.findBalanceMismatches(1000),
+    );
+    expect(mismatches.filter((m) => m.tenantId === tenantA)).toEqual([]);
+  });
+});
