@@ -9,11 +9,13 @@ vi.mock('@/lib/auth-context', () => ({
 }));
 
 const { TreasuryAccountField } = await import('@/components/treasury/treasury-account-field');
+const { PosAccountGapsNotice } = await import('@/components/treasury/pos-account-gaps-notice');
 type Choice = Parameters<typeof TreasuryAccountField>[0]['account'];
 
 const TILL = { id: 'till', name: 'Caja Central', type: 'CASH' as const, currency: 'PYG', branchId: null };
 const BASE: Choice = {
   active: true,
+  paymentMethod: 'CASH',
   isLoading: false,
   error: null,
   options: [TILL],
@@ -38,10 +40,16 @@ describe('treasury account field', () => {
     expect(render(BASE, 'OUT')).toContain('Sale de la cuenta');
   });
 
-  it('asks to choose when there is no default for the payment method', () => {
-    const html = render({ ...BASE, selected: null, missing: true, blocked: true, financialAccountId: undefined });
+  it('names the payment method without a default and links to the settings only for who can', () => {
+    const noDefault = { ...BASE, selected: null, missing: true, blocked: true, financialAccountId: undefined };
+    state.permissions = [];
+    const html = render({ ...noDefault, paymentMethod: 'BANK_TRANSFER' });
     expect(html).toContain('Elegir cuenta');
-    expect(html).toContain('no hay una configurada por defecto');
+    expect(html).toContain('Transferencia bancaria no tiene cuenta por defecto.');
+    expect(html).not.toContain('/dashboard/treasury/settings');
+    state.permissions = ['treasury:manage'];
+    expect(render(noDefault)).toContain('Efectivo no tiene cuenta por defecto.');
+    expect(render(noDefault)).toContain('href="/dashboard/treasury/settings"');
   });
 
   it('warns when there are no accounts and links to create one only for who can', () => {
@@ -51,5 +59,24 @@ describe('treasury account field', () => {
     expect(render(empty)).not.toContain('Crear una cuenta');
     state.permissions = ['treasury:manage'];
     expect(render(empty)).toContain('Crear una cuenta');
+  });
+});
+
+describe('POS notice for payment methods without an account', () => {
+  const notice = (methods: Parameters<typeof PosAccountGapsNotice>[0]['methods']) =>
+    renderToStaticMarkup(createElement(PosAccountGapsNotice, { methods }));
+
+  it('shows nothing when every method has its account', () => {
+    expect(notice([])).toBe('');
+  });
+
+  it('names the methods and links to the settings only for who can configure them', () => {
+    state.permissions = [];
+    expect(notice(['CARD'])).toContain('Tarjeta (débito/crédito) no tiene cuenta de Tesorería por defecto');
+    expect(notice(['CARD'])).toContain('Pedile a un administrador');
+    state.permissions = ['treasury:manage'];
+    const html = notice(['CARD', 'BANK_TRANSFER']);
+    expect(html).toContain('Tarjeta (débito/crédito), Transferencia bancaria no tienen cuenta');
+    expect(html).toContain('href="/dashboard/treasury/settings"');
   });
 });

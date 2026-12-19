@@ -13,6 +13,8 @@ import {
   proposedToAmount,
   tillAccountOptions,
   payableAccountState,
+  posMethodsToCheck,
+  posMethodsWithoutAccount,
   transferProblem,
   usableCurrencies,
   type AccountForm,
@@ -239,5 +241,35 @@ describe('monedas del catálogo ISO', () => {
         ],
       },
     ]);
+  });
+});
+
+describe('POS accounts per payment method', () => {
+  const account = (id: string, branchId: string | null = null) => ({ id, name: id, type: 'BANK' as const, currency: 'PYG', branchId });
+
+  it('checks each method with an amount once, and cash only when the till has no account', () => {
+    const lines = [
+      { method: 'CASH' as const, amount: 1000 },
+      { method: 'CARD' as const, amount: 500 },
+      { method: 'CARD' as const, amount: 200 },
+      { method: 'BANK_TRANSFER' as const, amount: 0 },
+    ];
+    expect(posMethodsToCheck(lines, 'till')).toEqual(['CARD']);
+    expect(posMethodsToCheck(lines, null)).toEqual(['CASH', 'CARD']);
+  });
+
+  it('flags the methods with no default in the branch, but not the ones still loading', () => {
+    const methods = ['CARD', 'BANK_TRANSFER', 'CHECK'] as const;
+    const payable = [
+      { accounts: [account('bank')], defaultAccountId: null },
+      { accounts: [account('itau')], defaultAccountId: 'itau' },
+      undefined,
+    ];
+    expect(posMethodsWithoutAccount(methods, payable, 'b1')).toEqual(['CARD']);
+  });
+
+  it('flags a default that belongs to another branch', () => {
+    const payable = [{ accounts: [account('other', 'b2')], defaultAccountId: 'other' }];
+    expect(posMethodsWithoutAccount(['CARD'], payable, 'b1')).toEqual(['CARD']);
   });
 });

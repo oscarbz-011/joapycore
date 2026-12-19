@@ -39,6 +39,8 @@ import {
 } from '@/lib/pos-receipt';
 import { SearchSelect } from '../components/search-select';
 import { PosCustomerPicker } from '@/components/pos/pos-customer-picker';
+import { PosAccountGapsNotice } from '@/components/treasury/pos-account-gaps-notice';
+import { usePosAccountGaps } from '@/components/treasury/use-pos-account-gaps';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -469,8 +471,15 @@ function SaleScreen({ session }: { session: ActivePosSession }) {
   });
 
   const serialsOk = cart.every((l) => !l.isSerialized || l.serialNumbers.length === l.quantity);
+  const accountGaps = usePosAccountGaps(payments, session.terminal);
   const canCharge =
-    cart.length > 0 && total > 0 && paidTotal >= toPay && serialsOk && !blocker && !numberProblem;
+    cart.length > 0 &&
+    total > 0 &&
+    paidTotal >= toPay &&
+    serialsOk &&
+    !blocker &&
+    !numberProblem &&
+    accountGaps.length === 0;
 
   return (
     <div className="space-y-6">
@@ -719,6 +728,8 @@ function SaleScreen({ session }: { session: ActivePosSession }) {
                 {paidTotal < toPay ? `Faltan ${money(toPay - paidTotal)}` : `Vuelto ${money(paidTotal - toPay)}`}
               </p>
             )}
+
+            <PosAccountGapsNotice methods={accountGaps} />
 
             {error && (
               <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">

@@ -10,6 +10,7 @@ import type {
   TreasurySource,
 } from './api/treasury';
 import { CURRENCY_FORMATS } from './currency-catalog';
+import type { PaymentMethod } from './payment-methods';
 
 export const TREASURY_PATH = '/dashboard/treasury';
 
@@ -146,6 +147,27 @@ export function payableAccountState(
   const offered = (id: string | null | undefined) => !!id && options.some((a) => a.id === id);
   const selected = offered(chosen) ? chosen : offered(data?.defaultAccountId) ? data!.defaultAccountId : null;
   return { options, selected, missing: !!data && !selected };
+}
+
+/**
+ * Medios de pago de una venta del POS cuya cuenta hay que buscar: los que
+ * tienen monto, salvo el efectivo si la terminal ya tiene su caja.
+ */
+export function posMethodsToCheck(
+  lines: ReadonlyArray<{ method: PaymentMethod; amount: number }>,
+  tillAccountId: string | null | undefined,
+): PaymentMethod[] {
+  const methods = lines.filter((l) => l.amount > 0).map((l) => l.method);
+  return [...new Set(methods)].filter((m) => !(m === 'CASH' && tillAccountId));
+}
+
+/** De esos medios, los que no tienen cuenta por defecto en la sucursal. Sin respuesta todavía, no se marca. */
+export function posMethodsWithoutAccount(
+  methods: readonly PaymentMethod[],
+  payable: ReadonlyArray<PayableAccounts | undefined>,
+  branchId: string,
+): PaymentMethod[] {
+  return methods.filter((_, i) => payable[i] !== undefined && payableAccountState(payable[i], branchId, null).missing);
 }
 
 export const AMOUNT_INPUT_CLASS =

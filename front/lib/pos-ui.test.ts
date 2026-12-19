@@ -29,6 +29,8 @@ vi.mock('@tanstack/react-query', () => ({
     isError: false,
     error: null,
   }),
+  useQueries: ({ queries }: { queries: Array<{ queryKey: string[] }> }) =>
+    queries.map(({ queryKey }) => ({ data: state.data[queryKey[0]] })),
   useQueryClient: () => ({ invalidateQueries: () => Promise.resolve() }),
   useMutation: () => ({ isPending: false, isError: false, mutate: () => undefined }),
 }));

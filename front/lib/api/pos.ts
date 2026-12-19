@@ -64,6 +64,8 @@ export interface PosSession {
     invoiceSeriesId: string | null;
     printFormat: PosPrintFormat;
     thermalPaperConservation: string | null;
+    /** Caja de Tesorería donde entra el efectivo. */
+    financialAccountId?: string | null;
   };
   cashier: { id: string; firstName: string; lastName: string };
 }

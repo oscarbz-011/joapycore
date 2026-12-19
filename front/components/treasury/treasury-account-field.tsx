@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { treasuryApi } from '@/lib/api/treasury';
-import type { PaymentMethod } from '@/lib/payment-methods';
+import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '@/lib/payment-methods';
 import { usePermission } from '@/lib/permissions';
 import { ACCOUNT_TYPE_LABELS, TREASURY_PATH, payableAccountState } from '@/lib/treasury';
 import { useActiveModules } from '@/lib/use-active-modules';
@@ -31,6 +31,7 @@ export function useTreasuryAccount(paymentMethod: PaymentMethod | null | undefin
 
   return {
     active,
+    paymentMethod: paymentMethod ?? null,
     isLoading: active && query.isLoading,
     error: query.error,
     ...state,
@@ -86,7 +87,19 @@ export function TreasuryAccountField({
           </Select>
           {account.missing && (
             <p className="text-xs text-destructive">
-              Elegí la cuenta: no hay una configurada por defecto para este medio de pago.
+              {account.paymentMethod
+                ? `${PAYMENT_METHOD_LABELS[account.paymentMethod]} no tiene cuenta por defecto.`
+                : 'Este medio de pago no tiene cuenta por defecto.'}{' '}
+              Elegí una
+              {canConfigure && (
+                <>
+                  {' '}o configurala en{' '}
+                  <Link href={`${TREASURY_PATH}/settings`} className="font-medium underline">
+                    Tesorería → Configuración
+                  </Link>
+                </>
+              )}
+              .
             </p>
           )}
         </>
