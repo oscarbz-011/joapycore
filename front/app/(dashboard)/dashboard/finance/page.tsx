@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, type PaymentMethod } from '@/lib/payment-methods';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { TreasuryAccountField, useTreasuryAccount } from '@/components/treasury/treasury-account-field';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -91,9 +92,11 @@ function InstStatusBadge({ status, overdueDays }: { status: string; overdueDays?
 
 function PayInstallmentForm({
   installment,
+  branchId,
   onDone,
 }: {
   installment: Installment;
+  branchId: string | null;
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -103,10 +106,17 @@ function PayInstallmentForm({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
   const [paymentDate, setPaymentDate] = useState(() => todayISODate());
   const [notes, setNotes] = useState('');
+  const account = useTreasuryAccount(paymentMethod, branchId);
 
   const mutation = useMutation({
     mutationFn: () =>
-      financeApi.payInstallment(installment.id, { amount, paymentMethod, paymentDate, notes: notes || undefined }),
+      financeApi.payInstallment(installment.id, {
+        amount,
+        paymentMethod,
+        paymentDate,
+        notes: notes || undefined,
+        financialAccountId: account.financialAccountId,
+      }),
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ['finance-loans'] });
       if (data.receipt?.pdfFileId) void openPdf(data.receipt.pdfFileId);
@@ -146,6 +156,11 @@ function PayInstallmentForm({
         </div>
       </div>
       <div className="flex gap-2">
+        {account.active && (
+          <div className="flex-1">
+            <TreasuryAccountField account={account} id={`treasury-account-${installment.id}`} />
+          </div>
+        )}
         <div className="flex-1 space-y-1">
           <Label>Nota (opcional)</Label>
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -154,7 +169,7 @@ function PayInstallmentForm({
       <div className="flex gap-2">
         <Button
           onClick={() => mutation.mutate()}
-          disabled={mutation.isPending || !amount || Number(amount) <= 0}
+          disabled={mutation.isPending || !amount || Number(amount) <= 0 || account.blocked}
           className="flex-1"
           size="sm"
         >
@@ -175,7 +190,7 @@ function PayInstallmentForm({
 
 // ── InstallmentRow ─────────────────────────────────────────────────────────────
 
-function InstallmentRow({ inst }: { inst: Installment }) {
+function InstallmentRow({ inst, branchId }: { inst: Installment; branchId: string | null }) {
   const [paying, setPaying] = useState(false);
   const canPay = inst.status === 'PENDING' || inst.status === 'PARTIAL' || inst.status === 'OVERDUE';
   const overdueDays = inst.status === 'OVERDUE' ? Math.max(0, daysOverdue(inst.dueDate)) : 0;
@@ -246,7 +261,7 @@ function InstallmentRow({ inst }: { inst: Installment }) {
         </div>
       )}
       {paying && (
-        <PayInstallmentForm installment={inst} onDone={() => setPaying(false)} />
+        <PayInstallmentForm installment={inst} branchId={branchId} onDone={() => setPaying(false)} />
       )}
     </div>
   );
@@ -312,7 +327,7 @@ function LoanRow({ loan }: { loan: Loan }) {
           <div className="space-y-0.5">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/60 mb-2">Cuotas</p>
             {loan.installments.map((inst) => (
-              <InstallmentRow key={inst.id} inst={inst} />
+              <InstallmentRow key={inst.id} inst={inst} branchId={loan.saleOrder.branchId} />
             ))}
           </div>
           <div>

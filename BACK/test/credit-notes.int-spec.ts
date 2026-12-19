@@ -77,6 +77,10 @@ describe('CreditNotesService (PostgreSQL)', () => {
         new InstallmentsRepository(prisma),
       ),
       stockLedger,
+      {
+        record: () => Promise.resolve(null),
+        assertTillAccount: () => Promise.resolve(),
+      },
     );
 
     tenantId = (

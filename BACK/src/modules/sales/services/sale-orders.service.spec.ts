@@ -106,6 +106,7 @@ describe('SaleOrdersService', () => {
   let tx: any;
   let outbox: { enqueue: jest.Mock; dispatch: jest.Mock };
   let tenantModules: { isActive: jest.Mock };
+  let treasury: { record: jest.Mock };
 
   beforeEach(() => {
     // El resto de métodos del repositorio corren reales sobre los mocks de
@@ -203,16 +204,24 @@ describe('SaleOrdersService', () => {
           ),
       },
       posSession: {
-        findFirst: jest
-          .fn()
-          .mockResolvedValue({ id: 'session-1', status: 'OPEN' }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'session-1',
+          status: 'OPEN',
+          terminal: { financialAccountId: 'acc-till' },
+        }),
       },
       customer: {
         findFirst: jest.fn().mockResolvedValue({ id: 'cust-walkin' }),
         create: jest.fn().mockResolvedValue({ id: 'cust-walkin' }),
       },
       salePayment: { createMany: jest.fn() },
+      downPayment: {
+        create: jest
+          .fn()
+          .mockImplementation(({ data }) => Promise.resolve(data)),
+      },
     };
+    treasury = { record: jest.fn().mockResolvedValue(null) };
     prisma = {
       $transaction: jest.fn().mockImplementation((cb) => cb(tx)),
       saleOrder: {
@@ -262,6 +271,7 @@ describe('SaleOrdersService', () => {
       new SalesSourcesRepository(prisma as any),
       new CustomersRepository(prisma as any),
       tenantModules as any,
+      treasury as never,
     );
     // approveCredit y collectPayment transicionan dentro de la transacción:
     // mismo mock para no duplicar los setups existentes.
@@ -823,6 +833,118 @@ describe('SaleOrdersService', () => {
         'order-1',
       );
     });
+
+    it('records each payment in Treasury and keeps the account on it', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ total: 15_483, branchId: 'branch-1' }),
+      );
+      treasury.record.mockResolvedValue({
+        accountId: 'acc-bank',
+        movementId: 'mov-1',
+      });
+
+      await service.collectPayment(
+        'tenant-1',
+        'order-1',
+        {
+          payments: [
+            {
+              amount: 15_483,
+              paymentMethod: 'BANK_TRANSFER',
+              paymentDate: '2026-12-11',
+              financialAccountId: 'acc-bank',
+            },
+          ],
+        },
+        'user-1',
+      );
+
+      const [, , entry] = treasury.record.mock.calls[0];
+      expect(entry).toEqual(
+        expect.objectContaining({
+          direction: 'IN',
+          paymentMethod: 'BANK_TRANSFER',
+          accountId: 'acc-bank',
+          branchId: 'branch-1',
+          sourceType: 'SALE_PAYMENT',
+        }),
+      );
+      expect(entry.amount.toString()).toBe('15483');
+      const rows = tx.salePayment.createMany.mock.calls[0][0].data;
+      expect(rows[0]).toEqual(
+        expect.objectContaining({
+          id: entry.sourceId,
+          financialAccountId: 'acc-bank',
+        }),
+      );
+    });
+
+    it('does not collect when Treasury has no account for the method', async () => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ total: 15_483 }),
+      );
+      treasury.record.mockRejectedValue(
+        new UnprocessableEntityException('No hay una cuenta de Tesorería'),
+      );
+
+      await expect(
+        service.collectPayment('tenant-1', 'order-1', payment(15_483, 'CARD')),
+      ).rejects.toThrow('No hay una cuenta de Tesorería');
+      expect(tx.salePayment.createMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('registerDownPayment', () => {
+    beforeEach(() => {
+      saleOrdersRepository.findById.mockResolvedValue(
+        makeOrder({ status: 'CREDIT_APPROVED', branchId: 'branch-1' }),
+      );
+      jest
+        .spyOn(saleOrdersRepository as any, 'findDownPayment')
+        .mockResolvedValue(null);
+    });
+
+    it('records the down payment in Treasury in the same transaction', async () => {
+      treasury.record.mockResolvedValue({
+        accountId: 'acc-till',
+        movementId: 'mov-1',
+      });
+
+      const result = await service.registerDownPayment(
+        'tenant-1',
+        'order-1',
+        { amount: 500_000, paymentMethod: 'CASH', paymentDate: '2026-12-11' },
+        'user-1',
+      );
+
+      const [txArg, , entry] = treasury.record.mock.calls[0];
+      expect(txArg).toBe(tx);
+      expect(entry).toEqual(
+        expect.objectContaining({
+          direction: 'IN',
+          amount: 500_000,
+          branchId: 'branch-1',
+          sourceType: 'DOWN_PAYMENT',
+          sourceId: result.id,
+        }),
+      );
+      expect(result.financialAccountId).toBe('acc-till');
+    });
+
+    it('does not register it when Treasury refuses', async () => {
+      treasury.record.mockRejectedValue(
+        new UnprocessableEntityException('No hay una cuenta de Tesorería'),
+      );
+
+      await expect(
+        service.registerDownPayment('tenant-1', 'order-1', {
+          amount: 500_000,
+          paymentMethod: 'CARD',
+          paymentDate: '2026-12-11',
+        }),
+      ).rejects.toThrow('No hay una cuenta de Tesorería');
+      expect(tx.downPayment.create).not.toHaveBeenCalled();
+    });
   });
 
   // ── createPosSale ────────────────────────────────────────────────────────────
@@ -950,6 +1072,48 @@ describe('SaleOrdersService', () => {
       );
       expect(outbox.dispatch).toHaveBeenCalledWith('event-1');
       expect(result).not.toHaveProperty('eventId');
+    });
+
+    it('puts the cash into the terminal account without the change', async () => {
+      productsRepository.findManyByIds.mockResolvedValue([
+        makeProduct({
+          isSerialized: false,
+          unitCode: 77,
+          salesChannels: ['POS'],
+        }),
+      ]);
+      treasury.record.mockImplementation((_tx, _tenant, entry) =>
+        Promise.resolve({
+          accountId: entry.accountId ?? 'acc-card',
+          movementId: 'mov',
+        }),
+      );
+
+      await service.createPosSale(
+        'tenant-1',
+        {
+          items: [{ ...baseDto.items[0], quantity: 1, unitPrice: 15_483 }],
+          payments: [
+            { amount: 5_000, paymentMethod: 'CARD' as const },
+            { amount: 20_000, paymentMethod: 'CASH' as const },
+          ],
+        },
+        'session-1',
+        'user-1',
+      );
+
+      const entries = treasury.record.mock.calls.map(([, , e]) => e);
+      expect(
+        entries.map((e) => [e.paymentMethod, e.amount.toString(), e.accountId]),
+      ).toEqual([
+        ['CARD', '5000', undefined],
+        ['CASH', '10450', 'acc-till'],
+      ]);
+      const rows = tx.salePayment.createMany.mock.calls[0][0].data;
+      expect(rows.map((r: any) => [r.amount, r.financialAccountId])).toEqual([
+        [5_000, 'acc-card'],
+        [20_000, 'acc-till'],
+      ]);
     });
 
     it('saves inside the transaction it is given and leaves publishing to the caller', async () => {

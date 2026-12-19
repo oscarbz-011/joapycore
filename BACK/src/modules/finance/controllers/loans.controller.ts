@@ -167,6 +167,7 @@ export class LoansController {
         paymentDate: dto.paymentDate,
         paymentReference: dto.paymentReference,
         notes: dto.notes,
+        financialAccountId: dto.financialAccountId,
       },
       user.sub,
     );

@@ -48,9 +48,6 @@ export const platformManifest: FrontModuleManifest = {
     { section: 'apps', label: 'Calendario', href: CALENDAR_PATH },
     { section: 'apps', label: 'Notas', href: NOTES_PATH },
 
-    { section: 'tesoreria', label: 'Caja', href: '#', stub: true },
-    { section: 'tesoreria', label: 'Bancos', href: '#', stub: true },
-
     // Todavía sin pantallas: la ve quien ya veía el área financiera.
     ...['Contabilidad', 'Impuestos', 'Presupuesto'].map((label) => ({
       section: 'contabilidad',

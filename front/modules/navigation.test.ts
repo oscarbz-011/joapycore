@@ -58,7 +58,7 @@ describe('menú generado desde los manifiestos', () => {
         ['Evaluación de crédito', 'Financiamiento', 'Cuentas por cobrar', 'Cobranzas'],
         false,
       ],
-      ['Tesorería', ['Caja', 'Bancos', 'Cuentas por pagar'], false],
+      ['Tesorería', ['Cuentas por pagar', 'Cuentas', 'Cotizaciones', 'Configuración'], false],
       ['Contabilidad', ['Contabilidad', 'Impuestos', 'Presupuesto'], false],
       ['Reportes', ['Reportes'], true],
     ]);
@@ -111,11 +111,17 @@ describe('menú generado desde los manifiestos', () => {
 
   it('does not show a section made only of switched-off entries', () => {
     expect(labels(['procurement'], ['procurement:read'])).not.toContain('Tesorería');
-    expect(itemsOf('Tesorería', ['procurement'], ['procurement:payables:read'])).toEqual([
-      'Caja',
-      'Bancos',
-      'Cuentas por pagar',
+    expect(itemsOf('Tesorería', ['procurement'], ['procurement:payables:read'])).toEqual(['Cuentas por pagar']);
+  });
+
+  it('shows the treasury screens by permission', () => {
+    expect(itemsOf('Tesorería', ['treasury'], ['treasury:read'])).toEqual(['Cuentas', 'Cotizaciones']);
+    expect(itemsOf('Tesorería', ['treasury'], ['treasury:read', 'treasury:manage'])).toEqual([
+      'Cuentas',
+      'Cotizaciones',
+      'Configuración',
     ]);
+    expect(labels([], ['treasury:read'])).not.toContain('Tesorería');
   });
 
   it('does not show treasury to someone who only sees invoices', () => {

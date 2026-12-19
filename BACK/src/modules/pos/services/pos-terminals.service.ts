@@ -10,6 +10,10 @@ import {
   BILLING_GATEWAY,
   type BillingGateway,
 } from '../../../common/contracts/billing-gateway.contract';
+import {
+  TREASURY_LEDGER,
+  type TreasuryLedger,
+} from '../../../common/contracts/treasury-ledger.contract';
 import { FilesService } from '../../../files/files.service';
 import { PosTerminalsRepository } from '../repositories/pos-terminals.repository';
 import { CreatePosTerminalDto } from '../dto/create-pos-terminal.dto';
@@ -26,6 +30,7 @@ export class PosTerminalsService {
     private readonly posTerminalsRepository: PosTerminalsRepository,
     @Inject(BILLING_GATEWAY) private readonly billing: BillingGateway,
     private readonly filesService: FilesService,
+    @Inject(TREASURY_LEDGER) private readonly treasury: TreasuryLedger,
   ) {}
 
   findAll(tenantId: string) {
@@ -76,6 +81,14 @@ export class PosTerminalsService {
           'La facturación electrónica todavía no está disponible',
         );
       }
+    }
+
+    if (dto.financialAccountId) {
+      await this.treasury.assertTillAccount(
+        tenantId,
+        dto.financialAccountId,
+        terminal.branchId,
+      );
     }
 
     if (dto.thermalPaperReportFileId) {

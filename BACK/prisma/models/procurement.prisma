@@ -384,6 +384,7 @@ model SupplierPayment {
   kind              SupplierPaymentKind @default(PAYMENT)
   amount            Decimal             @db.Decimal(23, 8)
   paymentMethod     PaymentMethod       @map("payment_method")
+  financialAccountId String? @map("financial_account_id")
   paymentDate       DateTime            @map("payment_date")
   reference         String?
   notes             String?

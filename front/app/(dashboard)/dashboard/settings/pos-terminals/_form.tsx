@@ -22,6 +22,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { treasuryApi } from '@/lib/api/treasury';
+import { tillAccountOptions } from '@/lib/treasury';
+import { useActiveModules } from '@/lib/use-active-modules';
 
 const FORMATS: PosPrintFormat[] = ['A4', 'HALF_LETTER', 'THERMAL_80', 'THERMAL_58'];
 const SECTION_LABEL = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground/60';
@@ -33,6 +36,16 @@ export function PosTerminalForm({ terminal, onDone }: Readonly<{ terminal: PosTe
   const [form, setForm] = useState<TerminalInvoicingForm>(() => terminalToInvoicingForm(terminal));
   const [reportName, setReportName] = useState(terminal.thermalPaperReport?.originalName ?? null);
   const [error, setError] = useState('');
+  const [accountId, setAccountId] = useState<string | null>(terminal.financialAccountId ?? null);
+  const { hasModule } = useActiveModules();
+  const treasuryActive = hasModule('treasury');
+  const accountsQuery = useQuery({
+    queryKey: ['treasury-payable', 'CASH', terminal.branchId],
+    queryFn: () => treasuryApi.payableAccounts({ paymentMethod: 'CASH', branchId: terminal.branchId }),
+    enabled: treasuryActive,
+  });
+  const tills = tillAccountOptions(accountsQuery.data?.accounts ?? [], terminal.branchId);
+  const selectedTill = tills.find((a) => a.id === accountId);
 
   const seriesQuery = useQuery({ queryKey: ['billing-series'], queryFn: billingApi.listSeries });
   const options = seriesForTerminal(seriesQuery.data ?? [], terminal.branchId);
@@ -61,6 +74,7 @@ export function PosTerminalForm({ terminal, onDone }: Readonly<{ terminal: PosTe
         printFormat: form.printFormat,
         thermalPaperReportFileId: form.thermalPaperReportFileId,
         thermalPaperConservation: form.thermalPaperConservation.trim() || null,
+        ...(treasuryActive ? { financialAccountId: accountId } : {}),
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['pos-terminals'] });
@@ -136,6 +150,42 @@ export function PosTerminalForm({ terminal, onDone }: Readonly<{ terminal: PosTe
             </p>
           </div>
         </section>
+
+        {treasuryActive && (
+          <section className="space-y-4 p-6">
+            <p className={SECTION_LABEL}>Tesorería</p>
+            <div className="space-y-1.5">
+              <Label htmlFor="terminal-account">Caja donde entra el efectivo</Label>
+              {accountsQuery.isLoading ? (
+                <div className="h-9 animate-pulse rounded-lg bg-muted/30" />
+              ) : accountsQuery.error ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {apiErrorMessage(accountsQuery.error, 'No se pudieron cargar las cuentas de Tesorería')}
+                </p>
+              ) : (
+                <Select value={accountId ?? 'none'} onValueChange={(v) => setAccountId(v && v !== 'none' ? v : null)}>
+                  <SelectTrigger id="terminal-account" className="w-full md:w-80">
+                    <span className="flex-1 truncate text-left text-sm">
+                      {selectedTill?.name ?? 'La cuenta por defecto del efectivo'}
+                    </span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">La cuenta por defecto del efectivo</SelectItem>
+                    {tills.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Los cobros con tarjeta o transferencia van a la cuenta por defecto de cada medio de pago. Se ofrecen las
+                cajas de efectivo de {terminal.branch.name} y las de todas las sucursales.
+              </p>
+            </div>
+          </section>
+        )}
 
         <section className="space-y-4 p-6">
           <p className={SECTION_LABEL}>Impresión</p>

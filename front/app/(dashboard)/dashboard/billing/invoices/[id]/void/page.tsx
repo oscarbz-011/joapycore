@@ -15,6 +15,7 @@ import {
   type SettlementDraft,
   settlementProblem,
 } from '@/components/billing/settlement-fields';
+import { useTreasuryAccount } from '@/components/treasury/treasury-account-field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -34,6 +35,8 @@ export default function VoidInvoicePage() {
     queryKey: ['invoice', id],
     queryFn: () => billingApi.getInvoice(id),
   });
+  const refunding = invoice?.status === 'PAID' && settlement.mode === 'REFUND';
+  const account = useTreasuryAccount(refunding ? settlement.method : null, invoice?.saleOrder?.branchId ?? null);
 
   const voidInvoice = useMutation({
     mutationFn: () =>
@@ -44,7 +47,11 @@ export default function VoidInvoicePage() {
               settlement: {
                 mode: settlement.mode,
                 ...(settlement.mode === 'REFUND' && settlement.method
-                  ? { method: settlement.method, reference: settlement.reference.trim() || undefined }
+                  ? {
+                      method: settlement.method,
+                      reference: settlement.reference.trim() || undefined,
+                      financialAccountId: account.financialAccountId,
+                    }
                   : {}),
               },
             }
@@ -145,6 +152,7 @@ export default function VoidInvoicePage() {
               value={settlement}
               onChange={setSettlement}
               disabled={voidInvoice.isPending}
+              account={account}
             />
           )}
 
@@ -162,7 +170,7 @@ export default function VoidInvoicePage() {
             <RequirePermission permission="billing:cancel">
               <Button
                 variant="destructive"
-                disabled={Boolean(problem) || voidInvoice.isPending}
+                disabled={Boolean(problem) || voidInvoice.isPending || (refunding && account.blocked)}
                 onClick={() => voidInvoice.mutate()}
               >
                 {voidInvoice.isPending ? 'Anulando…' : 'Anular factura'}

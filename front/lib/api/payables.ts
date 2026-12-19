@@ -38,6 +38,7 @@ export interface AccountsPayable {
       orderNumber: string | null;
       /** Condición de pago de la orden, en días (0 = contado). */
       paymentTermDays: number;
+      branchId?: string | null;
     };
   };
   supplierPayments: SupplierPayment[];
@@ -60,6 +61,7 @@ export interface RegisterSupplierPaymentPayload {
   paymentDate: string;
   reference?: string;
   notes?: string;
+  financialAccountId?: string;
 }
 
 export const payablesApi = {

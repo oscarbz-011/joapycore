@@ -12,6 +12,7 @@ import { LoansRepository } from '../repositories/loans.repository';
 import { FinanceSourcesRepository } from '../repositories/finance-sources.repository';
 import { PaymentReceiptsRepository } from '../repositories/payment-receipts.repository';
 import { LoansService } from './loans.service';
+import { TREASURY_LEDGER } from '../../../common/contracts/treasury-ledger.contract';
 
 const TENANT = 'tenant-1';
 const ORDER_ID = 'order-1';
@@ -70,6 +71,7 @@ describe('LoansService', () => {
   let paymentReceiptFindFirstMock: jest.Mock;
   let branchFindUniqueMock: jest.Mock;
   let topLevelPaymentReceiptFindFirstMock: jest.Mock;
+  let treasury: { record: jest.Mock };
 
   beforeEach(async () => {
     installmentCreateMock = jest.fn().mockResolvedValue({});
@@ -164,6 +166,7 @@ describe('LoansService', () => {
       emit: jest.fn(),
       emitAsync: jest.fn().mockResolvedValue([]),
     };
+    treasury = { record: jest.fn().mockResolvedValue(null) };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         LoansService,
@@ -173,6 +176,7 @@ describe('LoansService', () => {
         { provide: EventBus, useValue: mockEventEmitter },
         PaymentReceiptsRepository,
         FinanceSourcesRepository,
+        { provide: TREASURY_LEDGER, useValue: treasury },
       ],
     }).compile();
 
@@ -741,6 +745,65 @@ describe('LoansService', () => {
       );
     });
 
+    it('records the receipt in Treasury and keeps the account on it', async () => {
+      installmentsRepo.findById.mockResolvedValue({
+        ...mockInstallment,
+        loan: { ...mockInstallment.loan, saleOrder: { branchId: 'branch-1' } },
+      } as never);
+      installmentUpdateMock.mockResolvedValue({
+        ...mockInstallment,
+        paidAmount: new Prisma.Decimal(200),
+        status: 'PARTIAL',
+      });
+      treasury.record.mockResolvedValue({
+        accountId: 'acc-1',
+        movementId: 'mov-1',
+      });
+
+      await service.payInstallment(
+        TENANT,
+        INST_ID,
+        { ...baseDto, paymentDate: '2026-12-11', financialAccountId: 'acc-1' },
+        'user-1',
+      );
+
+      const [, tenantId, entry] = treasury.record.mock.calls[0];
+      expect(tenantId).toBe(TENANT);
+      expect(entry).toEqual(
+        expect.objectContaining({
+          direction: 'IN',
+          amount: 200,
+          paymentMethod: 'CASH',
+          branchId: 'branch-1',
+          accountId: 'acc-1',
+          date: new Date('2026-12-11'),
+          sourceType: 'PAYMENT_RECEIPT',
+          description: 'Recibo 001-001-0000001',
+          userId: 'user-1',
+        }),
+      );
+      const { data } = paymentReceiptCreateMock.mock.calls[0][0];
+      expect(data.id).toBe(entry.sourceId);
+      expect(data.financialAccountId).toBe('acc-1');
+    });
+
+    it('does not take the payment when Treasury refuses', async () => {
+      installmentsRepo.findById.mockResolvedValue(mockInstallment as never);
+      installmentUpdateMock.mockResolvedValue({
+        ...mockInstallment,
+        paidAmount: new Prisma.Decimal(200),
+        status: 'PARTIAL',
+      });
+      treasury.record.mockRejectedValue(
+        new UnprocessableEntityException('No hay una cuenta de Tesorería'),
+      );
+
+      await expect(
+        service.payInstallment(TENANT, INST_ID, baseDto),
+      ).rejects.toThrow('No hay una cuenta de Tesorería');
+      expect(paymentReceiptCreateMock).not.toHaveBeenCalled();
+    });
+
     it('charges open interest/mora charges before principal, itemizing each on the receipt', async () => {
       installmentsRepo.findById.mockResolvedValue(mockInstallment as never);
       installmentsRepo.findOpenChargesByInstallments.mockResolvedValue([
@@ -901,6 +964,58 @@ describe('LoansService', () => {
           paymentMethod: 'CASH',
         }),
       ).rejects.toThrow(UnprocessableEntityException);
+    });
+
+    it('records in Treasury an advance that lowers the installments, which has no receipt', async () => {
+      loansRepo.findById.mockResolvedValue({
+        ...mockLoanWithBranch,
+        saleOrder: { ...mockLoanWithBranch.saleOrder, branchId: 'branch-1' },
+      } as never);
+      installmentsRepo.findPendingByLoan.mockResolvedValue([
+        {
+          id: 'inst-1',
+          number: 1,
+          amount: 300,
+          paidAmount: 0,
+          status: 'PENDING',
+        },
+        {
+          id: 'inst-2',
+          number: 2,
+          amount: 300,
+          paidAmount: 0,
+          status: 'PENDING',
+        },
+      ] as never);
+      installmentsRepo.findByLoan.mockResolvedValue([
+        { id: 'inst-1', status: 'PENDING' },
+      ] as never);
+
+      const result = await service.advancePayment(
+        TENANT,
+        LOAN_ID,
+        {
+          amount: 200,
+          paymentMethod: PaymentMethod.BANK_TRANSFER,
+          mode: 'REDUCE_AMOUNT',
+          reference: 'TRF-9',
+        },
+        'user-1',
+      );
+
+      expect(result.receipt).toBeNull();
+      expect(treasury.record).toHaveBeenCalledWith(
+        expect.anything(),
+        TENANT,
+        expect.objectContaining({
+          direction: 'IN',
+          amount: 200,
+          paymentMethod: 'BANK_TRANSFER',
+          branchId: 'branch-1',
+          sourceType: 'LOAN_ADVANCE',
+          reference: 'TRF-9',
+        }),
+      );
     });
 
     it('includes open interest/mora charges in the total outstanding validation', async () => {
@@ -1143,6 +1258,9 @@ describe('LoansService', () => {
         ['loan-b', new Prisma.Decimal(100)],
       ]);
       expect(result.receipts).toHaveLength(2);
+      expect(
+        treasury.record.mock.calls.map(([, , e]) => e.amount.toString()),
+      ).toEqual(['300', '100']);
     });
 
     it('keeps the sale on the receipt when every installment is of one sale', async () => {

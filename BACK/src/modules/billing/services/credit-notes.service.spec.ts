@@ -74,6 +74,7 @@ describe('CreditNotesService', () => {
   let receivables: Record<string, jest.Mock>;
   let loanCredits: Record<string, jest.Mock>;
   let stockLedger: Record<string, jest.Mock>;
+  let treasury: { record: jest.Mock };
 
   beforeEach(() => {
     invoices = {
@@ -124,6 +125,7 @@ describe('CreditNotesService', () => {
       findReturnable: jest.fn().mockResolvedValue(new Map()),
       restockReturn: jest.fn(),
     };
+    treasury = { record: jest.fn().mockResolvedValue(null) };
     service = new CreditNotesService(
       { $transaction: jest.fn((cb) => cb(tx)) } as any,
       invoices as any,
@@ -138,6 +140,7 @@ describe('CreditNotesService', () => {
       receivables as any,
       loanCredits as any,
       stockLedger as any,
+      treasury as never,
     );
   });
 
@@ -321,6 +324,66 @@ describe('CreditNotesService', () => {
         }),
         tx,
       );
+    });
+
+    it('takes the refund out of Treasury and keeps the account on it', async () => {
+      invoices.findForCredit.mockResolvedValue(makeInvoice({ status: 'PAID' }));
+      treasury.record.mockResolvedValue({
+        accountId: 'acc-till',
+        movementId: 'mov-1',
+      });
+
+      await service.issue(
+        'tenant-1',
+        'inv-1',
+        {
+          kind: 'AMOUNT',
+          reason: 'Bonificación',
+          amount: 100_000,
+          ivaRate: 10,
+          excess: {
+            mode: 'REFUND',
+            method: 'CASH',
+            financialAccountId: 'acc-till',
+          },
+        },
+        'user-1',
+      );
+
+      const [txArg, tenantId, entry] = treasury.record.mock.calls[0];
+      expect([txArg, tenantId]).toEqual([tx, 'tenant-1']);
+      expect(entry).toEqual(
+        expect.objectContaining({
+          direction: 'OUT',
+          amount: 100_000,
+          paymentMethod: 'CASH',
+          branchId: 'branch-1',
+          accountId: 'acc-till',
+          sourceType: 'BILLING_REFUND',
+          description: 'Devolución por nota de crédito',
+        }),
+      );
+      expect(settlements.createRefund).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: entry.sourceId,
+          financialAccountId: 'acc-till',
+        }),
+        tx,
+      );
+    });
+
+    it('does not move Treasury when the excess stays as customer credit', async () => {
+      invoices.findForCredit.mockResolvedValue(makeInvoice({ status: 'PAID' }));
+
+      await service.issue('tenant-1', 'inv-1', {
+        kind: 'AMOUNT',
+        reason: 'Bonificación',
+        amount: 100_000,
+        ivaRate: 10,
+        excess: { mode: 'CUSTOMER_CREDIT' },
+      });
+
+      expect(treasury.record).not.toHaveBeenCalled();
     });
 
     it('does not refund the cash rounding that was never charged', async () => {
@@ -552,6 +615,7 @@ describe('CreditNotesService', () => {
         const options = await service.options('tenant-1', 'inv-1');
 
         expect(options.invoice.awaitingDelivery).toBe(true);
+        expect(options.invoice.branchId).toBe('branch-1');
         expect(options.items.every((i) => !i.restockable)).toBe(true);
       });
     });
@@ -669,6 +733,16 @@ describe('CreditNotesService', () => {
           creditNoteId: null,
         }),
         tx,
+      );
+      expect(treasury.record).toHaveBeenCalledWith(
+        tx,
+        'tenant-1',
+        expect.objectContaining({
+          direction: 'OUT',
+          amount: 2_231_500,
+          sourceType: 'BILLING_REFUND',
+          description: 'Devolución por anulación de factura',
+        }),
       );
     });
 

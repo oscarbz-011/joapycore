@@ -107,6 +107,7 @@ model PaymentReceipt {
   receiptNumber    String        @map("receipt_number") // "001-002-0000001" formateado
   totalAmount      Decimal       @map("total_amount") @db.Decimal(23, 8)
   paymentMethod    PaymentMethod @map("payment_method")
+  financialAccountId String? @map("financial_account_id")
   paymentReference String?       @map("payment_reference")
   collectedById    String?       @map("collected_by_id")
   issuedAt         DateTime      @default(now()) @map("issued_at")

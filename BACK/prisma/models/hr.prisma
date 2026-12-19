@@ -220,14 +220,16 @@ model PayrollConfig {
 }
 
 model PayrollRecord {
-  id          String        @id @default(uuid())
-  tenantId    String        @map("tenant_id")
-  period      String // "2024-12" format
-  status      PayrollStatus @default(PENDING)
-  processedAt DateTime?     @map("processed_at")
-  paidAt      DateTime?     @map("paid_at")
-  createdAt   DateTime      @default(now()) @map("created_at")
-  updatedAt   DateTime      @updatedAt @map("updated_at")
+  id                 String         @id @default(uuid())
+  tenantId           String         @map("tenant_id")
+  period             String         // "2024-12" format
+  status             PayrollStatus  @default(PENDING)
+  processedAt        DateTime?      @map("processed_at")
+  paidAt             DateTime?      @map("paid_at")
+  paymentMethod      PaymentMethod? @map("payment_method")
+  financialAccountId String?        @map("financial_account_id")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
 
   tenant Tenant              @relation(fields: [tenantId], references: [id])
   items  PayrollRecordItem[]

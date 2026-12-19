@@ -174,8 +174,11 @@ export class SaleOrdersRepository implements QuotePdf {
     return this.prisma.downPayment.findUnique({ where: { saleOrderId } });
   }
 
-  createDownPayment(data: Prisma.DownPaymentUncheckedCreateInput) {
-    return this.prisma.downPayment.create({ data });
+  createDownPayment(
+    data: Prisma.DownPaymentUncheckedCreateInput,
+    client: PrismaClientOrTx = this.prisma,
+  ) {
+    return client.downPayment.create({ data });
   }
 
   // Solo avanza si el pedido sigue CONFIRMED (idempotente ante reintentos).

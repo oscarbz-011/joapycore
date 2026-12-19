@@ -29,6 +29,7 @@ describe('LoansService.retryReceiptPdf', () => {
       eventEmitter as any,
       receiptsRepository as any,
       {} as any,
+      {} as any,
     );
   });
 

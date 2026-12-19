@@ -1,0 +1,133 @@
+enum FinancialAccountType {
+  CASH
+  BANK
+  CARD_SETTLEMENT
+  INVESTMENT
+}
+
+enum TreasuryDirection {
+  IN
+  OUT
+}
+
+enum TreasurySource {
+  OPENING
+  TRANSFER
+  ADJUSTMENT
+  SALE_PAYMENT
+  DOWN_PAYMENT
+  PAYMENT_RECORD
+  PAYMENT_RECEIPT
+  LOAN_ADVANCE
+  SUPPLIER_PAYMENT
+  BILLING_REFUND
+  PAYROLL
+}
+
+model FinancialAccount {
+  id             String               @id @default(uuid())
+  tenantId       String               @map("tenant_id")
+  name           String
+  type           FinancialAccountType
+  branchId       String?              @map("branch_id")
+  currency       String
+  bankName       String?              @map("bank_name")
+  accountNumber  String?              @map("account_number")
+  openingBalance Decimal              @default(0) @map("opening_balance") @db.Decimal(23, 8)
+  openingDate    DateTime             @map("opening_date") @db.Date
+  balance        Decimal              @default(0) @db.Decimal(23, 8)
+  isActive       Boolean              @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant    Tenant                    @relation(fields: [tenantId], references: [id])
+  branch    Branch?                   @relation(fields: [branchId], references: [id])
+  movements TreasuryMovement[]
+  defaults  FinancialAccountDefault[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, isActive])
+  @@map("financial_accounts")
+}
+
+/// Cuenta que se completa sola al cobrar o pagar con un medio de pago. Sin
+/// sucursal vale para todas; la de la sucursal tiene prioridad.
+model FinancialAccountDefault {
+  id            String        @id @default(uuid())
+  tenantId      String        @map("tenant_id")
+  paymentMethod PaymentMethod @map("payment_method")
+  branchId      String?       @map("branch_id")
+  accountId     String        @map("account_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id])
+  branch  Branch?          @relation(fields: [branchId], references: [id])
+  account FinancialAccount @relation(fields: [accountId], references: [id])
+
+  @@index([tenantId, paymentMethod])
+  @@index([accountId])
+  @@map("financial_account_defaults")
+}
+
+model TreasuryMovement {
+  id           String            @id @default(uuid())
+  tenantId     String            @map("tenant_id")
+  accountId    String            @map("account_id")
+  direction    TreasuryDirection
+  /// En la moneda de la cuenta, siempre positivo.
+  amount       Decimal           @db.Decimal(23, 8)
+  /// Unidades de la moneda base por unidad de la moneda de la cuenta.
+  exchangeRate Decimal           @default(1) @map("exchange_rate") @db.Decimal(23, 8)
+  baseAmount   Decimal           @map("base_amount") @db.Decimal(23, 8)
+  valueDate    DateTime          @map("value_date") @db.Date
+  sourceType   TreasurySource    @map("source_type")
+  sourceId     String            @map("source_id")
+  /// Las dos patas de una transferencia comparten este ID.
+  transferId   String?           @map("transfer_id")
+  reference    String?
+  description  String?
+  createdById  String?           @map("created_by_id")
+  reconciledAt DateTime?         @map("reconciled_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id])
+  account FinancialAccount @relation(fields: [accountId], references: [id])
+
+  @@unique([tenantId, sourceType, sourceId, accountId])
+  @@index([accountId, valueDate])
+  @@index([tenantId, transferId])
+  @@map("treasury_movements")
+}
+
+model ExchangeRate {
+  id       String   @id @default(uuid())
+  tenantId String   @map("tenant_id")
+  currency String
+  date     DateTime @db.Date
+  /// Unidades de la moneda base por unidad de `currency`.
+  rate     Decimal  @db.Decimal(23, 8)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, currency, date])
+  @@map("exchange_rates")
+}
+
+model TreasurySettings {
+  id                String   @id @default(uuid())
+  tenantId          String   @unique @map("tenant_id")
+  /// Además de la moneda base de la empresa.
+  enabledCurrencies String[] @default([]) @map("enabled_currencies")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("treasury_settings")
+}

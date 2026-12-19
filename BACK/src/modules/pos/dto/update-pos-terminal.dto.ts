@@ -32,6 +32,16 @@ export class UpdatePosTerminalDto {
   @IsUUID()
   invoiceSeriesId?: string | null;
 
+  @ApiPropertyOptional({
+    description:
+      'Cuenta de caja de Tesorería donde entra el efectivo; null la quita',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsUUID()
+  financialAccountId?: string | null;
+
   @ApiPropertyOptional({ enum: PosPrintFormat })
   @IsOptional()
   @IsEnum(PosPrintFormat)

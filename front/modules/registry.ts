@@ -16,6 +16,7 @@ import { projectsManifest } from './projects/manifest';
 import { reportsManifest } from './reports/manifest';
 import { salesManifest } from './sales/manifest';
 import { sifenManifest } from './sifen/manifest';
+import { treasuryManifest } from './treasury/manifest';
 import type { FrontModuleManifest } from './types';
 
 // Cuando varios módulos aportan a una misma sección del menú, sus entradas
@@ -31,6 +32,7 @@ export const FRONT_MODULES: readonly FrontModuleManifest[] = [
   financeManifest,
   paymentsManifest,
   collectionsManifest,
+  treasuryManifest,
   reportsManifest,
   logisticsManifest,
   hrManifest,

@@ -34,6 +34,7 @@ export class SalesSourcesRepository {
   ) {
     return client.posSession.findFirst({
       where: { id: posSessionId, tenantId, status: 'OPEN' },
+      include: { terminal: { select: { financialAccountId: true } } },
     });
   }
 }

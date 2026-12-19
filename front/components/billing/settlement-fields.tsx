@@ -5,6 +5,7 @@ import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from '@/li
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { TreasuryAccountField, type TreasuryAccountChoice } from '@/components/treasury/treasury-account-field';
 import { cn } from '@/lib/utils';
 
 export interface SettlementDraft {
@@ -32,6 +33,7 @@ export function SettlementFields({
   value,
   onChange,
   disabled,
+  account,
 }: Readonly<{
   amount: number;
   /** Null si la factura es "Sin Nombre": solo se puede devolver. */
@@ -39,6 +41,8 @@ export function SettlementFields({
   value: SettlementDraft;
   onChange: (next: SettlementDraft) => void;
   disabled?: boolean;
+  /** De qué cuenta de Tesorería sale la devolución. */
+  account?: TreasuryAccountChoice;
 }>) {
   const options: { mode: SettlementMode; title: string; help: string; enabled: boolean }[] = [
     {
@@ -122,6 +126,11 @@ export function SettlementFields({
               placeholder="N° de transferencia, recibo…"
             />
           </div>
+          {account && value.method && (
+            <div className="sm:col-span-2">
+              <TreasuryAccountField account={account} direction="OUT" id="refund-account" />
+            </div>
+          )}
         </div>
       )}
     </fieldset>

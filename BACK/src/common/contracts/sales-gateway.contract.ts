@@ -8,6 +8,7 @@ export interface QuickSaleInput {
     amount: number;
     paymentMethod: PaymentMethod;
     reference?: string;
+    financialAccountId?: string;
   }>;
 }
 

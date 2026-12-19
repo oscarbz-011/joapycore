@@ -47,10 +47,13 @@ describe('PayrollService', () => {
     findRecord: jest.Mock;
     createRecord: jest.Mock;
     updateRecord: jest.Mock;
+    markPaid: jest.Mock;
     createItem: jest.Mock;
     updateItem: jest.Mock;
   };
   let employeesRepository: { findAll: jest.Mock };
+  let treasury: { record: jest.Mock };
+  const tx = { tx: true };
 
   beforeEach(() => {
     payrollRepository = {
@@ -61,6 +64,7 @@ describe('PayrollService', () => {
       findRecord: jest.fn(),
       createRecord: jest.fn().mockResolvedValue({ id: 'rec-1' }),
       updateRecord: jest.fn(),
+      markPaid: jest.fn().mockResolvedValue({ count: 1 }),
       createItem: jest.fn(),
       updateItem: jest.fn(),
     };
@@ -68,9 +72,12 @@ describe('PayrollService', () => {
       findAll: jest.fn().mockResolvedValue([]),
     };
 
+    treasury = { record: jest.fn().mockResolvedValue(null) };
     service = new PayrollService(
       payrollRepository as any,
       employeesRepository as any,
+      { $transaction: jest.fn((cb) => cb(tx)) } as any,
+      treasury as never,
     );
   });
 
@@ -249,19 +256,78 @@ describe('PayrollService', () => {
   // ── markPaid ───────────────────────────────────────────────────────────────
 
   describe('markPaid', () => {
-    it('marks a PENDING record as PAID', async () => {
+    const pay = { paymentMethod: 'BANK_TRANSFER' as const };
+
+    it('pays the net salaries from Treasury and marks the record as PAID', async () => {
       payrollRepository.findRecord
-        .mockResolvedValueOnce(makeRecord({ status: 'PENDING' }))
+        .mockResolvedValueOnce(
+          makeRecord({
+            status: 'PENDING',
+            items: [{ netSalary: 2_275_000 }, { netSalary: 1_820_000 }],
+          }),
+        )
         .mockResolvedValueOnce(makeRecord({ status: 'PAID' }));
+      treasury.record.mockResolvedValue({
+        accountId: 'acc-bank',
+        movementId: 'mov-1',
+      });
 
-      const result = await service.markPaid('tenant-1', 'rec-1');
-
-      expect(payrollRepository.updateRecord).toHaveBeenCalledWith(
+      const result = await service.markPaid(
         'tenant-1',
         'rec-1',
-        expect.objectContaining({ status: 'PAID' }),
+        { ...pay, financialAccountId: 'acc-bank' },
+        'user-1',
+      );
+
+      const [txArg, tenantId, entry] = treasury.record.mock.calls[0];
+      expect([txArg, tenantId]).toEqual([tx, 'tenant-1']);
+      expect(entry).toEqual(
+        expect.objectContaining({
+          direction: 'OUT',
+          paymentMethod: 'BANK_TRANSFER',
+          accountId: 'acc-bank',
+          sourceType: 'PAYROLL',
+          sourceId: 'rec-1',
+          description: 'Sueldos del período 2025-06',
+          userId: 'user-1',
+        }),
+      );
+      expect(entry.amount.toString()).toBe('4095000');
+      expect(payrollRepository.markPaid).toHaveBeenCalledWith(
+        'tenant-1',
+        'rec-1',
+        expect.objectContaining({
+          paymentMethod: 'BANK_TRANSFER',
+          financialAccountId: 'acc-bank',
+        }),
+        tx,
       );
       expect(result.status).toBe('PAID');
+    });
+
+    it('does not pay twice when another payment got there first', async () => {
+      payrollRepository.findRecord.mockResolvedValue(
+        makeRecord({ status: 'PENDING', items: [{ netSalary: 100 }] }),
+      );
+      payrollRepository.markPaid.mockResolvedValue({ count: 0 });
+
+      await expect(service.markPaid('tenant-1', 'rec-1', pay)).rejects.toThrow(
+        'La liquidación ya fue pagada',
+      );
+    });
+
+    it('does not mark it paid when Treasury refuses', async () => {
+      payrollRepository.findRecord.mockResolvedValue(
+        makeRecord({ status: 'PENDING', items: [{ netSalary: 100 }] }),
+      );
+      treasury.record.mockRejectedValue(
+        new UnprocessableEntityException('No hay una cuenta de Tesorería'),
+      );
+
+      await expect(service.markPaid('tenant-1', 'rec-1', pay)).rejects.toThrow(
+        'No hay una cuenta de Tesorería',
+      );
+      expect(payrollRepository.markPaid).not.toHaveBeenCalled();
     });
 
     it('throws UnprocessableEntityException if already paid', async () => {
@@ -270,7 +336,7 @@ describe('PayrollService', () => {
       );
 
       await expect(
-        service.markPaid('tenant-1', 'rec-1'),
+        service.markPaid('tenant-1', 'rec-1', pay),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
     });
 
@@ -278,7 +344,7 @@ describe('PayrollService', () => {
       payrollRepository.findRecord.mockResolvedValue(null);
 
       await expect(
-        service.markPaid('tenant-1', 'ghost'),
+        service.markPaid('tenant-1', 'ghost', pay),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
   });

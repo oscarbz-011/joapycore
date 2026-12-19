@@ -180,6 +180,15 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    module: "treasury",
+    label: "Tesorería",
+    permissions: [
+      { key: "treasury:read", label: "Ver cuentas y movimientos" },
+      { key: "treasury:manage", label: "Gestionar cuentas, monedas y cotizaciones" },
+      { key: "treasury:move", label: "Transferir entre cuentas y ajustar saldos" },
+    ],
+  },
+  {
     module: "branches",
     label: "Sucursales",
     permissions: [

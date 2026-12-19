@@ -199,6 +199,7 @@ export interface AdvanceMovementPayload {
   paymentDate: string;
   reference?: string;
   notes?: string;
+  financialAccountId?: string;
 }
 
 export interface PurchaseOrder {
@@ -207,6 +208,7 @@ export interface PurchaseOrder {
   orderNumber: string | null;
   /** PDF de la orden; null hasta que se genera. */
   pdfFileId: string | null;
+  branchId?: string | null;
   status: PurchaseOrderStatus;
   purchaseType: PurchaseType;
   orderDate: string;

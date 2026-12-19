@@ -18,6 +18,7 @@ const ORDER_SUMMARY = {
   id: true,
   orderNumber: true,
   paymentTermDays: true,
+  branchId: true,
 } as const;
 
 @Injectable()

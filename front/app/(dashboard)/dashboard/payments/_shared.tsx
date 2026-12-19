@@ -43,6 +43,7 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TreasuryAccountField, useTreasuryAccount } from "@/components/treasury/treasury-account-field";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -513,6 +514,7 @@ export function RegisterPaymentModal({
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
+  const account = useTreasuryAccount(method, ar.invoice.saleOrder.branchId);
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -522,6 +524,7 @@ export function RegisterPaymentModal({
         paymentDate: date,
         reference: reference.trim() || undefined,
         notes: notes.trim() || undefined,
+        financialAccountId: account.financialAccountId,
       };
       return paymentsApi.registerPayment(ar.id, dto);
     },
@@ -616,6 +619,8 @@ export function RegisterPaymentModal({
             />
           </div>
 
+          <TreasuryAccountField account={account} />
+
           <div className="space-y-1.5">
             <Label>Notas</Label>
             <Textarea
@@ -639,7 +644,7 @@ export function RegisterPaymentModal({
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button type="submit" disabled={mutation.isPending || account.blocked}>
               {mutation.isPending ? "Registrando..." : "Confirmar cobro"}
             </Button>
           </div>
@@ -654,6 +659,7 @@ export function RegisterPaymentModal({
 export function PayInstallmentsModal({
   loanId,
   saleOrderId,
+  branchId,
   items,
   open,
   onOpenChange,
@@ -661,6 +667,7 @@ export function PayInstallmentsModal({
 }: {
   loanId: string;
   saleOrderId: string;
+  branchId: string | null;
   items: DistributedItem[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -674,6 +681,7 @@ export function PayInstallmentsModal({
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
+  const account = useTreasuryAccount(method, branchId);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -686,6 +694,7 @@ export function PayInstallmentsModal({
         paymentReference: reference.trim() || undefined,
         paymentDate: date,
         notes: notes.trim() || undefined,
+        financialAccountId: account.financialAccountId,
       }),
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ["accounts-receivable"] });
@@ -787,6 +796,8 @@ export function PayInstallmentsModal({
             />
           </div>
 
+          <TreasuryAccountField account={account} />
+
           <div className="space-y-1.5">
             <Label>Notas</Label>
             <Textarea
@@ -810,7 +821,7 @@ export function PayInstallmentsModal({
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button type="submit" disabled={mutation.isPending || account.blocked}>
               {mutation.isPending ? "Registrando..." : "Confirmar cobro"}
             </Button>
           </div>

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import type { PrismaClientOrTx } from '../../../prisma/types';
 
 @Injectable()
 export class PayrollRepository {
@@ -78,6 +79,19 @@ export class PayrollRepository {
     return this.prisma.payrollRecord.updateMany({
       where: { id, tenantId },
       data,
+    });
+  }
+
+  // Solo si sigue sin pagar: dos pagos a la vez no la pagan dos veces.
+  markPaid(
+    tenantId: string,
+    id: string,
+    data: Prisma.PayrollRecordUncheckedUpdateInput,
+    client: PrismaClientOrTx = this.prisma,
+  ) {
+    return client.payrollRecord.updateMany({
+      where: { id, tenantId, status: { not: 'PAID' } },
+      data: { ...data, status: 'PAID' },
     });
   }
 
