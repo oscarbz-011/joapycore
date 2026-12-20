@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import type { Installment } from "@/lib/api/finance";
 import { formatDatePY } from "@/lib/date";
 import { chargesTotalOf, outstandingOf } from "@/lib/finance-distribute";
-import { isPayable, type Selection } from "@/lib/receivable-collect";
+import { installmentPaidOn, isPayable, type Selection } from "@/lib/receivable-collect";
 import { cn } from "@/lib/utils";
 import { ReceiptButton } from "@/components/receipt-button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -90,6 +90,7 @@ export function InstallmentsTable({
           <TableHead>Estado</TableHead>
           <TableHead className="text-right">Cuota</TableHead>
           <TableHead className="text-right">Pagado</TableHead>
+          <TableHead>Fecha de pago</TableHead>
           <TableHead className="text-right">Recargos</TableHead>
           <TableHead className="text-right">A pagar</TableHead>
           <TableHead className="text-right">A cobrar ahora</TableHead>
@@ -128,6 +129,7 @@ export function InstallmentsTable({
                 <TableCell className="text-right tabular-nums text-muted-foreground">
                   {Number(inst.paidAmount) > 0 ? formatPrice(Number(inst.paidAmount)) : "—"}
                 </TableCell>
+                <TableCell className="tabular-nums text-muted-foreground">{installmentPaidOn(inst)}</TableCell>
                 <TableCell className="text-right tabular-nums">
                   {chargesTotal > 0 ? (
                     <button
@@ -168,7 +170,7 @@ export function InstallmentsTable({
               </TableRow>
               {showCharges && (
                 <TableRow className="bg-muted/30 hover:bg-muted/30">
-                  <TableCell colSpan={10}>
+                  <TableCell colSpan={11}>
                     <ul className="ml-10 space-y-0.5 text-xs text-muted-foreground">
                       {charges.map((charge) => (
                         <li key={charge.id} className="flex max-w-sm justify-between gap-4">

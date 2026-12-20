@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Installment } from './api/finance';
 import {
+  installmentPaidOn,
   isOverdue,
   isPayable,
   loanSummary,
@@ -106,5 +107,19 @@ describe('choosing what to collect', () => {
   it('totals the selection', () => {
     expect(selectionTotal({ i2: 75, i3: 45 })).toBe(120);
     expect(selectionTotal({})).toBe(0);
+  });
+});
+
+describe('installmentPaidOn', () => {
+  it('shows the date entered when collecting', () => {
+    expect(installmentPaidOn({ paidAmount: 100, paymentDate: '2026-12-19T00:00:00.000Z', paidAt: '2026-12-20T02:00:00.000Z' })).toBe('19/12/2026');
+  });
+
+  it('falls back to when it was settled', () => {
+    expect(installmentPaidOn({ paidAmount: 100, paymentDate: null, paidAt: '2026-12-20T02:00:00.000Z' })).toBe('19/12/2026');
+  });
+
+  it('shows nothing while unpaid', () => {
+    expect(installmentPaidOn({ paidAmount: 0, paymentDate: null, paidAt: null })).toBe('—');
   });
 });
