@@ -26,6 +26,7 @@ import {
   formatDateTime,
   movementConcept,
   personName,
+  closingDepositLabel,
 } from '@/lib/treasury';
 import { useTableSort } from '@/lib/use-table-sort';
 import { usePagination } from '@/lib/use-pagination';
@@ -203,7 +204,7 @@ export default function CashSessionPage() {
               ...(session.depositAmount
                 ? [
                     {
-                      label: `Depositado en ${session.depositAccount?.name ?? '—'}`,
+                      label: closingDepositLabel(session.depositAccount?.name ?? '—', session.deposit),
                       value: formatAmount(session.depositAmount, currency),
                     },
                   ]

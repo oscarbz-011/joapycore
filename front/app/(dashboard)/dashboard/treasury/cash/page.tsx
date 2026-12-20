@@ -11,6 +11,7 @@ import { usePermission } from '@/lib/permissions';
 import {
   CASH_OUTFLOW_KIND_LABELS,
   CASH_PATH,
+  DEPOSITS_PATH,
   formatAmount,
   formatDateTime,
   personName,
@@ -44,6 +45,7 @@ export default function CashRegistersPage() {
   const router = useRouter();
   const canOperate = usePermission('treasury:cash:operate');
   const canApprove = usePermission('treasury:cash:approve');
+  const canConfirmDeposits = usePermission('treasury:move');
 
   const registersQuery = useQuery({ queryKey: ['cash-registers'], queryFn: treasuryApi.cashRegisters });
   const mineQuery = useQuery({ queryKey: ['cash-session-mine'], queryFn: treasuryApi.myCashSession });
@@ -66,6 +68,8 @@ export default function CashRegistersPage() {
           <History size={15} /> Historial
         </Button>
       </div>
+
+      {canConfirmDeposits && <PendingDepositsNotice />}
 
       {mine && (
         <Card className="flex flex-wrap items-center justify-between gap-4 border-primary/30 p-4">
@@ -152,6 +156,25 @@ export default function CashRegistersPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+function PendingDepositsNotice() {
+  const { data = [] } = useQuery({
+    queryKey: ['cash-deposits', 'PENDING'],
+    queryFn: () => treasuryApi.cashDeposits('PENDING'),
+  });
+  if (data.length === 0) return null;
+  return (
+    <Card className="flex flex-wrap items-center justify-between gap-4 border-amber-500/40 bg-amber-500/5 p-4">
+      <p className="text-sm text-foreground">
+        {data.length === 1 ? 'Hay 1 depósito de cierre' : `Hay ${data.length} depósitos de cierre`} esperando que
+        confirmes lo que llegó.
+      </p>
+      <Link href={DEPOSITS_PATH} className="text-sm font-medium text-primary hover:underline">
+        Ver depósitos
+      </Link>
+    </Card>
   );
 }
 

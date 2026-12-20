@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
 import { money } from './money';
 import type {
+  CashDepositStatus,
   CashOutflowKind,
   CashOutflowMode,
   CashOutflowStatus,
@@ -43,9 +44,38 @@ export const SOURCE_LABELS: Record<TreasurySource, string> = {
   CASH_COUNT: 'Diferencia de arqueo',
   CASH_OUTFLOW: 'Egreso de caja',
   CASH_FUND: 'Fondo de caja',
+  CASH_DEPOSIT: 'Depósito de caja',
 };
 
 export const CASH_PATH = `${TREASURY_PATH}/cash`;
+export const DEPOSITS_PATH = `${TREASURY_PATH}/deposits`;
+
+export const CASH_DEPOSIT_STATUS_LABELS: Record<CashDepositStatus, string> = {
+  PENDING: 'Por confirmar',
+  CONFIRMED: 'Confirmado',
+  REJECTED: 'Rechazado',
+};
+
+/** Cómo se lee el depósito de un cierre: sigue en camino, llegó o volvió a la caja. */
+export function closingDepositLabel(
+  accountName: string,
+  deposit: { status: CashDepositStatus } | null,
+): string {
+  if (!deposit) return `Depositado en ${accountName}`;
+  if (deposit.status === 'PENDING') return `A depositar en ${accountName}, por confirmar`;
+  if (deposit.status === 'CONFIRMED') return `Depositado en ${accountName}`;
+  return `Rechazado en ${accountName}: volvió a la caja`;
+}
+
+/** Lo que impide confirmar un depósito: no puede llegar más de lo enviado y si llega otro monto hay que explicarlo. */
+export function depositReceiptProblem(sent: Decimal.Value, received: number | null, note: string): string | null {
+  if (received === null) return 'Indicá cuánto llegó';
+  const arrived = money(received);
+  if (arrived.isNegative()) return 'El monto no puede ser negativo';
+  if (arrived.gt(money(sent))) return 'No puede llegar más de lo que se envió';
+  if (!arrived.eq(money(sent)) && !note.trim()) return 'Llegó otro monto: explicá la diferencia';
+  return null;
+}
 
 export const CASH_SESSION_STATUS_LABELS: Record<CashSessionStatus, string> = {
   OPEN: 'Abierta',

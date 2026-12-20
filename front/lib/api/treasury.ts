@@ -17,7 +17,8 @@ export type TreasurySource =
   | 'PAYROLL'
   | 'CASH_COUNT'
   | 'CASH_OUTFLOW'
-  | 'CASH_FUND';
+  | 'CASH_FUND'
+  | 'CASH_DEPOSIT';
 
 // Los montos llegan como texto (Decimal) para no perder precisión.
 export interface FinancialAccount {
@@ -74,6 +75,7 @@ export type CashSessionStatus = 'OPEN' | 'CLOSED' | 'DISCREPANCY';
 export type CashOutflowMode = 'PERMISSION' | 'APPROVAL';
 export type CashOutflowKind = 'WITHDRAWAL' | 'EXPENSE';
 export type CashOutflowStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type CashDepositStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';
 
 export interface Person {
   id: string;
@@ -148,6 +150,32 @@ export interface CashSession {
   closingCount: CashCountLine[] | null;
   keptAmount: string | null;
   depositAmount: string | null;
+  deposit: {
+    id: string;
+    status: CashDepositStatus;
+    receivedAmount: string | null;
+    difference: string | null;
+    decidedAt: string | null;
+    decisionNote: string | null;
+  } | null;
+}
+
+/** Efectivo que sale de una caja al cerrarla y espera que Tesorería confirme que llegó. */
+export interface CashDeposit {
+  id: string;
+  sessionId: string;
+  fromAccount: { id: string; name: string };
+  toAccount: { id: string; name: string };
+  currency: string;
+  amount: string;
+  status: CashDepositStatus;
+  sentAt: string;
+  sentBy: Person | null;
+  receivedAmount: string | null;
+  difference: string | null;
+  decidedAt: string | null;
+  decidedBy: Person | null;
+  decisionNote: string | null;
 }
 
 export interface CashSessionSummary extends CashSession {
@@ -373,4 +401,13 @@ export const treasuryApi = {
     apiClient
       .post(`/treasury/cash/outflows/${id}/${approve ? 'approve' : 'reject'}`, { note })
       .then((r) => r.data),
+
+  cashDeposits: (status?: CashDepositStatus): Promise<CashDeposit[]> =>
+    apiClient.get('/treasury/cash/deposits', { params: status ? { status } : {} }).then((r) => r.data),
+
+  confirmCashDeposit: (id: string, dto: { receivedAmount?: number; note?: string }): Promise<CashDeposit> =>
+    apiClient.post(`/treasury/cash/deposits/${id}/confirm`, dto).then((r) => r.data),
+
+  rejectCashDeposit: (id: string, note: string): Promise<CashDeposit> =>
+    apiClient.post(`/treasury/cash/deposits/${id}/reject`, { note }).then((r) => r.data),
 };

@@ -183,6 +183,11 @@ export function CashDepositFields({
             onChange={(v) => onChange({ keep, depositAccountId: v })}
           />
         ))}
+      {rest.gt(0) && (
+        <p className="text-xs text-muted-foreground">
+          Sale de la caja al cerrar y entra a esa cuenta cuando alguien de Tesorería confirma que llegó.
+        </p>
+      )}
     </Card>
   );
 }

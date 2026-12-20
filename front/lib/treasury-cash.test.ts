@@ -1,7 +1,13 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { formatDateTime, outflowProblem, personName } from './treasury';
+import {
+  closingDepositLabel,
+  depositReceiptProblem,
+  formatDateTime,
+  outflowProblem,
+  personName,
+} from './treasury';
 
 const { CashCountForm } = await import('@/components/treasury/cash/cash-count-form');
 
@@ -68,5 +74,27 @@ describe('datos de la sesión', () => {
   it('names who opened or closed the till', () => {
     expect(personName({ firstName: 'Ana', lastName: 'Gómez' })).toBe('Ana Gómez');
     expect(personName(null)).toBe('—');
+  });
+});
+
+describe('depósitos de cierre', () => {
+  it('lets the deposit be confirmed as sent, or with less and a reason', () => {
+    expect(depositReceiptProblem('400000', 400000, '')).toBeNull();
+    expect(depositReceiptProblem('400000', 390000, '')).toBe('Llegó otro monto: explicá la diferencia');
+    expect(depositReceiptProblem('400000', 390000, 'Faltó un billete')).toBeNull();
+    expect(depositReceiptProblem('400000', 0, 'No llegó nada')).toBeNull();
+  });
+
+  it('never accepts more than was sent, a negative amount or no amount', () => {
+    expect(depositReceiptProblem('400000', 400001, 'x')).toBe('No puede llegar más de lo que se envió');
+    expect(depositReceiptProblem('400000', -1, 'x')).toBe('El monto no puede ser negativo');
+    expect(depositReceiptProblem('400000', null, '')).toBe('Indicá cuánto llegó');
+  });
+
+  it('says where the closing deposit stands', () => {
+    expect(closingDepositLabel('Bóveda', { status: 'PENDING' })).toBe('A depositar en Bóveda, por confirmar');
+    expect(closingDepositLabel('Bóveda', { status: 'CONFIRMED' })).toBe('Depositado en Bóveda');
+    expect(closingDepositLabel('Bóveda', { status: 'REJECTED' })).toBe('Rechazado en Bóveda: volvió a la caja');
+    expect(closingDepositLabel('Bóveda', null)).toBe('Depositado en Bóveda');
   });
 });
