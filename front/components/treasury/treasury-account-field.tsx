@@ -81,6 +81,17 @@ export function TreasuryAccountField({
   }
   const current = account.options.find((a) => a.id === account.selected);
 
+  if (account.till) {
+    return (
+      <div className="space-y-1.5">
+        <Label>{label}</Label>
+        <p className="text-sm text-foreground">
+          Tu caja abierta, <span className="font-medium">{account.till.accountName}</span>.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label} *</Label>
@@ -113,9 +124,6 @@ export function TreasuryAccountField({
               ))}
             </SelectContent>
           </Select>
-          {account.till && (
-            <p className="text-xs text-muted-foreground">El efectivo entra en tu caja abierta, {account.till.accountName}.</p>
-          )}
           {account.missing && (
             <p className="text-xs text-destructive">
               {account.paymentMethod

@@ -192,7 +192,11 @@ export function payableAccountState(
   branchId: string | null | undefined,
   chosen: string | null,
 ) {
-  const options = (data?.accounts ?? []).filter((a) => !branchId || a.branchId === null || a.branchId === branchId);
+  // El efectivo entra en la caja abierta de quien cobra, aunque la venta sea de otra sucursal.
+  const tillOnly = !!data?.till?.session;
+  const options = (data?.accounts ?? []).filter(
+    (a) => tillOnly || !branchId || a.branchId === null || a.branchId === branchId,
+  );
   const offered = (id: string | null | undefined) => !!id && options.some((a) => a.id === id);
   const selected = offered(chosen) ? chosen : offered(data?.defaultAccountId) ? data!.defaultAccountId : null;
   return { options, selected, missing: !!data && !selected };

@@ -64,9 +64,11 @@ describe('treasury account field', () => {
     expect(render(noTill)).toContain('href="/dashboard/treasury/cash"');
   });
 
-  it('says the cash goes into the open till of the cashier', () => {
+  it('says the cash goes into the open till of the cashier, without listing accounts', () => {
     const html = render({ ...BASE, till: { id: 'cs-1', accountId: 'till', accountName: 'Caja Central' } });
-    expect(html).toContain('El efectivo entra en tu caja abierta, Caja Central.');
+    expect(html).toContain('Tu caja abierta, <span class="font-medium">Caja Central</span>.');
+    expect(html).not.toContain('Elegir cuenta');
+    expect(html).not.toContain('role="combobox"');
   });
 
   it('warns when there are no accounts and links to create one only for who can', () => {
