@@ -3,11 +3,13 @@ import { CASH_SESSIONS } from '../../common/contracts/cash-sessions.contract';
 import { TREASURY_LEDGER } from '../../common/contracts/treasury-ledger.contract';
 import { TenantsModule } from '../../tenants/tenants.module';
 import { CashSessionsRepository } from './repositories/cash-sessions.repository';
+import { ExchangeRatesRepository } from './repositories/exchange-rates.repository';
 import { FinancialAccountsRepository } from './repositories/financial-accounts.repository';
 import { TreasuryMovementsRepository } from './repositories/treasury-movements.repository';
 import { TreasurySettingsRepository } from './repositories/treasury-settings.repository';
 import { TreasurySourcesRepository } from './repositories/treasury-sources.repository';
 import { CashSessionsService } from './services/cash-sessions.service';
+import { FinancialAccountsService } from './services/financial-accounts.service';
 import { TreasuryLedgerService } from './services/treasury-ledger.service';
 
 /** Lo que Tesorería ofrece a otros módulos por contrato, sin importar TreasuryModule. */
@@ -20,7 +22,9 @@ import { TreasuryLedgerService } from './services/treasury-ledger.service';
     TreasurySourcesRepository,
     TreasurySettingsRepository,
     CashSessionsRepository,
+    ExchangeRatesRepository,
     TreasuryLedgerService,
+    FinancialAccountsService,
     CashSessionsService,
     { provide: TREASURY_LEDGER, useExisting: TreasuryLedgerService },
     { provide: CASH_SESSIONS, useExisting: CashSessionsService },
