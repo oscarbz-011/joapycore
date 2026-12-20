@@ -41,8 +41,23 @@ import { SearchSelect } from '../components/search-select';
 import { PosCustomerPicker } from '@/components/pos/pos-customer-picker';
 import { PosAccountGapsNotice } from '@/components/treasury/pos-account-gaps-notice';
 import { usePosAccountGaps } from '@/components/treasury/use-pos-account-gaps';
+import { CashCountForm } from '@/components/treasury/cash/cash-count-form';
+import { CashDepositFields, CashFundFields } from '@/components/treasury/cash/cash-fund-fields';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import type { CashCountInput } from '@/lib/api/treasury';
+import {
+  defaultKeep,
+  depositProblem,
+  EMPTY_FUND,
+  fundAmount,
+  fundPayload,
+  fundProblem,
+  type FundForm,
+} from '@/lib/cash-count';
+import { useActiveModules } from '@/lib/use-active-modules';
+import type Decimal from 'decimal.js';
+
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
@@ -63,8 +78,9 @@ function money(n: number) {
   }).format(n || 0);
 }
 
-const inp =
-  'w-full rounded-lg border border-border bg-card text-foreground px-3 py-2 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring/30';
+/** El POS cobra en guaraníes. */
+const POS_CURRENCY = 'PYG';
+
 const lbl = 'block text-xs font-medium text-muted-foreground mb-1';
 
 // ── Open session ─────────────────────────────────────────────────────────────
@@ -77,16 +93,25 @@ function OpenSessionForm() {
     queryFn: posApi.listTerminals,
   });
   const [terminalId, setTerminalId] = useState('');
-  const [openingCash, setOpeningCash] = useState('');
+  const [fund, setFund] = useState<FundForm>(EMPTY_FUND);
+  const { hasModule } = useActiveModules();
 
   const openMutation = useMutation({
-    mutationFn: () => posApi.openSession({ terminalId, openingCash: Number(openingCash) }),
+    mutationFn: (dto: { count: CashCountInput; counted: number }) =>
+      posApi.openSession({
+        terminalId,
+        openingCash: dto.counted,
+        count: dto.count.count,
+        fund: tillAccount ? fundPayload(fund) : undefined,
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['pos-active-session'] });
     },
   });
 
   const activeTerminals = terminals.filter((t) => t.isActive);
+  const terminal = activeTerminals.find((t) => t.id === terminalId);
+  const tillAccount = hasModule('treasury') ? (terminal?.financialAccountId ?? null) : null;
 
   if (!canOpen) {
     return (
@@ -101,179 +126,162 @@ function OpenSessionForm() {
   }
 
   return (
-    <div className="mx-auto max-w-md space-y-6 py-16">
+    <div className="mx-auto max-w-6xl space-y-6 py-10">
       <div className="space-y-1 text-center">
         <DoorOpen size={28} className="mx-auto text-primary" />
         <h1 className="text-lg font-semibold text-foreground">Abrir caja</h1>
         <p className="text-sm text-muted-foreground">
-          Elegí una caja y el monto inicial para empezar a vender.
+          Elegí una caja y contá los billetes y monedas con los que empezás a vender.
         </p>
       </div>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          openMutation.mutate();
-        }}
-        className="space-y-4 rounded-[14px] border border-border bg-card p-5"
-      >
-        <div>
-          <label className={lbl}>Caja</label>
-          {isLoading ? (
-            <div className="h-9 animate-pulse rounded-lg bg-muted/30" />
-          ) : activeTerminals.length === 0 ? (
-            <p className="text-sm text-muted-foreground/60">
-              No hay cajas activas. Creá una en Ajustes → Cajas.
-            </p>
-          ) : (
-            <select
-              value={terminalId}
-              onChange={(e) => setTerminalId(e.target.value)}
-              required
-              className={inp}
-            >
-              <option value="" disabled>
-                Seleccionar caja
-              </option>
+      <div className="mx-auto max-w-md space-y-1.5 rounded-[14px] border border-border bg-card p-5">
+        <Label htmlFor="pos-terminal">Caja</Label>
+        {isLoading ? (
+          <div className="h-9 animate-pulse rounded-lg bg-muted/30" />
+        ) : activeTerminals.length === 0 ? (
+          <p className="text-sm text-muted-foreground/60">No hay cajas activas. Creá una en Ajustes → Cajas.</p>
+        ) : (
+          <Select
+            value={terminalId}
+            onValueChange={(v) => {
+              setTerminalId(v ?? '');
+              setFund(EMPTY_FUND);
+            }}
+          >
+            <SelectTrigger id="pos-terminal" className="w-full" aria-label="Caja">
+              <span className="flex-1 truncate text-left text-sm">
+                {terminal ? `${terminal.name} · ${terminal.branch.name}` : 'Seleccionar caja'}
+              </span>
+            </SelectTrigger>
+            <SelectContent>
               {activeTerminals.map((t) => (
-                <option key={t.id} value={t.id}>
+                <SelectItem key={t.id} value={t.id}>
                   {t.name} · {t.branch.name}
-                </option>
+                </SelectItem>
               ))}
-            </select>
-          )}
-        </div>
-
-        <div>
-          <label className={lbl}>Monto inicial de efectivo</label>
-          <input
-            type="number"
-            min={0}
-            step="1"
-            required
-            value={openingCash}
-            onChange={(e) => setOpeningCash(e.target.value)}
-            placeholder="0"
-            className={inp}
-          />
-        </div>
-
-        {openMutation.isError && (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {apiErrorMessage(openMutation.error, 'No se pudo abrir la caja')}
-          </div>
+            </SelectContent>
+          </Select>
         )}
+      </div>
 
-        <Button type="submit" disabled={openMutation.isPending || !terminalId} className="w-full">
-          {openMutation.isPending ? 'Abriendo...' : 'Abrir caja'}
-        </Button>
-      </form>
+      {terminal && (
+        <CashCountForm
+          key={terminal.id}
+          currency={POS_CURRENCY}
+          expected={null}
+          summary={tillAccount ? [{ label: '(+) Fondo agregado', value: fundAmount(fund) }] : []}
+          extraProblem={() => (tillAccount ? fundProblem(fund) : null)}
+          submitLabel="Abrir caja"
+          pendingLabel="Abriendo…"
+          isPending={openMutation.isPending}
+          error={openMutation.isError ? apiErrorMessage(openMutation.error, 'No se pudo abrir la caja') : ''}
+          onCancel={() => setTerminalId('')}
+          onSubmit={(count, counted) => openMutation.mutate({ count, counted: counted.toNumber() })}
+        >
+          {() =>
+            tillAccount ? (
+              <CashFundFields accountId={tillAccount} currency={POS_CURRENCY} value={fund} onChange={setFund} />
+            ) : null
+          }
+        </CashCountForm>
+      )}
     </div>
   );
 }
 
-// ── Close session dialog ─────────────────────────────────────────────────────
+// ── Close session ────────────────────────────────────────────────────────────
 
-function CloseSessionDialog({
-  session,
-  open,
-  onOpenChange,
-}: {
-  session: PosSession;
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-}) {
+function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: () => void }) {
   const queryClient = useQueryClient();
-  const [closingCash, setClosingCash] = useState('');
-  const [notes, setNotes] = useState('');
+  const { hasModule } = useActiveModules();
+  const tillAccount =
+    hasModule('treasury') && session.cashSessionId ? (session.terminal.financialAccountId ?? null) : null;
+  const [keep, setKeep] = useState<number | null>(null);
+  const [depositAccountId, setDepositAccountId] = useState<string | null>(null);
+  const keepFor = (counted: Decimal.Value) => keep ?? defaultKeep(session.openingCash, counted);
 
   const closeMutation = useMutation({
-    mutationFn: () =>
-      posApi.closeSession(session.id, { closingCash: Number(closingCash), notes: notes || undefined }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['pos-active-session'] });
+    mutationFn: (dto: { count: CashCountInput; counted: number }) => {
+      const kept = keepFor(dto.counted);
+      return posApi.closeSession(session.id, {
+        closingCash: dto.counted,
+        notes: dto.count.note,
+        count: dto.count.count,
+        ...(tillAccount && {
+          keep: kept,
+          depositAccountId: dto.counted > kept ? (depositAccountId ?? undefined) : undefined,
+        }),
+      });
     },
   });
 
   function handleDone() {
-    onOpenChange(false);
-    setClosingCash('');
-    setNotes('');
-    closeMutation.reset();
+    void queryClient.invalidateQueries({ queryKey: ['pos-active-session'] });
+    onBack();
   }
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && handleDone()}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogTitle>Cerrar caja</DialogTitle>
+    <div className="mx-auto max-w-6xl space-y-6 py-10">
+      <div className="space-y-1 text-center">
+        <DoorClosed size={28} className="mx-auto text-primary" />
+        <h1 className="text-lg font-semibold text-foreground">Cerrar caja · {session.terminal.name}</h1>
+        <p className="text-sm text-muted-foreground">Contá los billetes y monedas que hay en la caja.</p>
+      </div>
 
-        {closeMutation.isSuccess ? (
-          <div className="space-y-4 pt-2">
-            <div
-              className={`rounded-lg border px-3 py-3 text-sm ${
-                closeMutation.data.status === 'DISCREPANCY'
-                  ? 'border-warn/30 bg-warn-subtle text-warn'
-                  : 'border-primary/30 bg-primary/5 text-foreground'
-              }`}
-            >
-              <p className="font-medium">
-                {closeMutation.data.status === 'DISCREPANCY'
-                  ? 'Caja cerrada con diferencia'
-                  : 'Caja cerrada correctamente'}
-              </p>
-              <p className="mt-1 text-xs">
-                Esperado: {money(closeMutation.data.expectedCash ?? 0)} · Contado:{' '}
-                {money(closeMutation.data.closingCash ?? 0)}
-                {closeMutation.data.difference
-                  ? ` · Diferencia: ${money(closeMutation.data.difference)}`
-                  : ''}
-              </p>
-            </div>
-            <Button className="w-full" onClick={handleDone}>
-              Listo
-            </Button>
-          </div>
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              closeMutation.mutate();
-            }}
-            className="space-y-4 pt-2"
+      {closeMutation.isSuccess ? (
+        <div className="mx-auto max-w-md space-y-4">
+          <div
+            className={`rounded-lg border px-3 py-3 text-sm ${
+              closeMutation.data.status === 'DISCREPANCY'
+                ? 'border-warn/30 bg-warn-subtle text-warn'
+                : 'border-primary/30 bg-primary/5 text-foreground'
+            }`}
           >
-            <div>
-              <label className={lbl}>Efectivo contado</label>
-              <input
-                type="number"
-                min={0}
-                required
-                autoFocus
-                value={closingCash}
-                onChange={(e) => setClosingCash(e.target.value)}
-                className={inp}
+            <p className="font-medium">
+              {closeMutation.data.status === 'DISCREPANCY' ? 'Caja cerrada con diferencia' : 'Caja cerrada correctamente'}
+            </p>
+            <p className="mt-1 text-xs">
+              Esperado: {money(closeMutation.data.expectedCash ?? 0)} · Contado:{' '}
+              {money(closeMutation.data.closingCash ?? 0)}
+              {closeMutation.data.difference ? ` · Diferencia: ${money(closeMutation.data.difference)}` : ''}
+            </p>
+          </div>
+          <Button className="w-full" onClick={handleDone}>
+            Listo
+          </Button>
+        </div>
+      ) : (
+        <CashCountForm
+          currency={POS_CURRENCY}
+          expected={null}
+          summary={[{ label: 'Saldo inicial', value: session.openingCash }]}
+          extraProblem={(counted) => (tillAccount ? depositProblem(counted, keepFor(counted), depositAccountId) : null)}
+          submitLabel="Cerrar caja"
+          pendingLabel="Cerrando…"
+          isPending={closeMutation.isPending}
+          error={closeMutation.isError ? apiErrorMessage(closeMutation.error, 'No se pudo cerrar la caja') : ''}
+          onCancel={onBack}
+          onSubmit={(count, counted) => closeMutation.mutate({ count, counted: counted.toNumber() })}
+        >
+          {(counted) =>
+            tillAccount ? (
+              <CashDepositFields
+                accountId={tillAccount}
+                currency={POS_CURRENCY}
+                counted={counted}
+                keep={keepFor(counted)}
+                depositAccountId={depositAccountId}
+                onChange={(next) => {
+                  setKeep(next.keep);
+                  setDepositAccountId(next.depositAccountId);
+                }}
               />
-            </div>
-            <div>
-              <label className={lbl}>Notas (opcional)</label>
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                rows={2}
-                className={inp}
-              />
-            </div>
-            {closeMutation.isError && (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                No se pudo cerrar la caja
-              </div>
-            )}
-            <Button type="submit" disabled={closeMutation.isPending} className="w-full">
-              {closeMutation.isPending ? 'Cerrando...' : 'Cerrar caja'}
-            </Button>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+            ) : null
+          }
+        </CashCountForm>
+      )}
+    </div>
   );
 }
 
@@ -312,7 +320,7 @@ interface PaymentLine {
   amount: number;
 }
 
-function SaleScreen({ session }: { session: ActivePosSession }) {
+function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; onCloseSession: () => void }) {
   const queryClient = useQueryClient();
   const { data: products = [] } = useQuery({
     queryKey: ['products-with-stock', 'POS'],
@@ -337,7 +345,6 @@ function SaleScreen({ session }: { session: ActivePosSession }) {
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [talonarioNumber, setTalonarioNumber] = useState('');
   const [payments, setPayments] = useState<PaymentLine[]>([{ key: 'p0', method: 'CASH', amount: 0 }]);
-  const [closeOpen, setCloseOpen] = useState(false);
   const [error, setError] = useState('');
   const [lastSale, setLastSale] = useState<{
     saleOrderId: string;
@@ -493,7 +500,7 @@ function SaleScreen({ session }: { session: ActivePosSession }) {
           </p>
         </div>
         <RequirePermission permission="pos:session:close">
-          <Button variant="outline" onClick={() => setCloseOpen(true)}>
+          <Button variant="outline" onClick={onCloseSession}>
             <DoorClosed size={15} /> Cerrar caja
           </Button>
         </RequirePermission>
@@ -791,7 +798,6 @@ function SaleScreen({ session }: { session: ActivePosSession }) {
         </div>
       </div>
 
-      <CloseSessionDialog session={session} open={closeOpen} onOpenChange={setCloseOpen} />
     </div>
   );
 }
@@ -799,6 +805,7 @@ function SaleScreen({ session }: { session: ActivePosSession }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function PosPage() {
+  const [closing, setClosing] = useState(false);
   const { data: session, isLoading } = useQuery({
     queryKey: ['pos-active-session'],
     queryFn: posApi.getActiveSession,
@@ -812,5 +819,7 @@ export default function PosPage() {
     );
   }
 
-  return session ? <SaleScreen session={session} /> : <OpenSessionForm />;
+  if (!session) return <OpenSessionForm />;
+  if (closing) return <CloseSessionScreen session={session} onBack={() => setClosing(false)} />;
+  return <SaleScreen session={session} onCloseSession={() => setClosing(true)} />;
 }

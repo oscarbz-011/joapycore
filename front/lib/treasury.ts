@@ -42,6 +42,7 @@ export const SOURCE_LABELS: Record<TreasurySource, string> = {
   PAYROLL: 'Sueldos',
   CASH_COUNT: 'Diferencia de arqueo',
   CASH_OUTFLOW: 'Egreso de caja',
+  CASH_FUND: 'Fondo de caja',
 };
 
 export const CASH_PATH = `${TREASURY_PATH}/cash`;
@@ -73,24 +74,6 @@ export function personName(person: { firstName: string; lastName: string } | nul
 }
 
 /** Lo contado frente a lo esperado: la diferencia, y si hace falta explicarla. */
-export function countGap(declared: number | null, expected: Decimal.Value | null | undefined) {
-  if (declared === null || expected === null || expected === undefined) return null;
-  const gap = money(declared).minus(money(expected));
-  return { gap, needsNote: !gap.isZero() };
-}
-
-export function countProblem(
-  declared: number | null,
-  expected: Decimal.Value | null | undefined,
-  note: string,
-): string | null {
-  if (declared === null || declared < 0) return 'Indicá cuánto efectivo contaste';
-  if (countGap(declared, expected)?.needsNote && !note.trim()) {
-    return 'Lo contado no coincide con lo esperado: explicá la diferencia';
-  }
-  return null;
-}
-
 export function outflowProblem(
   form: { amount: number; reason: string },
   available: Decimal.Value | null | undefined,

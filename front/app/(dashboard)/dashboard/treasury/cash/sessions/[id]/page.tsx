@@ -32,6 +32,7 @@ import { usePagination } from '@/lib/use-pagination';
 import { SortableHeader } from '@/components/sortable-header';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
+import { CashCountSummary } from '@/components/treasury/cash/cash-count-summary';
 import { Card } from '@/components/ui/card';
 
 const MOVEMENT_SORT = {
@@ -156,7 +157,7 @@ export default function CashSessionPage() {
       )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Figure label="Apertura" value={formatAmount(session.openingDeclared, currency)} />
+        <Figure label="Saldo inicial" value={formatAmount(session.openingDeclared, currency)} />
         <Figure label="Entradas en efectivo" value={formatAmount(session.totalIn, currency)} />
         <Figure label="Salidas en efectivo" value={formatAmount(session.totalOut, currency)} />
         <Figure label={open ? 'Esperado ahora' : 'Esperado al cierre'} value={formatAmount(session.expected, currency)} />
@@ -174,6 +175,44 @@ export default function CashSessionPage() {
           />
         )}
       </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <CashCountSummary
+          title="Arqueo de apertura"
+          currency={currency}
+          lines={session.openingCount}
+          declared={session.openingDeclared}
+          details={
+            session.fundAmount
+              ? [
+                  { label: 'Fondo agregado', value: formatAmount(session.fundAmount, currency) },
+                  { label: 'Salió de', value: session.fundAccount?.name ?? session.fundOrigin ?? '—' },
+                ]
+              : []
+          }
+        />
+        {!open && (
+          <CashCountSummary
+            title="Arqueo de cierre"
+            currency={currency}
+            lines={session.closingCount}
+            declared={session.closingDeclared}
+            details={[
+              ...(session.keptAmount
+                ? [{ label: 'Quedó en la caja', value: formatAmount(session.keptAmount, currency) }]
+                : []),
+              ...(session.depositAmount
+                ? [
+                    {
+                      label: `Depositado en ${session.depositAccount?.name ?? '—'}`,
+                      value: formatAmount(session.depositAmount, currency),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+      </div>
+
       {(session.openingNote || session.closingNote) && (
         <Card className="space-y-1 p-4 text-sm">
           {session.openingNote && <p><span className="font-medium">Al abrir:</span> {session.openingNote}</p>}

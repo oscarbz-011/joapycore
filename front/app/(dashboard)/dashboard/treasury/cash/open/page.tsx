@@ -5,9 +5,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api/api-error';
-import { treasuryApi } from '@/lib/api/treasury';
+import { treasuryApi, type CashCountInput, type CashFundInput } from '@/lib/api/treasury';
+import { EMPTY_FUND, fundAmount, fundPayload, fundProblem, type FundForm } from '@/lib/cash-count';
+import { money } from '@/lib/money';
 import { CASH_PATH, formatAmount } from '@/lib/treasury';
 import { CashCountForm } from '@/components/treasury/cash/cash-count-form';
+import { CashFundFields } from '@/components/treasury/cash/cash-fund-fields';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -27,14 +30,15 @@ function OpenCashSession() {
   const back = () => router.push(CASH_PATH);
   const [accountId, setAccountId] = useState<string | null>(useSearchParams().get('account'));
   const [error, setError] = useState('');
+  const [fund, setFund] = useState<FundForm>(EMPTY_FUND);
 
   const registersQuery = useQuery({ queryKey: ['cash-registers'], queryFn: treasuryApi.cashRegisters });
   const free = (registersQuery.data ?? []).filter((r) => !r.session);
   const register = free.find((r) => r.id === accountId);
 
   const open = useMutation({
-    mutationFn: (count: { declared: number; note?: string }) =>
-      treasuryApi.openCashSession({ accountId: accountId!, ...count }),
+    mutationFn: (dto: CashCountInput & { fund?: CashFundInput }) =>
+      treasuryApi.openCashSession({ accountId: accountId!, ...dto }),
     onSuccess: async (session) => {
       await queryClient.invalidateQueries({ queryKey: ['cash-registers'] });
       await queryClient.invalidateQueries({ queryKey: ['cash-session-mine'] });
@@ -53,7 +57,7 @@ function OpenCashSession() {
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Abrir caja</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Contá el efectivo con el que empezás. Si no coincide con el saldo de la caja, la diferencia queda registrada.
+            Indicá de dónde sale el fondo y contá los billetes y monedas con los que empezás.
           </p>
         </div>
       </div>
@@ -67,7 +71,13 @@ function OpenCashSession() {
       <Card className="mb-4 p-6">
         <div className="space-y-1.5 md:w-1/2">
           <Label>Caja *</Label>
-          <Select value={accountId ?? ''} onValueChange={(v) => setAccountId(v || null)}>
+          <Select
+            value={accountId ?? ''}
+            onValueChange={(v) => {
+              setAccountId(v || null);
+              setFund(EMPTY_FUND);
+            }}
+          >
             <SelectTrigger className="w-full" aria-label="Caja" disabled={registersQuery.isLoading}>
               <span className="flex-1 truncate text-left text-sm">{register?.name ?? 'Elegir caja'}</span>
             </SelectTrigger>
@@ -88,9 +98,14 @@ function OpenCashSession() {
       {register && (
         <CashCountForm
           key={register.id}
-          expected={register.balance}
           currency={register.currency}
-          expectedLabel="Saldo de la caja"
+          expected={money(register.balance).plus(fundAmount(fund))}
+          summary={[
+            { label: 'Quedó del cierre anterior', value: register.balance },
+            { label: '(+) Fondo agregado', value: fundAmount(fund) },
+            { label: '(=) Debería haber', value: money(register.balance).plus(fundAmount(fund)), strong: true },
+          ]}
+          extraProblem={() => fundProblem(fund)}
           submitLabel="Abrir caja"
           pendingLabel="Abriendo…"
           isPending={open.isPending}
@@ -98,9 +113,18 @@ function OpenCashSession() {
           onCancel={back}
           onSubmit={(count) => {
             setError('');
-            open.mutate(count);
+            open.mutate({ ...count, fund: fundPayload(fund) });
           }}
-        />
+        >
+          {() => (
+            <CashFundFields
+              accountId={register.id}
+              currency={register.currency}
+              value={fund}
+              onChange={setFund}
+            />
+          )}
+        </CashCountForm>
       )}
     </div>
   );

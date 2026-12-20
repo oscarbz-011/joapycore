@@ -5,9 +5,11 @@ import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api/api-error';
-import { treasuryApi } from '@/lib/api/treasury';
-import { CASH_PATH, formatAmount } from '@/lib/treasury';
+import { treasuryApi, type CashCountInput } from '@/lib/api/treasury';
+import { defaultKeep, depositProblem } from '@/lib/cash-count';
+import { CASH_PATH } from '@/lib/treasury';
 import { CashCountForm } from '@/components/treasury/cash/cash-count-form';
+import { CashDepositFields } from '@/components/treasury/cash/cash-fund-fields';
 import { Button } from '@/components/ui/button';
 
 export default function CloseCashSessionPage() {
@@ -16,6 +18,8 @@ export default function CloseCashSessionPage() {
   const queryClient = useQueryClient();
   const back = () => router.push(`${CASH_PATH}/sessions/${id}`);
   const [error, setError] = useState('');
+  const [keep, setKeep] = useState<number | null>(null);
+  const [depositAccountId, setDepositAccountId] = useState<string | null>(null);
 
   const { data: session, isLoading, error: loadError } = useQuery({
     queryKey: ['cash-session', id],
@@ -23,7 +27,8 @@ export default function CloseCashSessionPage() {
   });
 
   const close = useMutation({
-    mutationFn: (count: { declared: number; note?: string }) => treasuryApi.closeCashSession(id, count),
+    mutationFn: (dto: CashCountInput & { keep: number; depositAccountId?: string }) =>
+      treasuryApi.closeCashSession(id, dto),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['cash-session', id] });
       await queryClient.invalidateQueries({ queryKey: ['cash-session-mine'] });
@@ -43,10 +48,8 @@ export default function CloseCashSessionPage() {
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Cerrar caja</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {session
-              ? `${session.account.name}: entraron ${formatAmount(session.totalIn, session.account.currency)} y salieron ${formatAmount(session.totalOut, session.account.currency)}. `
-              : ''}
-            Contá el efectivo; si no coincide con lo esperado, explicá la diferencia.
+            {session ? `${session.account.name}. ` : ''}
+            Contá los billetes y monedas, dejá el cambio para la próxima apertura y depositá el resto.
           </p>
         </div>
       </div>
@@ -61,19 +64,44 @@ export default function CloseCashSessionPage() {
         <p className="text-sm text-muted-foreground">Esta caja ya está cerrada.</p>
       ) : (
         <CashCountForm
-          expected={session.expected}
           currency={session.account.currency}
-          expectedLabel="Esperado en la caja"
+          expected={session.expected}
+          summary={[
+            { label: 'Saldo inicial', value: session.openingDeclared },
+            { label: '(+) Entradas en efectivo', value: session.totalIn },
+            { label: '(−) Salidas en efectivo', value: session.totalOut },
+            { label: '(=) Esperado en la caja', value: session.expected, strong: true },
+          ]}
+          extraProblem={(counted) => depositProblem(counted, keep ?? defaultKeep(session.openingDeclared, counted), depositAccountId)}
           submitLabel="Cerrar caja"
           pendingLabel="Cerrando…"
           isPending={close.isPending}
           error={error}
           onCancel={back}
-          onSubmit={(count) => {
+          onSubmit={(count, counted) => {
             setError('');
-            close.mutate(count);
+            const kept = keep ?? defaultKeep(session.openingDeclared, counted);
+            close.mutate({
+              ...count,
+              keep: kept,
+              depositAccountId: counted.minus(kept).gt(0) ? (depositAccountId ?? undefined) : undefined,
+            });
           }}
-        />
+        >
+          {(counted) => (
+            <CashDepositFields
+              accountId={session.account.id}
+              currency={session.account.currency}
+              counted={counted}
+              keep={keep ?? defaultKeep(session.openingDeclared, counted)}
+              depositAccountId={depositAccountId}
+              onChange={(next) => {
+                setKeep(next.keep);
+                setDepositAccountId(next.depositAccountId);
+              }}
+            />
+          )}
+        </CashCountForm>
       )}
     </div>
   );

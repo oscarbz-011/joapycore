@@ -16,7 +16,8 @@ export type TreasurySource =
   | 'BILLING_REFUND'
   | 'PAYROLL'
   | 'CASH_COUNT'
-  | 'CASH_OUTFLOW';
+  | 'CASH_OUTFLOW'
+  | 'CASH_FUND';
 
 // Los montos llegan como texto (Decimal) para no perder precisión.
 export interface FinancialAccount {
@@ -99,6 +100,32 @@ export interface CashRegister {
   } | null;
 }
 
+export interface CashCountLine {
+  kind: 'BILL' | 'COIN';
+  value: string;
+  quantity: number;
+}
+
+export interface CashCountInput {
+  count?: { kind: 'BILL' | 'COIN'; value: number; quantity: number }[];
+  declared?: number;
+  note?: string;
+}
+
+export interface CashFundInput {
+  amount: number;
+  fromAccountId?: string;
+  origin?: string;
+}
+
+export interface CashCounterpart {
+  id: string;
+  name: string;
+  type: FinancialAccountType;
+  currency: string;
+  branch: { id: string; name: string } | null;
+}
+
 export interface CashSession {
   id: string;
   account: { id: string; name: string; currency: string; branchId: string | null; balance: string };
@@ -109,12 +136,18 @@ export interface CashSession {
   openingExpected: string;
   openingDeclared: string;
   openingNote: string | null;
+  openingCount: CashCountLine[] | null;
+  fundAmount: string | null;
+  fundOrigin: string | null;
   closedAt: string | null;
   closedBy: Person | null;
   closingExpected: string | null;
   closingDeclared: string | null;
   difference: string | null;
   closingNote: string | null;
+  closingCount: CashCountLine[] | null;
+  keptAmount: string | null;
+  depositAmount: string | null;
 }
 
 export interface CashSessionSummary extends CashSession {
@@ -152,6 +185,8 @@ export interface CashSessionDetail extends CashSessionSummary {
   movements: CashSessionMovement[];
   outflows: CashOutflow[];
   collections: CashSessionCollection[];
+  fundAccount: { id: string; name: string } | null;
+  depositAccount: { id: string; name: string } | null;
 }
 
 export interface CurrencyInfo {
@@ -312,10 +347,17 @@ export const treasuryApi = {
   cashSession: (id: string): Promise<CashSessionDetail> =>
     apiClient.get(`/treasury/cash/sessions/${id}`).then((r) => r.data),
 
-  openCashSession: (dto: { accountId: string; declared: number; note?: string }): Promise<CashSessionSummary> =>
+  cashCounterparts: (accountId: string): Promise<CashCounterpart[]> =>
+    apiClient.get(`/treasury/cash/registers/${accountId}/counterparts`).then((r) => r.data),
+  openCashSession: (
+    dto: CashCountInput & { accountId: string; fund?: CashFundInput },
+  ): Promise<CashSessionSummary> =>
     apiClient.post('/treasury/cash/sessions', dto).then((r) => r.data),
 
-  closeCashSession: (id: string, dto: { declared: number; note?: string }): Promise<CashSessionDetail> =>
+  closeCashSession: (
+    id: string,
+    dto: CashCountInput & { keep?: number; depositAccountId?: string },
+  ): Promise<CashSessionDetail> =>
     apiClient.post(`/treasury/cash/sessions/${id}/close`, dto).then((r) => r.data),
 
   registerCashOutflow: (
