@@ -92,8 +92,8 @@ describe('FinancialAccountsService', () => {
 
   describe('create', () => {
     const DTO = {
-      name: ' Caja Casa Matriz ',
-      type: 'CASH' as const,
+      name: ' Banco Casa Matriz ',
+      type: 'BANK' as const,
       currency: 'PYG',
       openingDate: '2026-12-01',
     };
@@ -104,7 +104,7 @@ describe('FinancialAccountsService', () => {
       await service.create('t-1', 'user-1', { ...DTO, openingBalance: 500000 });
 
       expect(accounts.create.mock.calls[0][1]).toMatchObject({
-        name: 'Caja Casa Matriz',
+        name: 'Banco Casa Matriz',
         currency: 'PYG',
       });
       const opening = posted(ledger);
@@ -128,6 +128,20 @@ describe('FinancialAccountsService', () => {
 
       expect(posted(ledger).direction).toBe('OUT');
       expect(posted(ledger).amount.toString()).toBe('2000');
+    });
+
+    it('creates a till without balance: its fund comes in when it opens', async () => {
+      const { service, accounts, ledger } = setup();
+
+      await expect(
+        service.create('t-1', 'user-1', {
+          ...DTO,
+          type: 'CASH',
+          openingBalance: 500000,
+        }),
+      ).rejects.toThrow('sin saldo');
+      expect(accounts.create).not.toHaveBeenCalled();
+      expect(ledger.post).not.toHaveBeenCalled();
     });
 
     it('creates an account without opening balance without movements', async () => {
@@ -179,7 +193,7 @@ describe('FinancialAccountsService', () => {
 
       expect(accounts.findNameClash).toHaveBeenCalledWith(
         't-1',
-        'Caja Casa Matriz',
+        'Banco Casa Matriz',
         'br-1',
         undefined,
       );

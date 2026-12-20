@@ -26,6 +26,8 @@ enum TreasurySource {
   CASH_COUNT
   /// Retiro o gasto pagado con el efectivo de una caja.
   CASH_OUTFLOW
+  /// Fondo que entra a una caja al abrirla desde fuera de Tesorería (ej. aporte del dueño).
+  CASH_FUND
 }
 
 enum CashSessionStatus {
@@ -186,12 +188,23 @@ model CashSession {
   openingExpected Decimal           @map("opening_expected") @db.Decimal(23, 8)
   openingDeclared Decimal           @map("opening_declared") @db.Decimal(23, 8)
   openingNote     String?           @map("opening_note")
+  /// Arqueo de apertura: [{ kind, value, quantity }].
+  openingCount    Json?             @map("opening_count")
+  /// Fondo agregado al abrir, desde otra cuenta o de otro origen.
+  fundAmount      Decimal?          @map("fund_amount") @db.Decimal(23, 8)
+  fundAccountId   String?           @map("fund_account_id")
+  fundOrigin      String?           @map("fund_origin")
   closedById      String?           @map("closed_by_id")
   closedAt        DateTime?         @map("closed_at")
   closingExpected Decimal?          @map("closing_expected") @db.Decimal(23, 8)
   closingDeclared Decimal?          @map("closing_declared") @db.Decimal(23, 8)
   difference      Decimal?          @db.Decimal(23, 8)
   closingNote     String?           @map("closing_note")
+  closingCount    Json?             @map("closing_count")
+  /// Lo que queda en la caja para la próxima apertura; el resto se deposita.
+  keptAmount      Decimal?          @map("kept_amount") @db.Decimal(23, 8)
+  depositAccountId String?          @map("deposit_account_id")
+  depositAmount   Decimal?          @map("deposit_amount") @db.Decimal(23, 8)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

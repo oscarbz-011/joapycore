@@ -55,6 +55,7 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     settings,
     sources,
     ledger,
+    accounts,
     modules,
     events as never,
   );
@@ -71,6 +72,32 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
   const asB = <T>(fn: () => Promise<T>) => TenantContext.run(tenantB, fn);
   let caja01: string;
   let caja02: string;
+  let vault: string;
+
+  const STEPS: ['BILL' | 'COIN', number][] = [
+    ['BILL', 100_000],
+    ['BILL', 50_000],
+    ['BILL', 20_000],
+    ['BILL', 10_000],
+    ['BILL', 5_000],
+    ['BILL', 2_000],
+    ['COIN', 1_000],
+    ['COIN', 500],
+    ['COIN', 100],
+    ['COIN', 50],
+  ];
+  const pyg = (amount: number) => {
+    let rest = amount;
+    return STEPS.flatMap(([kind, value]) => {
+      const quantity = Math.floor(rest / value);
+      rest -= quantity * value;
+      return quantity ? [{ kind, value, quantity }] : [];
+    });
+  };
+  const fromVault = (amount: number) => ({
+    count: pyg(amount),
+    fund: { amount, fromAccountId: vault },
+  });
 
   const collect = (userId: string, amount: number): Promise<unknown> =>
     asA(() =>
@@ -90,13 +117,12 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
   const balanceOf = async (id: string) =>
     Number((await asA(() => accounts.findOne(tenantA, id))).balance);
 
-  const createCash = (name: string, openingBalance: number) =>
+  const createCash = (name: string) =>
     asA(() =>
       accounts.create(tenantA, supervisor.id, {
         name,
         type: 'CASH',
         currency: 'PYG',
-        openingBalance,
         openingDate: '2026-12-01',
       }),
     );
@@ -109,8 +135,19 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
         { id: tenantB, name: `TEST cajas B ${tenantB}` },
       ],
     });
-    caja01 = (await createCash('Caja 01', 500_000)).id;
-    caja02 = (await createCash('Caja 02', 300_000)).id;
+    caja01 = (await createCash('Caja 01')).id;
+    caja02 = (await createCash('Caja 02')).id;
+    vault = (
+      await asA(() =>
+        accounts.create(tenantA, supervisor.id, {
+          name: 'Bóveda',
+          type: 'BANK',
+          currency: 'PYG',
+          openingBalance: 5_000_000,
+          openingDate: '2026-12-01',
+        }),
+      )
+    ).id;
     await asA(() =>
       cash.updateSettings(tenantA, supervisor.id, {
         requireCashSession: true,
@@ -135,16 +172,22 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
 
   it('does not take cash without an open till', async () => {
     await expect(collect(ana.id, 10_000)).rejects.toThrow('Abrí tu caja');
-    expect(await balanceOf(caja01)).toBe(500_000);
+    expect(await balanceOf(caja01)).toBe(0);
   });
 
   it('lets only one of two users open the same till at once', async () => {
     const results = await Promise.allSettled([
       asA(() =>
-        cash.open(tenantA, ana.id, { accountId: caja01, declared: 500_000 }),
+        cash.open(tenantA, ana.id, {
+          accountId: caja01,
+          ...fromVault(500_000),
+        }),
       ),
       asA(() =>
-        cash.open(tenantA, luis.id, { accountId: caja01, declared: 500_000 }),
+        cash.open(tenantA, luis.id, {
+          accountId: caja01,
+          ...fromVault(500_000),
+        }),
       ),
     ]);
 
@@ -153,15 +196,25 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     if (results[0].status !== 'fulfilled') {
       const mine = await asA(() => cash.mine(tenantA, luis.id));
       await asA(() =>
-        cash.close(tenantA, luis, mine?.id ?? '', { declared: 500_000 }),
+        cash.close(tenantA, luis, mine?.id ?? '', {
+          count: pyg(500_000),
+          keep: 0,
+          depositAccountId: vault,
+        }),
       );
       await asA(() =>
-        cash.open(tenantA, ana.id, { accountId: caja01, declared: 500_000 }),
+        cash.open(tenantA, ana.id, {
+          accountId: caja01,
+          ...fromVault(500_000),
+        }),
       );
     }
     await asA(() =>
-      cash.open(tenantA, luis.id, { accountId: caja02, declared: 300_000 }),
+      cash.open(tenantA, luis.id, { accountId: caja02, ...fromVault(300_000) }),
     );
+    // Lo que abrió y no quedó, volvió a la bóveda: solo salió el fondo de las dos cajas.
+    expect(await balanceOf(vault)).toBe(4_200_000);
+    expect(await balanceOf(caja01)).toBe(500_000);
   });
 
   it('puts the cash of each cashier into their own till', async () => {
@@ -191,7 +244,7 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
 
     await expect(
       asA(() =>
-        cash.close(tenantA, ana, till?.id ?? '', { declared: 750_000 }),
+        cash.close(tenantA, ana, till?.id ?? '', { count: pyg(750_000) }),
       ),
     ).rejects.toThrow('Hay egresos pendientes');
 
@@ -206,8 +259,10 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     const [closing, ...collections] = await Promise.allSettled([
       asA(() =>
         cash.close(tenantA, ana, till?.id ?? '', {
-          declared: 600_000,
+          count: pyg(600_000),
           note: 'Arqueo de prueba',
+          keep: 100_000,
+          depositAccountId: vault,
         }),
       ),
       ...Array.from({ length: 4 }, () => collect(ana.id, 5_000)),
@@ -221,7 +276,15 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     expect(Number(closed.closingExpected)).toBe(before + taken * 5_000);
     expect(Number(closed.difference)).toBe(600_000 - (before + taken * 5_000));
     expect(closed.status).toBe('DISCREPANCY');
-    expect(await balanceOf(caja01)).toBe(600_000);
+    expect(Number(closed.depositAmount)).toBe(500_000);
+    expect(closed.closingCount).toEqual([
+      { kind: 'BILL', value: '100000', quantity: 6 },
+    ]);
+    expect(await balanceOf(caja01)).toBe(100_000);
+    expect(await balanceOf(vault)).toBe(4_700_000);
+    const detail = await asA(() => cash.detail(tenantA, ana, till?.id ?? ''));
+    expect(detail.totalOut).toBe('100000');
+    expect(detail.depositAccount?.name).toBe('Bóveda');
     await expect(collect(ana.id, 1_000)).rejects.toThrow('Abrí tu caja');
   });
 
@@ -233,7 +296,7 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     ).rejects.toThrow('Sesión de caja no encontrada');
     await expect(
       asB(() =>
-        cash.open(tenantB, supervisor.id, { accountId: caja02, declared: 0 }),
+        cash.open(tenantB, supervisor.id, { accountId: caja02, count: [] }),
       ),
     ).rejects.toThrow('La caja no existe o está inactiva');
     expect(await asB(() => cash.registers(tenantB))).toEqual([]);
@@ -280,6 +343,32 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     expect(
       detail.movements.find((m) => m.paymentMethod === 'CARD')?.account.name,
     ).toBe('Banco');
+  });
+
+  it('opens with a fund from outside Tesorería and remembers its origin', async () => {
+    const caja03 = (await createCash('Caja 03')).id;
+    const session = await asA(() =>
+      cash.open(tenantA, supervisor.id, {
+        accountId: caja03,
+        count: pyg(200_000),
+        fund: { amount: 200_000, origin: 'Aporte del dueño' },
+      }),
+    );
+    expect(session.openingDeclared).toBe('200000');
+    expect(session.fundOrigin).toBe('Aporte del dueño');
+    expect(await balanceOf(caja03)).toBe(200_000);
+    expect(session.totalIn).toBe('0');
+    await expect(
+      asA(() =>
+        accounts.create(tenantA, supervisor.id, {
+          name: 'Caja 04',
+          type: 'CASH',
+          currency: 'PYG',
+          openingBalance: 1,
+          openingDate: '2026-12-01',
+        }),
+      ),
+    ).rejects.toThrow('sin saldo');
   });
 
   it('keeps every balance equal to the sum of its movements', async () => {

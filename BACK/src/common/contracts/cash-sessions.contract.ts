@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { CashCountLine } from '../money/cash-denominations';
 import type { MoneyValue } from '../money/money';
 
 /**
@@ -6,6 +7,18 @@ import type { MoneyValue } from '../money/money';
  * terminal y cerrarlo la cierra, en la transacción del llamador.
  */
 export const CASH_SESSIONS = Symbol('CASH_SESSIONS');
+
+export interface TillCount {
+  /** Obligatorio en las monedas con desglose; en las demás vale el total. */
+  count?: CashCountLine[];
+}
+
+/** El fondo que entra al abrir: de otra cuenta de Tesorería o de otro origen. */
+export interface TillFund {
+  amount: MoneyValue;
+  fromAccountId?: string;
+  origin?: string;
+}
 
 export interface PosTillClosing {
   expected: MoneyValue;
@@ -20,7 +33,13 @@ export interface CashSessions {
   openForPos(
     tx: Prisma.TransactionClient,
     tenantId: string,
-    input: { accountId: string; userId: string; declared: MoneyValue },
+    input: {
+      accountId: string;
+      userId: string;
+      count?: TillCount['count'];
+      declared?: MoneyValue;
+      fund?: TillFund;
+    },
   ): Promise<{ id: string } | null>;
 
   /** Null si la caja ya se cerró por otro camino. */
@@ -30,8 +49,12 @@ export interface CashSessions {
     input: {
       sessionId: string;
       userId: string;
-      declared: MoneyValue;
+      count?: TillCount['count'];
+      declared?: MoneyValue;
       note?: string | null;
+      /** Lo que queda para la próxima apertura; sin dato, queda todo. */
+      keep?: MoneyValue;
+      depositAccountId?: string | null;
     },
   ): Promise<PosTillClosing | null>;
 }

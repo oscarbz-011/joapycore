@@ -6,6 +6,8 @@ import {
 } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsNumber,
@@ -16,40 +18,63 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import {
+  CashCountLineDto,
+  CashFundDto,
+} from '../../../common/dto/cash-count.dto';
 
-export class OpenCashSessionDto {
-  @ApiProperty()
-  @IsUUID()
-  accountId: string;
+/** Arqueo: por billetes y monedas, o solo el total en monedas sin desglose. */
+export class CashCountDto {
+  @ApiPropertyOptional({ type: [CashCountLineDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => CashCountLineDto)
+  count?: CashCountLineDto[];
 
-  @ApiProperty({ description: 'Efectivo contado al abrir' })
+  @ApiPropertyOptional({ description: 'Solo en monedas sin desglose' })
+  @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 8 })
   @Min(0)
-  declared: number;
+  declared?: number;
 
-  @ApiPropertyOptional({
-    description: 'Obligatorio si lo contado no coincide con el saldo',
-  })
+  @ApiPropertyOptional({ description: 'Obligatorio si lo contado no coincide' })
   @IsOptional()
   @IsString()
   @MaxLength(500)
   note?: string;
 }
 
-export class CloseCashSessionDto {
-  @ApiProperty({ description: 'Efectivo contado al cerrar' })
+export class OpenCashSessionDto extends CashCountDto {
+  @ApiProperty()
+  @IsUUID()
+  accountId: string;
+
+  @ApiPropertyOptional({ type: CashFundDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CashFundDto)
+  fund?: CashFundDto;
+}
+
+export class CloseCashSessionDto extends CashCountDto {
+  @ApiPropertyOptional({
+    description: 'Lo que queda para la próxima apertura; sin dato, queda todo',
+  })
+  @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 8 })
   @Min(0)
-  declared: number;
+  keep?: number;
 
-  @ApiPropertyOptional({ description: 'Obligatorio si hay diferencia' })
+  @ApiPropertyOptional({ description: 'Adónde va lo que no queda en la caja' })
   @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  note?: string;
+  @IsUUID()
+  depositAccountId?: string;
 }
 
 export class CashOutflowDto {

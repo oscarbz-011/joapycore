@@ -93,8 +93,8 @@ describe('Libro de Tesorería (PostgreSQL)', () => {
     });
     const cash = await asA(() =>
       accounts.create(tenantA, userId, {
-        name: 'Caja Casa Matriz',
-        type: 'CASH',
+        name: 'Banco Casa Matriz',
+        type: 'BANK',
         currency: 'PYG',
         openingBalance: 1_000_000,
         openingDate: '2026-12-01',

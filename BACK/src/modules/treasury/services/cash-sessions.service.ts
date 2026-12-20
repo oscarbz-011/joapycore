@@ -5,13 +5,20 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { CashOutflowStatus, Prisma } from '@prisma/client';
+import { Prisma, type CashOutflowStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type { AuditLogEvent } from '../../../audit/audit-log.event';
 import type {
   CashSessions,
   PosTillClosing,
+  TillCount,
+  TillFund,
 } from '../../../common/contracts/cash-sessions.contract';
+import {
+  countCash,
+  denominationsFor,
+  InvalidCashCount,
+} from '../../../common/money/cash-denominations';
 import { EventBus } from '../../../common/events/event-bus';
 import {
   money,
@@ -33,6 +40,7 @@ import { treasuryManifest } from '../module.manifest';
 import { CashSessionsRepository } from '../repositories/cash-sessions.repository';
 import { TreasurySettingsRepository } from '../repositories/treasury-settings.repository';
 import { TreasurySourcesRepository } from '../repositories/treasury-sources.repository';
+import { FinancialAccountsService } from './financial-accounts.service';
 import { TreasuryLedgerService } from './treasury-ledger.service';
 
 const isUniqueViolation = (error: unknown) =>
@@ -58,6 +66,7 @@ export class CashSessionsService implements CashSessions {
     private readonly settings: TreasurySettingsRepository,
     private readonly sources: TreasurySourcesRepository,
     private readonly ledger: TreasuryLedgerService,
+    private readonly accounts: FinancialAccountsService,
     private readonly modules: TenantModulesCache,
     private readonly eventEmitter: EventBus,
   ) {}
@@ -123,6 +132,15 @@ export class CashSessionsService implements CashSessions {
     return session ? this.present(tenantId, session) : null;
   }
 
+  /** De dónde puede salir el fondo de la caja y adónde se deposita al cerrar. */
+  async counterparts(tenantId: string, accountId: string) {
+    const till = (await this.sessions.cashAccounts(tenantId)).find(
+      (a) => a.id === accountId,
+    );
+    if (!till) throw new NotFoundException('Caja no encontrada');
+    return this.sessions.counterparts(tenantId, till.id, till.currency);
+  }
+
   async list(tenantId: string, actor: Actor, query: CashSessionsQueryDto) {
     const rows = await this.sessions.findAll(tenantId, {
       ...query,
@@ -146,12 +164,24 @@ export class CashSessionsService implements CashSessions {
       this.sessions.outflowsOf(tenantId, id),
       this.sessions.collectionsByMethod(tenantId, id),
     ]);
-    const people = await this.people(
-      tenantId,
-      outflows.flatMap((o) => [o.requestedById, o.decidedById ?? '']),
-    );
+    const [people, names] = await Promise.all([
+      this.people(
+        tenantId,
+        outflows.flatMap((o) => [o.requestedById, o.decidedById ?? '']),
+      ),
+      this.sessions.accountNames(
+        tenantId,
+        [session.fundAccountId, session.depositAccountId].filter(
+          (x): x is string => !!x,
+        ),
+      ),
+    ]);
+    const named = (id: string | null) =>
+      id ? (names.find((a) => a.id === id) ?? { id, name: '—' }) : null;
     return {
       ...summary,
+      fundAccount: named(session.fundAccountId),
+      depositAccount: named(session.depositAccountId),
       movements: movements.map((m) => ({
         ...m,
         amount: m.amount.toString(),
@@ -172,7 +202,9 @@ export class CashSessionsService implements CashSessions {
       this.openIn(tx, tenantId, {
         accountId: dto.accountId,
         userId,
+        count: dto.count,
         declared: dto.declared,
+        fund: dto.fund,
         note: dto.note,
         fromPos: false,
       }),
@@ -184,7 +216,13 @@ export class CashSessionsService implements CashSessions {
   async openForPos(
     tx: Prisma.TransactionClient,
     tenantId: string,
-    input: { accountId: string; userId: string; declared: MoneyValue },
+    input: {
+      accountId: string;
+      userId: string;
+      count?: TillCount['count'];
+      declared?: MoneyValue;
+      fund?: TillFund;
+    },
   ) {
     if (!(await this.modules.isActive(tenantId, treasuryManifest.key))) {
       return null;
@@ -210,8 +248,11 @@ export class CashSessionsService implements CashSessions {
       this.closeIn(tx, tenantId, {
         sessionId: id,
         actor,
+        count: dto.count,
         declared: dto.declared,
         note: dto.note,
+        keep: dto.keep,
+        depositAccountId: dto.depositAccountId,
         fromPos: false,
       }),
     );
@@ -225,8 +266,11 @@ export class CashSessionsService implements CashSessions {
     input: {
       sessionId: string;
       userId: string;
-      declared: MoneyValue;
+      count?: TillCount['count'];
+      declared?: MoneyValue;
       note?: string | null;
+      keep?: MoneyValue;
+      depositAccountId?: string | null;
     },
   ): Promise<PosTillClosing | null> {
     const session = await this.sessions.findById(tenantId, input.sessionId, tx);
@@ -234,8 +278,11 @@ export class CashSessionsService implements CashSessions {
     const closing = await this.closeIn(tx, tenantId, {
       sessionId: input.sessionId,
       actor: { id: input.userId, permissions: [] },
+      count: input.count,
       declared: input.declared,
       note: input.note,
+      keep: input.keep,
+      depositAccountId: input.depositAccountId,
       fromPos: true,
     });
     this.auditClosing(tenantId, input.userId, input.sessionId, closing);
@@ -386,7 +433,9 @@ export class CashSessionsService implements CashSessions {
     input: {
       accountId: string;
       userId: string;
-      declared: MoneyValue;
+      count?: TillCount['count'];
+      declared?: MoneyValue;
+      fund?: TillFund;
       note?: string | null;
       fromPos: boolean;
     },
@@ -412,12 +461,20 @@ export class CashSessionsService implements CashSessions {
       );
     }
 
-    const declared = roundIn(account.currency, input.declared);
-    const gap = declared.minus(account.balance);
+    const { declared, count } = this.counted(account.currency, input);
+    const fund = await this.addFund(
+      tx,
+      tenantId,
+      account,
+      input.fund,
+      input.userId,
+    );
+    const expected = fund ? account.balance.plus(fund.amount) : account.balance;
+    const gap = declared.minus(expected);
     const note = input.note?.trim() || null;
     if (!gap.isZero() && !note && !input.fromPos) {
       throw new UnprocessableEntityException(
-        'Lo contado no coincide con el saldo de la caja: explicá la diferencia',
+        'Lo contado no coincide con lo que debería haber en la caja: explicá la diferencia',
       );
     }
 
@@ -427,9 +484,13 @@ export class CashSessionsService implements CashSessions {
         accountId: account.id,
         openedById: input.userId,
         openedFromPos: input.fromPos,
-        openingExpected: account.balance,
+        openingExpected: expected,
         openingDeclared: declared,
         openingNote: note,
+        openingCount: count,
+        fundAmount: fund?.amount ?? null,
+        fundAccountId: fund?.fromAccountId ?? null,
+        fundOrigin: fund?.origin ?? null,
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -458,8 +519,11 @@ export class CashSessionsService implements CashSessions {
     input: {
       sessionId: string;
       actor: Actor;
-      declared: MoneyValue;
+      count?: TillCount['count'];
+      declared?: MoneyValue;
       note?: string | null;
+      keep?: MoneyValue;
+      depositAccountId?: string | null;
       fromPos: boolean;
     },
   ): Promise<PosTillClosing> {
@@ -487,7 +551,7 @@ export class CashSessionsService implements CashSessions {
     }
 
     const account = await this.lockCash(tx, tenantId, session.accountId);
-    const declared = roundIn(account.currency, input.declared);
+    const { declared, count } = this.counted(account.currency, input);
     const expected = account.balance;
     const gap = declared.minus(expected);
     const note = input.note?.trim() || null;
@@ -495,6 +559,25 @@ export class CashSessionsService implements CashSessions {
       throw new UnprocessableEntityException(
         'Lo contado no coincide con lo esperado: explicá la diferencia',
       );
+    }
+    const keep =
+      input.keep === undefined
+        ? declared
+        : roundIn(account.currency, input.keep);
+    if (keep.isNegative() || keep.gt(declared)) {
+      throw new UnprocessableEntityException(
+        'Lo que queda en la caja no puede ser más que lo contado',
+      );
+    }
+    const deposit = declared.minus(keep);
+    const depositTo = deposit.gt(0) ? input.depositAccountId : null;
+    if (deposit.gt(0)) {
+      if (!depositTo) {
+        throw new UnprocessableEntityException(
+          'Elegí la cuenta a la que va el efectivo que no queda en la caja',
+        );
+      }
+      await this.assertCounterpart(tenantId, account, depositTo);
     }
     if (!gap.isZero()) {
       await this.countDifference(tx, tenantId, {
@@ -513,8 +596,127 @@ export class CashSessionsService implements CashSessions {
       closingDeclared: declared,
       difference: gap,
       closingNote: note,
+      closingCount: count,
+      keptAmount: keep,
+      depositAccountId: depositTo ?? null,
+      depositAmount: depositTo ? deposit : null,
     });
+    // Después de cerrar la sesión, así el depósito no cuenta como salida de ella.
+    if (depositTo) {
+      await this.accounts.transferIn(tx, tenantId, input.actor.id, {
+        fromAccountId: account.id,
+        toAccountId: depositTo,
+        amount: deposit.toNumber(),
+        transferId: randomUUID(),
+        date: startOfBusinessDay(new Date()),
+        description: `Depósito al cerrar ${account.name}`,
+      });
+    }
     return { expected, difference: gap };
+  }
+
+  /** Por billetes y monedas donde hay desglose; si no, el total. */
+  private counted(
+    currency: string,
+    input: { count?: TillCount['count']; declared?: MoneyValue },
+  ) {
+    if (denominationsFor(currency)) {
+      if (!input.count) {
+        throw new UnprocessableEntityException(
+          'Contá el efectivo por billetes y monedas',
+        );
+      }
+      try {
+        const result = countCash(currency, input.count);
+        return { declared: result.total, count: result.lines };
+      } catch (error) {
+        if (error instanceof InvalidCashCount) {
+          throw new UnprocessableEntityException(error.message);
+        }
+        throw error;
+      }
+    }
+    if (input.declared === undefined) {
+      throw new UnprocessableEntityException('Indicá el efectivo contado');
+    }
+    return {
+      declared: roundIn(currency, input.declared),
+      count: Prisma.DbNull,
+    };
+  }
+
+  /** El fondo que entra al abrir: transferido de otra cuenta o de otro origen. */
+  private async addFund(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    till: { id: string; name: string; currency: string },
+    fund: TillFund | undefined,
+    userId: string,
+  ) {
+    if (!fund) return null;
+    const amount = roundIn(till.currency, fund.amount);
+    const origin = fund.origin?.trim() || null;
+    if (!amount.gt(0)) {
+      throw new UnprocessableEntityException(
+        'El fondo tiene que ser mayor a cero',
+      );
+    }
+    if (!!fund.fromAccountId === !!origin) {
+      throw new UnprocessableEntityException(
+        'Indicá de qué cuenta sale el fondo o de dónde viene',
+      );
+    }
+    const date = startOfBusinessDay(new Date());
+    if (fund.fromAccountId) {
+      await this.assertCounterpart(tenantId, till, fund.fromAccountId);
+      await this.accounts.transferIn(tx, tenantId, userId, {
+        fromAccountId: fund.fromAccountId,
+        toAccountId: till.id,
+        amount: amount.toNumber(),
+        transferId: randomUUID(),
+        date,
+        description: `Fondo para abrir ${till.name}`,
+      });
+    } else {
+      const base = await this.sources.baseCurrency(tenantId, tx);
+      const rate = await this.accounts.rateFor(
+        tenantId,
+        base,
+        till.currency,
+        date,
+      );
+      await this.ledger.post(tx, tenantId, {
+        accountId: till.id,
+        direction: 'IN',
+        amount,
+        exchangeRate: rate,
+        baseAmount: roundIn(base, amount.times(rate)),
+        valueDate: date,
+        sourceType: 'CASH_FUND',
+        sourceId: randomUUID(),
+        description: `Fondo de caja: ${origin}`,
+        createdById: userId,
+        cashSessionId: null,
+      });
+    }
+    return { amount, fromAccountId: fund.fromAccountId ?? null, origin };
+  }
+
+  private async assertCounterpart(
+    tenantId: string,
+    till: { id: string; currency: string },
+    accountId: string,
+  ) {
+    const options = await this.sessions.counterparts(
+      tenantId,
+      till.id,
+      till.currency,
+    );
+    if (!options.some((a) => a.id === accountId)) {
+      throw new UnprocessableEntityException(
+        `La cuenta tiene que estar activa, ser otra y estar en ${till.currency}`,
+      );
+    }
   }
 
   private auditOpening(
@@ -670,12 +872,18 @@ export class CashSessionsService implements CashSessions {
       openingExpected: s.openingExpected.toString(),
       openingDeclared: s.openingDeclared.toString(),
       openingNote: s.openingNote,
+      openingCount: s.openingCount,
+      fundAmount: s.fundAmount?.toString() ?? null,
+      fundOrigin: s.fundOrigin,
       closedAt: s.closedAt,
       closedBy: s.closedById ? (people.get(s.closedById) ?? null) : null,
       closingExpected: s.closingExpected?.toString() ?? null,
       closingDeclared: s.closingDeclared?.toString() ?? null,
       difference: s.difference?.toString() ?? null,
       closingNote: s.closingNote,
+      closingCount: s.closingCount,
+      keptAmount: s.keptAmount?.toString() ?? null,
+      depositAmount: s.depositAmount?.toString() ?? null,
     };
   }
 

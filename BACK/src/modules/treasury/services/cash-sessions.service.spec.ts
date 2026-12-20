@@ -8,6 +8,29 @@ import { CashSessionsService } from './cash-sessions.service';
 
 const dec = (value: number | string) => new Prisma.Decimal(value);
 
+const PYG_STEPS: [kind: 'BILL' | 'COIN', value: number][] = [
+  ['BILL', 100000],
+  ['BILL', 50000],
+  ['BILL', 20000],
+  ['BILL', 10000],
+  ['BILL', 5000],
+  ['BILL', 2000],
+  ['COIN', 1000],
+  ['COIN', 500],
+  ['COIN', 100],
+  ['COIN', 50],
+];
+
+/** El arqueo en billetes y monedas de un monto en guaraníes. */
+const pyg = (amount: number) => {
+  let rest = amount;
+  return PYG_STEPS.flatMap(([kind, value]) => {
+    const quantity = Math.floor(rest / value);
+    rest -= quantity * value;
+    return quantity ? [{ kind, value, quantity }] : [];
+  });
+};
+
 const cashAccount = (over: Record<string, unknown> = {}) => ({
   id: 'acc-1',
   name: 'Caja 01',
@@ -130,6 +153,10 @@ describe('CashSessionsService', () => {
         .mockResolvedValue(
           opts.outflow === undefined ? outflowRow() : opts.outflow,
         ),
+      counterparts: jest
+        .fn()
+        .mockResolvedValue([{ id: 'vault', name: 'Caja fuerte' }]),
+      accountNames: jest.fn().mockResolvedValue([]),
       decideOutflow: jest.fn(
         (_tx, _t, id: string, data: Record<string, unknown>) =>
           Promise.resolve(outflowRow({ id, ...data })),
@@ -151,6 +178,10 @@ describe('CashSessionsService', () => {
     const ledger = {
       post: jest.fn().mockResolvedValue({ id: 'mov-1' }),
     };
+    const accounts = {
+      transferIn: jest.fn().mockResolvedValue({}),
+      rateFor: jest.fn().mockResolvedValue(dec(1)),
+    };
     const modules = {
       isActive: jest.fn().mockResolvedValue(opts.moduleActive ?? true),
     };
@@ -161,10 +192,11 @@ describe('CashSessionsService', () => {
       settings as never,
       sources as never,
       ledger as never,
+      accounts as never,
       modules as never,
       events as never,
     );
-    return { service, sessions, ledger, events, tx };
+    return { service, sessions, ledger, accounts, events, tx };
   };
 
   describe('abrir la caja', () => {
@@ -173,7 +205,7 @@ describe('CashSessionsService', () => {
 
       await service.open('t-1', 'u-1', {
         accountId: 'acc-1',
-        declared: 500000,
+        count: pyg(500000),
       });
 
       expect(sessions.create).toHaveBeenCalledWith(
@@ -196,7 +228,7 @@ describe('CashSessionsService', () => {
       const { service, sessions } = setup();
 
       await expect(
-        service.open('t-1', 'u-1', { accountId: 'acc-1', declared: 480000 }),
+        service.open('t-1', 'u-1', { accountId: 'acc-1', count: pyg(480000) }),
       ).rejects.toThrow(UnprocessableEntityException);
       expect(sessions.create).not.toHaveBeenCalled();
     });
@@ -206,7 +238,7 @@ describe('CashSessionsService', () => {
 
       await service.open('t-1', 'u-1', {
         accountId: 'acc-1',
-        declared: 480000,
+        count: pyg(480000),
         note: 'Faltaban billetes',
       });
 
@@ -230,7 +262,7 @@ describe('CashSessionsService', () => {
       });
 
       await expect(
-        service.open('t-1', 'u-1', { accountId: 'acc-1', declared: 500000 }),
+        service.open('t-1', 'u-1', { accountId: 'acc-1', count: pyg(500000) }),
       ).rejects.toThrow('La caja Caja 01 ya está abierta por Luis Ríos');
     });
 
@@ -243,7 +275,7 @@ describe('CashSessionsService', () => {
       });
 
       await expect(
-        service.open('t-1', 'u-1', { accountId: 'acc-1', declared: 500000 }),
+        service.open('t-1', 'u-1', { accountId: 'acc-1', count: pyg(500000) }),
       ).rejects.toThrow(ConflictException);
     });
 
@@ -252,13 +284,13 @@ describe('CashSessionsService', () => {
         setup({ account: cashAccount({ type: 'BANK' }) }).service.open(
           't-1',
           'u-1',
-          { accountId: 'acc-1', declared: 0 },
+          { accountId: 'acc-1', count: pyg(0) },
         ),
       ).rejects.toThrow('Solo las cuentas de efectivo se abren como caja');
       await expect(
         setup({ account: null }).service.open('t-1', 'u-1', {
           accountId: 'acc-x',
-          declared: 0,
+          count: pyg(0),
         }),
       ).rejects.toThrow('La caja no existe o está inactiva');
     });
@@ -268,7 +300,7 @@ describe('CashSessionsService', () => {
       sessions.create.mockRejectedValueOnce({ code: 'P2002' });
 
       await expect(
-        service.open('t-1', 'u-1', { accountId: 'acc-1', declared: 500000 }),
+        service.open('t-1', 'u-1', { accountId: 'acc-1', count: pyg(500000) }),
       ).rejects.toThrow(ConflictException);
     });
   });
@@ -281,7 +313,7 @@ describe('CashSessionsService', () => {
         service.openForPos(tx as never, 't-1', {
           accountId: 'acc-1',
           userId: 'u-1',
-          declared: 500000,
+          count: pyg(500000),
         }),
       ).resolves.toBeNull();
       expect(sessions.create).not.toHaveBeenCalled();
@@ -294,7 +326,7 @@ describe('CashSessionsService', () => {
         service.openForPos(tx as never, 't-1', {
           accountId: 'acc-1',
           userId: 'u-1',
-          declared: 500000,
+          count: pyg(500000),
         }),
       ).resolves.toEqual({ id: 'cs-1' });
       expect(sessions.create).not.toHaveBeenCalled();
@@ -307,7 +339,7 @@ describe('CashSessionsService', () => {
         service.openForPos(tx as never, 't-1', {
           accountId: 'acc-1',
           userId: 'u-1',
-          declared: 510000,
+          count: pyg(510000),
         }),
       ).resolves.toEqual({ id: 'cs-new' });
       expect(sessions.create.mock.calls[0][2]).toMatchObject({
@@ -324,7 +356,7 @@ describe('CashSessionsService', () => {
     it('closes balanced when the counted cash matches the expected', async () => {
       const { service, sessions, ledger } = setup();
 
-      await service.close('t-1', cashier, 'cs-1', { declared: 500000 });
+      await service.close('t-1', cashier, 'cs-1', { count: pyg(500000) });
 
       expect(ledger.post).not.toHaveBeenCalled();
       expect(sessions.close).toHaveBeenCalledWith(
@@ -339,7 +371,7 @@ describe('CashSessionsService', () => {
       const { service, sessions, ledger } = setup();
 
       await service.close('t-1', cashier, 'cs-1', {
-        declared: 505000,
+        count: pyg(505000),
         note: 'Vuelto de más',
       });
 
@@ -355,18 +387,18 @@ describe('CashSessionsService', () => {
 
     it('asks to explain a difference at closing', async () => {
       await expect(
-        setup().service.close('t-1', cashier, 'cs-1', { declared: 1 }),
+        setup().service.close('t-1', cashier, 'cs-1', { count: pyg(50) }),
       ).rejects.toThrow('Lo contado no coincide con lo esperado');
     });
 
     it('lets only the opener or an approver close it', async () => {
       const other = { id: 'u-3', permissions: ['treasury:cash:operate'] };
       await expect(
-        setup().service.close('t-1', other, 'cs-1', { declared: 500000 }),
+        setup().service.close('t-1', other, 'cs-1', { count: pyg(500000) }),
       ).rejects.toThrow(ForbiddenException);
 
       const { service, sessions } = setup();
-      await service.close('t-1', supervisor, 'cs-1', { declared: 500000 });
+      await service.close('t-1', supervisor, 'cs-1', { count: pyg(500000) });
       expect(sessions.close.mock.calls[0][3]).toMatchObject({
         closedById: 'u-2',
       });
@@ -375,7 +407,7 @@ describe('CashSessionsService', () => {
     it('blocks the closing while outflows wait for approval', async () => {
       await expect(
         setup({ pending: 1 }).service.close('t-1', cashier, 'cs-1', {
-          declared: 500000,
+          count: pyg(500000),
         }),
       ).rejects.toThrow('Hay egresos pendientes de aprobación');
     });
@@ -386,7 +418,7 @@ describe('CashSessionsService', () => {
           't-1',
           cashier,
           'cs-1',
-          { declared: 500000 },
+          { count: pyg(500000) },
         ),
       ).rejects.toThrow('cerrala desde ahí');
     });
@@ -399,7 +431,7 @@ describe('CashSessionsService', () => {
       const closing = await service.closeForPos(tx as never, 't-1', {
         sessionId: 'cs-1',
         userId: 'u-1',
-        declared: 490000,
+        count: pyg(490000),
       });
 
       expect(closing?.expected.toString()).toBe('500000');
@@ -415,7 +447,7 @@ describe('CashSessionsService', () => {
         service.closeForPos(tx as never, 't-1', {
           sessionId: 'cs-1',
           userId: 'u-1',
-          declared: 0,
+          count: pyg(0),
         }),
       ).resolves.toBeNull();
       expect(sessions.close).not.toHaveBeenCalled();
@@ -429,7 +461,7 @@ describe('CashSessionsService', () => {
       await service.closeForPos(tx as never, 't-1', {
         sessionId: 'cs-1',
         userId: 'u-3',
-        declared: 500000,
+        count: pyg(500000),
       });
 
       expect(sessions.close.mock.calls[0][3]).toMatchObject({
@@ -443,7 +475,7 @@ describe('CashSessionsService', () => {
           't-1',
           cashier,
           'cs-1',
-          { declared: 0 },
+          { count: pyg(0) },
         ),
       ).rejects.toThrow('Esta caja ya está cerrada');
     });
@@ -586,6 +618,196 @@ describe('CashSessionsService', () => {
           outflow: outflowRow({ session: { status: 'CLOSED' } }),
         }).service.decideOutflow('t-1', supervisor, 'out-1', true),
       ).rejects.toThrow('La caja de este egreso ya se cerró');
+    });
+  });
+
+  describe('arqueo, fondo y depósito', () => {
+    it('asks to count by bills and coins in guaraníes', async () => {
+      const { service, sessions } = setup();
+      await expect(
+        service.open('t-1', 'u-1', { accountId: 'acc-1', declared: 500000 }),
+      ).rejects.toThrow('billetes y monedas');
+      await expect(
+        service.open('t-1', 'u-1', {
+          accountId: 'acc-1',
+          count: [{ kind: 'BILL', value: 3000, quantity: 1 }],
+        }),
+      ).rejects.toThrow('no existe');
+      expect(sessions.create).not.toHaveBeenCalled();
+    });
+
+    it('keeps the count of the opening', async () => {
+      const { service, sessions } = setup();
+      await service.open('t-1', 'u-1', {
+        accountId: 'acc-1',
+        count: [
+          { kind: 'BILL', value: 100000, quantity: 5 },
+          { kind: 'COIN', value: 50, quantity: 0 },
+        ],
+      });
+      expect(sessions.create).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        expect.objectContaining({
+          openingDeclared: dec(500000),
+          openingCount: [{ kind: 'BILL', value: '100000', quantity: 5 }],
+          fundAmount: null,
+        }),
+      );
+    });
+
+    it('takes the fund from another account and expects it in the till', async () => {
+      const { service, sessions, accounts, ledger } = setup({
+        account: cashAccount({ balance: dec(0) }),
+      });
+      await service.open('t-1', 'u-1', {
+        accountId: 'acc-1',
+        count: pyg(300000),
+        fund: { amount: 300000, fromAccountId: 'vault' },
+      });
+      expect(accounts.transferIn).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        'u-1',
+        expect.objectContaining({
+          fromAccountId: 'vault',
+          toAccountId: 'acc-1',
+          amount: 300000,
+        }),
+      );
+      expect(ledger.post).not.toHaveBeenCalled();
+      expect(sessions.create).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        expect.objectContaining({
+          openingExpected: dec(300000),
+          fundAmount: dec(300000),
+          fundAccountId: 'vault',
+          fundOrigin: null,
+        }),
+      );
+    });
+
+    it('records a fund from outside Tesorería with its origin', async () => {
+      const { service, sessions, ledger } = setup({
+        account: cashAccount({ balance: dec(0) }),
+      });
+      await service.open('t-1', 'u-1', {
+        accountId: 'acc-1',
+        count: pyg(200000),
+        fund: { amount: 200000, origin: ' Aporte del dueño ' },
+      });
+      expect(ledger.post).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        expect.objectContaining({
+          direction: 'IN',
+          sourceType: 'CASH_FUND',
+          description: 'Fondo de caja: Aporte del dueño',
+          cashSessionId: null,
+        }),
+      );
+      expect(sessions.create).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        expect.objectContaining({ fundOrigin: 'Aporte del dueño' }),
+      );
+    });
+
+    it('needs exactly one origin for the fund, from an allowed account', async () => {
+      const zero = { account: cashAccount({ balance: dec(0) }) };
+      const open = (fund: Record<string, unknown>) =>
+        setup(zero).service.open('t-1', 'u-1', {
+          accountId: 'acc-1',
+          count: pyg(100000),
+          fund: { amount: 100000, ...fund },
+        });
+      await expect(open({})).rejects.toThrow('de dónde viene');
+      await expect(
+        open({ fromAccountId: 'vault', origin: 'Aporte' }),
+      ).rejects.toThrow('de dónde viene');
+      await expect(open({ fromAccountId: 'bank-usd' })).rejects.toThrow(
+        'en PYG',
+      );
+    });
+
+    it('deposits what does not stay in the till after closing', async () => {
+      const { service, sessions, accounts } = setup();
+      await service.close('t-1', cashier, 'cs-1', {
+        count: pyg(500000),
+        keep: 100000,
+        depositAccountId: 'vault',
+      });
+      expect(sessions.close).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        'cs-1',
+        expect.objectContaining({
+          keptAmount: dec(100000),
+          depositAccountId: 'vault',
+          depositAmount: dec(400000),
+          closingCount: [{ kind: 'BILL', value: '100000', quantity: 5 }],
+        }),
+      );
+      expect(accounts.transferIn).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        'u-1',
+        expect.objectContaining({
+          fromAccountId: 'acc-1',
+          toAccountId: 'vault',
+          amount: 400000,
+        }),
+      );
+      expect(sessions.close.mock.invocationCallOrder[0]).toBeLessThan(
+        accounts.transferIn.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('needs a destination for the cash that leaves and cannot keep more than counted', async () => {
+      const close = (dto: Record<string, unknown>) =>
+        setup().service.close('t-1', cashier, 'cs-1', {
+          count: pyg(500000),
+          ...dto,
+        });
+      await expect(close({ keep: 100000 })).rejects.toThrow('Elegí la cuenta');
+      await expect(close({ keep: 600000 })).rejects.toThrow('no puede ser más');
+    });
+
+    it('leaves everything in the till when nothing is said', async () => {
+      const { service, sessions, accounts } = setup();
+      await service.close('t-1', cashier, 'cs-1', { count: pyg(500000) });
+      expect(sessions.close).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        'cs-1',
+        expect.objectContaining({
+          keptAmount: dec(500000),
+          depositAccountId: null,
+          depositAmount: null,
+        }),
+      );
+      expect(accounts.transferIn).not.toHaveBeenCalled();
+    });
+
+    it('takes only the total in currencies without denominations', async () => {
+      const brl = cashAccount({ currency: 'BRL' });
+      const { service, sessions } = setup({ account: brl });
+      await expect(
+        service.open('t-1', 'u-1', { accountId: 'acc-1' }),
+      ).rejects.toThrow('efectivo contado');
+      await service.open('t-1', 'u-1', {
+        accountId: 'acc-1',
+        declared: 500000,
+      });
+      expect(sessions.create).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        expect.objectContaining({
+          openingDeclared: dec(500000),
+          openingCount: Prisma.DbNull,
+        }),
+      );
     });
   });
 

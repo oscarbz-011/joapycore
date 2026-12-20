@@ -67,6 +67,19 @@ export class CashSessionsController {
     return this.cash.registers(tenantId);
   }
 
+  @Get('registers/:id/counterparts')
+  @AnyPermission('treasury:read', 'treasury:cash:operate')
+  @ApiOperation({
+    summary:
+      'Cuentas de donde puede salir el fondo de la caja o adonde se deposita',
+  })
+  counterparts(
+    @CurrentTenant() tenantId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.cash.counterparts(tenantId, id);
+  }
+
   @Get('sessions/mine')
   @AnyPermission('treasury:read', 'treasury:cash:operate')
   @ApiOperation({ summary: 'La caja que tiene abierta el usuario, si tiene' })

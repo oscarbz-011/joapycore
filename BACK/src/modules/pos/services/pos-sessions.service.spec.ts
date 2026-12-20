@@ -203,6 +203,55 @@ describe('PosSessionsService', () => {
       expect(result).toMatchObject({ cashSessionId: 'till-1' });
     });
 
+    it('takes the opening amount from the count and passes count and fund to the till', async () => {
+      posTerminalsService.findOne.mockResolvedValue({
+        id: 'terminal-1',
+        financialAccountId: 'acc-1',
+      });
+      posSessionsRepository.findActiveByTerminal.mockResolvedValue(null);
+      posSessionsRepository.create.mockResolvedValue(makeSession());
+      const count = [
+        { kind: 'BILL' as const, value: 100_000, quantity: 3 },
+        { kind: 'COIN' as const, value: 500, quantity: 2 },
+      ];
+      const fund = { amount: 301_000, fromAccountId: 'vault' };
+
+      await service.open(
+        'tenant-1',
+        { terminalId: 'terminal-1', openingCash: 1, count, fund },
+        'user-1',
+      );
+
+      expect(posSessionsRepository.create).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ openingCash: 301_000 }),
+        tx,
+      );
+      expect(cashSessions.openForPos).toHaveBeenCalledWith(tx, 'tenant-1', {
+        accountId: 'acc-1',
+        userId: 'user-1',
+        count,
+        declared: 301_000,
+        fund,
+      });
+    });
+
+    it('rejects a count with bills that do not exist', async () => {
+      posSessionsRepository.findActiveByTerminal.mockResolvedValue(null);
+      await expect(
+        service.open(
+          'tenant-1',
+          {
+            terminalId: 'terminal-1',
+            openingCash: 0,
+            count: [{ kind: 'BILL', value: 3_000, quantity: 1 }],
+          },
+          'user-1',
+        ),
+      ).rejects.toThrow(UnprocessableEntityException);
+      expect(posSessionsRepository.create).not.toHaveBeenCalled();
+    });
+
     it('keeps the POS session alone when Tesorería is not active', async () => {
       posTerminalsService.findOne.mockResolvedValue({
         id: 'terminal-1',
@@ -253,6 +302,37 @@ describe('PosSessionsService', () => {
         difference: -5_000,
         status: 'DISCREPANCY',
       });
+    });
+
+    it('closes the till with its count and sends the rest to the deposit account', async () => {
+      posSessionsRepository.findById.mockResolvedValue(
+        makeSession({ cashSessionId: 'till-1' }),
+      );
+      cashSessions.closeForPos.mockResolvedValue({
+        expected: '200000',
+        difference: '0',
+      });
+      posSessionsRepository.close.mockImplementation((_t, id, data) =>
+        Promise.resolve({ id, ...data }),
+      );
+      const count = [{ kind: 'BILL' as const, value: 100_000, quantity: 2 }];
+
+      const result = await service.close(
+        'tenant-1',
+        'session-1',
+        { closingCash: 0, count, keep: 50_000, depositAccountId: 'vault' },
+        'user-2',
+      );
+
+      expect(cashSessions.closeForPos).toHaveBeenCalledWith(tx, 'tenant-1', {
+        sessionId: 'till-1',
+        userId: 'user-2',
+        count,
+        declared: 200_000,
+        keep: 50_000,
+        depositAccountId: 'vault',
+      });
+      expect(result).toMatchObject({ closingCash: 200_000, status: 'CLOSED' });
     });
 
     it('falls back to the POS count when the till was already closed', async () => {

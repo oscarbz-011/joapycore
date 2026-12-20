@@ -32,6 +32,10 @@ export interface OpenSessionData {
   openingExpected: Prisma.Decimal;
   openingDeclared: Prisma.Decimal;
   openingNote: string | null;
+  openingCount: Prisma.InputJsonValue | typeof Prisma.DbNull;
+  fundAmount: Prisma.Decimal | null;
+  fundAccountId: string | null;
+  fundOrigin: string | null;
 }
 
 export interface CloseSessionData {
@@ -41,6 +45,10 @@ export interface CloseSessionData {
   closingDeclared: Prisma.Decimal;
   difference: Prisma.Decimal;
   closingNote: string | null;
+  closingCount: Prisma.InputJsonValue | typeof Prisma.DbNull;
+  keptAmount: Prisma.Decimal;
+  depositAccountId: string | null;
+  depositAmount: Prisma.Decimal | null;
 }
 
 export interface SessionFilters {
@@ -125,6 +133,28 @@ export class CashSessionsRepository {
       include: sessionInclude,
       orderBy: { openedAt: 'desc' },
       take: 500,
+    });
+  }
+
+  /** Las cuentas activas en la misma moneda que pueden dar o recibir el fondo de la caja. */
+  counterparts(tenantId: string, accountId: string, currency: string) {
+    return this.prisma.financialAccount.findMany({
+      where: { tenantId, isActive: true, currency, id: { not: accountId } },
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        currency: true,
+        branch: { select: { id: true, name: true } },
+      },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  accountNames(tenantId: string, ids: string[]) {
+    return this.prisma.financialAccount.findMany({
+      where: { tenantId, id: { in: ids } },
+      select: { id: true, name: true },
     });
   }
 

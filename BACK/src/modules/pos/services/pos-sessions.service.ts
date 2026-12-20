@@ -1,3 +1,8 @@
+import {
+  countCash,
+  InvalidCashCount,
+  type CashCountLine,
+} from '../../../common/money/cash-denominations';
 import { money } from '../../../common/money/money';
 import {
   Inject,
@@ -24,6 +29,19 @@ import { PosSessionsRepository } from '../repositories/pos-sessions.repository';
 import { PosSourcesRepository } from '../repositories/pos-sources.repository';
 import { PosTerminalsService } from './pos-terminals.service';
 
+/** El POS cobra en guaraníes: con arqueo, el monto es la suma de billetes y monedas. */
+function counted(count: CashCountLine[] | undefined, amount: number): number {
+  if (!count) return amount;
+  try {
+    return countCash('PYG', count).total.toNumber();
+  } catch (error) {
+    if (error instanceof InvalidCashCount) {
+      throw new UnprocessableEntityException(error.message);
+    }
+    throw error;
+  }
+}
+
 /** El cajero al que se limita la consulta; nadie si ve todo. */
 const cashierOf = (scope: RowScope) =>
   scope.kind === 'own' ? scope.userId : undefined;
@@ -40,7 +58,11 @@ export class PosSessionsService {
     @Inject(CASH_SESSIONS) private readonly cashSessions: CashSessions,
   ) {}
 
-  async open(tenantId: string, dto: OpenPosSessionDto, cashierId: string) {
+  async open(tenantId: string, input: OpenPosSessionDto, cashierId: string) {
+    const dto = {
+      ...input,
+      openingCash: counted(input.count, input.openingCash),
+    };
     const terminal = await this.posTerminalsService.findOne(
       tenantId,
       dto.terminalId,
@@ -71,7 +93,9 @@ export class PosSessionsService {
       const till = await this.cashSessions.openForPos(tx, tenantId, {
         accountId: terminal.financialAccountId,
         userId: cashierId,
+        count: dto.count,
         declared: dto.openingCash,
+        fund: dto.fund,
       });
       return till
         ? this.posSessionsRepository.linkCashSession(
@@ -136,9 +160,13 @@ export class PosSessionsService {
   async close(
     tenantId: string,
     id: string,
-    dto: ClosePosSessionDto,
+    input: ClosePosSessionDto,
     userId: string,
   ) {
+    const dto = {
+      ...input,
+      closingCash: counted(input.count, input.closingCash),
+    };
     const session = await this.findOne(tenantId, id);
     if (session.status !== 'OPEN') {
       throw new UnprocessableEntityException('Esta sesión ya está cerrada');
@@ -150,8 +178,11 @@ export class PosSessionsService {
           ? await this.cashSessions.closeForPos(tx, tenantId, {
               sessionId: session.cashSessionId,
               userId,
+              count: dto.count,
               declared: dto.closingCash,
               note: dto.notes,
+              keep: dto.keep,
+              depositAccountId: dto.depositAccountId,
             })
           : null;
         const counted =
