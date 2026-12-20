@@ -2,12 +2,14 @@ import { Global, Module } from '@nestjs/common';
 import { CASH_SESSIONS } from '../../common/contracts/cash-sessions.contract';
 import { TREASURY_LEDGER } from '../../common/contracts/treasury-ledger.contract';
 import { TenantsModule } from '../../tenants/tenants.module';
+import { CashDepositsRepository } from './repositories/cash-deposits.repository';
 import { CashSessionsRepository } from './repositories/cash-sessions.repository';
 import { ExchangeRatesRepository } from './repositories/exchange-rates.repository';
 import { FinancialAccountsRepository } from './repositories/financial-accounts.repository';
 import { TreasuryMovementsRepository } from './repositories/treasury-movements.repository';
 import { TreasurySettingsRepository } from './repositories/treasury-settings.repository';
 import { TreasurySourcesRepository } from './repositories/treasury-sources.repository';
+import { CashDepositsService } from './services/cash-deposits.service';
 import { CashSessionsService } from './services/cash-sessions.service';
 import { FinancialAccountsService } from './services/financial-accounts.service';
 import { TreasuryLedgerService } from './services/treasury-ledger.service';
@@ -25,6 +27,8 @@ import { TreasuryLedgerService } from './services/treasury-ledger.service';
     ExchangeRatesRepository,
     TreasuryLedgerService,
     FinancialAccountsService,
+    CashDepositsRepository,
+    CashDepositsService,
     CashSessionsService,
     { provide: TREASURY_LEDGER, useExisting: TreasuryLedgerService },
     { provide: CASH_SESSIONS, useExisting: CashSessionsService },

@@ -173,6 +173,7 @@ model Tenant {
   treasurySettings           TreasurySettings?
   cashSessions               CashSession[]
   cashOutflows               CashOutflow[]
+  cashDeposits               CashDeposit[]
 
   @@map("tenants")
 }

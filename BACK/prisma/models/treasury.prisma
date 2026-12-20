@@ -28,6 +28,8 @@ enum TreasurySource {
   CASH_OUTFLOW
   /// Fondo que entra a una caja al abrirla desde fuera de Tesorería (ej. aporte del dueño).
   CASH_FUND
+  /// Efectivo que sale de una caja al cerrarla y entra a otra cuenta cuando Tesorería lo confirma.
+  CASH_DEPOSIT
 }
 
 enum CashSessionStatus {
@@ -47,6 +49,12 @@ enum CashOutflowMode {
 enum CashOutflowKind {
   WITHDRAWAL
   EXPENSE
+}
+
+enum CashDepositStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
 }
 
 enum CashOutflowStatus {
@@ -78,6 +86,8 @@ model FinancialAccount {
   defaults     FinancialAccountDefault[]
   cashSessions CashSession[]
   cashOutflows CashOutflow[]
+  depositsOut  CashDeposit[]             @relation("CashDepositFrom")
+  depositsIn   CashDeposit[]             @relation("CashDepositTo")
 
   @@unique([tenantId, branchId, name])
   @@index([tenantId, isActive])
@@ -177,34 +187,34 @@ model TreasurySettings {
 /// Apertura y cierre de una caja (cuenta de efectivo). Lo esperado sale del
 /// saldo de la cuenta: todo lo que entra o sale de ella cuenta.
 model CashSession {
-  id              String            @id @default(uuid())
-  tenantId        String            @map("tenant_id")
-  accountId       String            @map("account_id")
-  status          CashSessionStatus @default(OPEN)
+  id               String            @id @default(uuid())
+  tenantId         String            @map("tenant_id")
+  accountId        String            @map("account_id")
+  status           CashSessionStatus @default(OPEN)
   /// La abrió el POS: se cierra desde ahí.
-  openedFromPos   Boolean           @default(false) @map("opened_from_pos")
-  openedById      String            @map("opened_by_id")
-  openedAt        DateTime          @default(now()) @map("opened_at")
-  openingExpected Decimal           @map("opening_expected") @db.Decimal(23, 8)
-  openingDeclared Decimal           @map("opening_declared") @db.Decimal(23, 8)
-  openingNote     String?           @map("opening_note")
+  openedFromPos    Boolean           @default(false) @map("opened_from_pos")
+  openedById       String            @map("opened_by_id")
+  openedAt         DateTime          @default(now()) @map("opened_at")
+  openingExpected  Decimal           @map("opening_expected") @db.Decimal(23, 8)
+  openingDeclared  Decimal           @map("opening_declared") @db.Decimal(23, 8)
+  openingNote      String?           @map("opening_note")
   /// Arqueo de apertura: [{ kind, value, quantity }].
-  openingCount    Json?             @map("opening_count")
+  openingCount     Json?             @map("opening_count")
   /// Fondo agregado al abrir, desde otra cuenta o de otro origen.
-  fundAmount      Decimal?          @map("fund_amount") @db.Decimal(23, 8)
-  fundAccountId   String?           @map("fund_account_id")
-  fundOrigin      String?           @map("fund_origin")
-  closedById      String?           @map("closed_by_id")
-  closedAt        DateTime?         @map("closed_at")
-  closingExpected Decimal?          @map("closing_expected") @db.Decimal(23, 8)
-  closingDeclared Decimal?          @map("closing_declared") @db.Decimal(23, 8)
-  difference      Decimal?          @db.Decimal(23, 8)
-  closingNote     String?           @map("closing_note")
-  closingCount    Json?             @map("closing_count")
+  fundAmount       Decimal?          @map("fund_amount") @db.Decimal(23, 8)
+  fundAccountId    String?           @map("fund_account_id")
+  fundOrigin       String?           @map("fund_origin")
+  closedById       String?           @map("closed_by_id")
+  closedAt         DateTime?         @map("closed_at")
+  closingExpected  Decimal?          @map("closing_expected") @db.Decimal(23, 8)
+  closingDeclared  Decimal?          @map("closing_declared") @db.Decimal(23, 8)
+  difference       Decimal?          @db.Decimal(23, 8)
+  closingNote      String?           @map("closing_note")
+  closingCount     Json?             @map("closing_count")
   /// Lo que queda en la caja para la próxima apertura; el resto se deposita.
-  keptAmount      Decimal?          @map("kept_amount") @db.Decimal(23, 8)
-  depositAccountId String?          @map("deposit_account_id")
-  depositAmount   Decimal?          @map("deposit_amount") @db.Decimal(23, 8)
+  keptAmount       Decimal?          @map("kept_amount") @db.Decimal(23, 8)
+  depositAccountId String?           @map("deposit_account_id")
+  depositAmount    Decimal?          @map("deposit_amount") @db.Decimal(23, 8)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -213,6 +223,7 @@ model CashSession {
   account   FinancialAccount   @relation(fields: [accountId], references: [id])
   movements TreasuryMovement[]
   outflows  CashOutflow[]
+  deposit   CashDeposit?
 
   @@index([tenantId, status])
   @@index([accountId, openedAt])
@@ -243,4 +254,39 @@ model CashOutflow {
   @@index([tenantId, status])
   @@index([sessionId])
   @@map("cash_outflows")
+}
+
+/// Efectivo que un cajero manda a otra cuenta al cerrar la caja: sale de la caja
+/// al cerrar y entra a la cuenta recién cuando alguien de Tesorería confirma que llegó.
+model CashDeposit {
+  id               String            @id @default(uuid())
+  tenantId         String            @map("tenant_id")
+  sessionId        String            @unique @map("session_id")
+  fromAccountId    String            @map("from_account_id")
+  toAccountId      String            @map("to_account_id")
+  amount           Decimal           @db.Decimal(23, 8)
+  status           CashDepositStatus @default(PENDING)
+  sentById         String            @map("sent_by_id")
+  sentAt           DateTime          @default(now()) @map("sent_at")
+  receivedAmount   Decimal?          @map("received_amount") @db.Decimal(23, 8)
+  /// Recibido menos enviado: negativo si llegó menos.
+  difference       Decimal?          @db.Decimal(23, 8)
+  decidedById      String?           @map("decided_by_id")
+  decidedAt        DateTime?         @map("decided_at")
+  decisionNote     String?           @map("decision_note")
+  outMovementId    String?           @unique @map("out_movement_id")
+  inMovementId     String?           @unique @map("in_movement_id")
+  returnMovementId String?           @unique @map("return_movement_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id])
+  session     CashSession      @relation(fields: [sessionId], references: [id])
+  fromAccount FinancialAccount @relation("CashDepositFrom", fields: [fromAccountId], references: [id])
+  toAccount   FinancialAccount @relation("CashDepositTo", fields: [toAccountId], references: [id])
+
+  @@index([tenantId, status])
+  @@index([toAccountId, status])
+  @@map("cash_deposits")
 }

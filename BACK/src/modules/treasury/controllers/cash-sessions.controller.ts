@@ -18,13 +18,17 @@ import {
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
 import {
+  CashDepositsQueryDto,
   CashOutflowDto,
+  ConfirmCashDepositDto,
+  RejectCashDepositDto,
   CashSessionsQueryDto,
   CloseCashSessionDto,
   DecideCashOutflowDto,
   OpenCashSessionDto,
   UpdateCashSettingsDto,
 } from '../dto/cash-sessions.dto';
+import { CashDepositsService } from '../services/cash-deposits.service';
 import { CashSessionsService } from '../services/cash-sessions.service';
 
 const actor = (user: JwtPayload) => ({
@@ -37,7 +41,10 @@ const actor = (user: JwtPayload) => ({
 @RequiredModule('treasury')
 @Controller('treasury/cash')
 export class CashSessionsController {
-  constructor(private readonly cash: CashSessionsService) {}
+  constructor(
+    private readonly cash: CashSessionsService,
+    private readonly deposits: CashDepositsService,
+  ) {}
 
   @Get('settings')
   @AnyPermission('treasury:read', 'treasury:cash:operate')
@@ -183,5 +190,43 @@ export class CashSessionsController {
     @Body() dto: DecideCashOutflowDto,
   ) {
     return this.cash.decideOutflow(tenantId, actor(user), id, false, dto.note);
+  }
+
+  @Get('deposits')
+  @AnyPermission('treasury:read', 'treasury:move')
+  @ApiOperation({ summary: 'Depósitos de cierre de caja, por estado' })
+  depositList(
+    @CurrentTenant() tenantId: string,
+    @Query() query: CashDepositsQueryDto,
+  ) {
+    return this.deposits.list(tenantId, query.status);
+  }
+
+  @Post('deposits/:id/confirm')
+  @Permissions('treasury:move')
+  @ApiOperation({
+    summary: 'Confirmar que llegó un depósito: entra a la cuenta de destino',
+  })
+  confirmDeposit(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConfirmCashDepositDto,
+  ) {
+    return this.deposits.confirm(tenantId, actor(user), id, dto);
+  }
+
+  @Post('deposits/:id/reject')
+  @Permissions('treasury:move')
+  @ApiOperation({
+    summary: 'Rechazar un depósito: el efectivo vuelve a la caja',
+  })
+  rejectDeposit(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RejectCashDepositDto,
+  ) {
+    return this.deposits.reject(tenantId, actor(user), id, dto.note);
   }
 }

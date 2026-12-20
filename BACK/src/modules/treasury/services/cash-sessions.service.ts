@@ -40,6 +40,7 @@ import { treasuryManifest } from '../module.manifest';
 import { CashSessionsRepository } from '../repositories/cash-sessions.repository';
 import { TreasurySettingsRepository } from '../repositories/treasury-settings.repository';
 import { TreasurySourcesRepository } from '../repositories/treasury-sources.repository';
+import { CashDepositsService } from './cash-deposits.service';
 import { FinancialAccountsService } from './financial-accounts.service';
 import { TreasuryLedgerService } from './treasury-ledger.service';
 
@@ -67,6 +68,7 @@ export class CashSessionsService implements CashSessions {
     private readonly sources: TreasurySourcesRepository,
     private readonly ledger: TreasuryLedgerService,
     private readonly accounts: FinancialAccountsService,
+    private readonly deposits: CashDepositsService,
     private readonly modules: TenantModulesCache,
     private readonly eventEmitter: EventBus,
   ) {}
@@ -571,13 +573,15 @@ export class CashSessionsService implements CashSessions {
     }
     const deposit = declared.minus(keep);
     const depositTo = deposit.gt(0) ? input.depositAccountId : null;
+    let depositName = '';
     if (deposit.gt(0)) {
       if (!depositTo) {
         throw new UnprocessableEntityException(
           'Elegí la cuenta a la que va el efectivo que no queda en la caja',
         );
       }
-      await this.assertCounterpart(tenantId, account, depositTo);
+      depositName = (await this.assertCounterpart(tenantId, account, depositTo))
+        .name;
     }
     if (!gap.isZero()) {
       await this.countDifference(tx, tenantId, {
@@ -603,13 +607,13 @@ export class CashSessionsService implements CashSessions {
     });
     // Después de cerrar la sesión, así el depósito no cuenta como salida de ella.
     if (depositTo) {
-      await this.accounts.transferIn(tx, tenantId, input.actor.id, {
-        fromAccountId: account.id,
+      await this.deposits.send(tx, tenantId, {
+        sessionId: session.id,
+        till: account,
         toAccountId: depositTo,
-        amount: deposit.toNumber(),
-        transferId: randomUUID(),
-        date: startOfBusinessDay(new Date()),
-        description: `Depósito al cerrar ${account.name}`,
+        toAccountName: depositName,
+        amount: deposit,
+        userId: input.actor.id,
       });
     }
     return { expected, difference: gap };
@@ -712,11 +716,13 @@ export class CashSessionsService implements CashSessions {
       till.id,
       till.currency,
     );
-    if (!options.some((a) => a.id === accountId)) {
+    const found = options.find((a) => a.id === accountId);
+    if (!found) {
       throw new UnprocessableEntityException(
         `La cuenta tiene que estar activa, ser otra y estar en ${till.currency}`,
       );
     }
+    return found;
   }
 
   private auditOpening(
@@ -884,6 +890,16 @@ export class CashSessionsService implements CashSessions {
       closingCount: s.closingCount,
       keptAmount: s.keptAmount?.toString() ?? null,
       depositAmount: s.depositAmount?.toString() ?? null,
+      deposit: s.deposit
+        ? {
+            id: s.deposit.id,
+            status: s.deposit.status,
+            receivedAmount: s.deposit.receivedAmount?.toString() ?? null,
+            difference: s.deposit.difference?.toString() ?? null,
+            decidedAt: s.deposit.decidedAt,
+            decisionNote: s.deposit.decisionNote,
+          }
+        : null,
     };
   }
 

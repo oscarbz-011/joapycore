@@ -19,6 +19,16 @@ const sessionInclude = {
       balance: true,
     },
   },
+  deposit: {
+    select: {
+      id: true,
+      status: true,
+      receivedAmount: true,
+      difference: true,
+      decidedAt: true,
+      decisionNote: true,
+    },
+  },
 } satisfies Prisma.CashSessionInclude;
 
 const outflowInclude = {

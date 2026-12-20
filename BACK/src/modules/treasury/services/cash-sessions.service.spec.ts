@@ -182,6 +182,7 @@ describe('CashSessionsService', () => {
       transferIn: jest.fn().mockResolvedValue({}),
       rateFor: jest.fn().mockResolvedValue(dec(1)),
     };
+    const deposits = { send: jest.fn().mockResolvedValue({ id: 'dep-1' }) };
     const modules = {
       isActive: jest.fn().mockResolvedValue(opts.moduleActive ?? true),
     };
@@ -193,10 +194,11 @@ describe('CashSessionsService', () => {
       sources as never,
       ledger as never,
       accounts as never,
+      deposits as never,
       modules as never,
       events as never,
     );
-    return { service, sessions, ledger, accounts, events, tx };
+    return { service, sessions, ledger, accounts, deposits, events, tx };
   };
 
   describe('abrir la caja', () => {
@@ -731,8 +733,8 @@ describe('CashSessionsService', () => {
       );
     });
 
-    it('deposits what does not stay in the till after closing', async () => {
-      const { service, sessions, accounts } = setup();
+    it('sends what does not stay in the till as a deposit to confirm, after closing', async () => {
+      const { service, sessions, accounts, deposits } = setup();
       await service.close('t-1', cashier, 'cs-1', {
         count: pyg(500000),
         keep: 100000,
@@ -749,18 +751,21 @@ describe('CashSessionsService', () => {
           closingCount: [{ kind: 'BILL', value: '100000', quantity: 5 }],
         }),
       );
-      expect(accounts.transferIn).toHaveBeenCalledWith(
+      expect(deposits.send).toHaveBeenCalledWith(
         expect.anything(),
         't-1',
-        'u-1',
         expect.objectContaining({
-          fromAccountId: 'acc-1',
+          sessionId: 'cs-1',
+          till: expect.objectContaining({ id: 'acc-1' }),
           toAccountId: 'vault',
-          amount: 400000,
+          toAccountName: 'Caja fuerte',
+          amount: dec(400000),
+          userId: 'u-1',
         }),
       );
+      expect(accounts.transferIn).not.toHaveBeenCalled();
       expect(sessions.close.mock.invocationCallOrder[0]).toBeLessThan(
-        accounts.transferIn.mock.invocationCallOrder[0],
+        deposits.send.mock.invocationCallOrder[0],
       );
     });
 
@@ -775,7 +780,7 @@ describe('CashSessionsService', () => {
     });
 
     it('leaves everything in the till when nothing is said', async () => {
-      const { service, sessions, accounts } = setup();
+      const { service, sessions, deposits } = setup();
       await service.close('t-1', cashier, 'cs-1', { count: pyg(500000) });
       expect(sessions.close).toHaveBeenCalledWith(
         expect.anything(),
@@ -787,7 +792,7 @@ describe('CashSessionsService', () => {
           depositAmount: null,
         }),
       );
-      expect(accounts.transferIn).not.toHaveBeenCalled();
+      expect(deposits.send).not.toHaveBeenCalled();
     });
 
     it('takes only the total in currencies without denominations', async () => {

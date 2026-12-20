@@ -1,7 +1,8 @@
 /**
  * Integración contra PostgreSQL real de las cajas de Tesorería: el efectivo
  * solo entra en la caja abierta de quien cobra, dos usuarios no abren la misma
- * caja, el cierre cuenta todo lo cobrado antes (también en paralelo) y una
+ * caja, el cierre cuenta todo lo cobrado antes (también en paralelo), lo que se
+ * deposita al cerrar entra a la cuenta recién cuando otro lo confirma y una
  * empresa no ve las cajas de otra.
  *
  * Correr con: pnpm test:int
@@ -10,12 +11,14 @@ import 'dotenv/config';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { LedgerEntry } from '../src/common/contracts/treasury-ledger.contract';
+import { CashDepositsRepository } from '../src/modules/treasury/repositories/cash-deposits.repository';
 import { CashSessionsRepository } from '../src/modules/treasury/repositories/cash-sessions.repository';
 import { ExchangeRatesRepository } from '../src/modules/treasury/repositories/exchange-rates.repository';
 import { FinancialAccountsRepository } from '../src/modules/treasury/repositories/financial-accounts.repository';
 import { TreasuryMovementsRepository } from '../src/modules/treasury/repositories/treasury-movements.repository';
 import { TreasurySettingsRepository } from '../src/modules/treasury/repositories/treasury-settings.repository';
 import { TreasurySourcesRepository } from '../src/modules/treasury/repositories/treasury-sources.repository';
+import { CashDepositsService } from '../src/modules/treasury/services/cash-deposits.service';
 import { CashSessionsService } from '../src/modules/treasury/services/cash-sessions.service';
 import { FinancialAccountsService } from '../src/modules/treasury/services/financial-accounts.service';
 import { TreasuryLedgerService } from '../src/modules/treasury/services/treasury-ledger.service';
@@ -49,6 +52,14 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     ledger,
     events as never,
   );
+  const deposits = new CashDepositsService(
+    prisma,
+    new CashDepositsRepository(prisma),
+    sources,
+    ledger,
+    accounts,
+    events as never,
+  );
   const cash = new CashSessionsService(
     prisma,
     sessionsRepo,
@@ -56,6 +67,7 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     sources,
     ledger,
     accounts,
+    deposits,
     modules,
     events as never,
   );
@@ -159,6 +171,7 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
   afterAll(async () => {
     const where = { tenantId: { in: [tenantA, tenantB] } };
     await prisma.cashOutflow.deleteMany({ where });
+    await prisma.cashDeposit.deleteMany({ where });
     await prisma.treasuryMovement.deleteMany({ where });
     await prisma.cashSession.deleteMany({ where });
     await prisma.financialAccountDefault.deleteMany({ where });
@@ -281,11 +294,68 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
       { kind: 'BILL', value: '100000', quantity: 6 },
     ]);
     expect(await balanceOf(caja01)).toBe(100_000);
-    expect(await balanceOf(vault)).toBe(4_700_000);
+    // Sale de la caja pero no entra a la bóveda hasta que alguien lo confirme.
+    expect(await balanceOf(vault)).toBe(4_200_000);
     const detail = await asA(() => cash.detail(tenantA, ana, till?.id ?? ''));
     expect(detail.totalOut).toBe('100000');
     expect(detail.depositAccount?.name).toBe('Bóveda');
     await expect(collect(ana.id, 1_000)).rejects.toThrow('Abrí tu caja');
+  });
+
+  it('puts the deposit in the vault only when someone else confirms what arrived, once', async () => {
+    const [pending] = await asA(() => deposits.list(tenantA, 'PENDING'));
+    expect(pending.amount).toBe('500000');
+    await expect(
+      asA(() => deposits.confirm(tenantA, ana, pending.id, {})),
+    ).rejects.toThrow('Otra persona');
+    await expect(
+      asB(() => deposits.confirm(tenantB, supervisor, pending.id, {})),
+    ).rejects.toThrow('no encontrado');
+
+    const tries = await Promise.allSettled(
+      Array.from({ length: 3 }, () =>
+        asA(() =>
+          deposits.confirm(tenantA, supervisor, pending.id, {
+            receivedAmount: 490_000,
+            note: 'Faltó un billete de 10.000',
+          }),
+        ),
+      ),
+    );
+    expect(tries.filter((t) => t.status === 'fulfilled')).toHaveLength(1);
+    expect(await balanceOf(vault)).toBe(4_690_000);
+    const [confirmed] = await asA(() => deposits.list(tenantA, 'CONFIRMED'));
+    expect(confirmed.difference).toBe('-10000');
+    const detail = await asA(() =>
+      cash.detail(tenantA, ana, confirmed.sessionId),
+    );
+    expect(detail.deposit?.status).toBe('CONFIRMED');
+  });
+
+  it('returns a rejected deposit to the till it left', async () => {
+    const caja05 = (await createCash('Caja 05')).id;
+    const opened = await asA(() =>
+      cash.open(tenantA, supervisor.id, {
+        accountId: caja05,
+        ...fromVault(300_000),
+      }),
+    );
+    await asA(() =>
+      cash.close(tenantA, supervisor, opened.id, {
+        count: pyg(300_000),
+        keep: 0,
+        depositAccountId: vault,
+      }),
+    );
+    expect(await balanceOf(caja05)).toBe(0);
+    const [pending] = await asA(() => deposits.list(tenantA, 'PENDING'));
+    await asA(() =>
+      deposits.reject(tenantA, ana, pending.id, 'No llegó a la bóveda'),
+    );
+    expect(await balanceOf(caja05)).toBe(300_000);
+    await expect(
+      asA(() => deposits.confirm(tenantA, ana, pending.id, {})),
+    ).rejects.toThrow('ya se resolvió');
   });
 
   it('keeps the till of one company out of reach of another', async () => {

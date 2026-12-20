@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  CashDepositStatus,
   CashOutflowKind,
   CashOutflowMode,
   CashSessionStatus,
@@ -125,4 +126,36 @@ export class UpdateCashSettingsDto {
   @IsOptional()
   @IsEnum(CashOutflowMode)
   cashOutflowMode?: CashOutflowMode;
+}
+
+export class ConfirmCashDepositDto {
+  @ApiPropertyOptional({
+    description: 'Lo que llegó; sin dato, lo que se envió',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 8 })
+  @Min(0)
+  receivedAmount?: number;
+
+  @ApiPropertyOptional({ description: 'Obligatorio si llegó otro monto' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class RejectCashDepositDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  note: string;
+}
+
+export class CashDepositsQueryDto {
+  @ApiPropertyOptional({ enum: CashDepositStatus })
+  @IsOptional()
+  @IsEnum(CashDepositStatus)
+  status?: CashDepositStatus;
 }
