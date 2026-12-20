@@ -15,6 +15,7 @@ import { roundIn } from '../currencies';
 import { CashDepositsRepository } from '../repositories/cash-deposits.repository';
 import { TreasurySourcesRepository } from '../repositories/treasury-sources.repository';
 import { FinancialAccountsService } from './financial-accounts.service';
+import type { Person } from './cash-sessions.service';
 import { TreasuryLedgerService } from './treasury-ledger.service';
 
 interface Actor {
@@ -278,10 +279,4 @@ export class CashDepositsService {
     );
     return new Map<string, Person>(rows.map((p) => [p.id, p]));
   }
-}
-
-interface Person {
-  id: string;
-  firstName: string;
-  lastName: string;
 }
