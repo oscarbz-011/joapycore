@@ -1,7 +1,8 @@
 import { apiClient } from './client';
 
+// Las empresas guardadas antes de usar texto traen el código como número.
 export interface ActividadEconomica {
-  codigo: number;
+  codigo: string | number;
   descripcion: string;
 }
 
@@ -98,30 +99,30 @@ export interface ModuleCatalog {
 
 export interface UpdateTenantPayload {
   name?: string;
-  razonSocial?: string;
-  nombreFantasia?: string;
-  ruc?: string;
-  address?: string;
-  numeroCasa?: string;
-  postalCode?: string;
-  city?: string;
-  department?: string;
+  razonSocial?: string | null;
+  nombreFantasia?: string | null;
+  ruc?: string | null;
+  address?: string | null;
+  numeroCasa?: string | null;
+  postalCode?: string | null;
+  city?: string | null;
+  department?: string | null;
   country?: string;
-  phone?: string;
-  email?: string;
+  phone?: string | null;
+  email?: string | null;
   logoFileId?: string | null;
   employeeCount?: 'RANGE_1_5' | 'RANGE_6_20' | 'RANGE_21_50' | 'RANGE_51_200' | 'RANGE_201';
   currency?: string;
   // SIFEN — datos fiscales
-  tipoContribuyente?: number;
-  tipoRegimen?: number;
-  actividadesEconomicas?: ActividadEconomica[];
-  departamentoCodigo?: number;
-  departamentoDesc?: string;
-  distritoCodigo?: number;
-  distritoDesc?: string;
-  ciudadCodigo?: number;
-  ciudadDesc?: string;
+  tipoContribuyente?: number | null;
+  tipoRegimen?: number | null;
+  actividadesEconomicas?: { codigo: string; descripcion: string }[];
+  departamentoCodigo?: number | null;
+  departamentoDesc?: string | null;
+  distritoCodigo?: number | null;
+  distritoDesc?: string | null;
+  ciudadCodigo?: number | null;
+  ciudadDesc?: string | null;
 }
 
 export interface BranchResponse {

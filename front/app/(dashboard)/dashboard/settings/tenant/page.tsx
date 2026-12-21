@@ -1,707 +1,570 @@
 'use client';
 
-import { apiErrorMessage } from '@/lib/api/api-error';
-
-import { useState, useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Plus, Trash2 } from 'lucide-react';
-import {
-  tenantsApi,
-  type TenantResponse,
-  type UpdateTenantPayload,
-  type ActividadEconomica,
-} from '../../../../../lib/api/tenants';
-import { filesApi } from '../../../../../lib/api/files';
-import { useAuth } from '../../../../../lib/auth-context';
+import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
-
-// ── Logo de la empresa ────────────────────────────────────────────────────────
-// El endpoint de descarga va autenticado por Bearer token, así que no se puede
-// usar <img src> directo al archivo — se baja el blob y se arma un object URL
-// (mismo criterio que front/lib/blob-file.ts para descargas).
-function LogoUploader({ tenant, canEdit }: { tenant: TenantResponse; canEdit: boolean }) {
-  const queryClient = useQueryClient();
-  const inputRef = useRef<HTMLInputElement>(null);
-  // Vista previa del último archivo descargado; vale solo si es el logo
-  // vigente. Mientras no coincide, se está descargando.
-  const [preview, setPreview] = useState<{ fileId: string; url: string | null } | null>(null);
-  const logoFileId = tenant.logoFileId;
-  const previewUrl = logoFileId && preview?.fileId === logoFileId ? preview.url : null;
-  const loadingPreview = !!logoFileId && preview?.fileId !== logoFileId;
-
-  useEffect(() => {
-    if (!logoFileId) return;
-    let objectUrl: string | null = null;
-    let cancelled = false;
-    filesApi
-      .downloadBlob(logoFileId)
-      .then((blob) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setPreview({ fileId: logoFileId, url: objectUrl });
-      })
-      .catch(() => {
-        if (!cancelled) setPreview({ fileId: logoFileId, url: null });
-      });
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [logoFileId]);
-
-  const uploadMutation = useMutation({
-    mutationFn: async (file: File) => {
-      const record = await filesApi.upload(file, {
-        module: 'tenants', entityType: 'tenant', entityId: tenant.id,
-      });
-      return tenantsApi.updateMe({ logoFileId: record.id });
-    },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['tenant'] }),
-  });
-
-  const removeMutation = useMutation({
-    mutationFn: () => tenantsApi.updateMe({ logoFileId: null }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['tenant'] }),
-  });
-
-  return (
-    <div>
-      <label className="block text-sm font-medium text-muted-foreground mb-1">Logo de la empresa</label>
-      <div className="flex items-center gap-4">
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/20">
-          {loadingPreview ? (
-            <span className="text-[11px] text-muted-foreground/60">...</span>
-          ) : previewUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewUrl} alt="Logo de la empresa" className="h-full w-full object-contain" />
-          ) : (
-            <Building2 size={20} className="text-muted-foreground/40" />
-          )}
-        </div>
-        {canEdit && (
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              disabled={uploadMutation.isPending}
-              className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted/20 disabled:opacity-50"
-            >
-              {uploadMutation.isPending ? 'Subiendo...' : previewUrl ? 'Cambiar' : 'Subir logo'}
-            </button>
-            {previewUrl && (
-              <button
-                type="button"
-                onClick={() => removeMutation.mutate()}
-                disabled={removeMutation.isPending}
-                className="text-sm font-medium text-destructive hover:text-destructive/80 disabled:opacity-50"
-              >
-                Quitar
-              </button>
-            )}
-            <input
-              ref={inputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/svg+xml,image/webp"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) uploadMutation.mutate(file);
-                e.target.value = '';
-              }}
-            />
-          </div>
-        )}
-      </div>
-      {uploadMutation.isError && (
-        <p className="mt-1.5 text-xs text-destructive">No se pudo subir el logo. Intentá de nuevo.</p>
-      )}
-    </div>
-  );
-}
+import { CompanyLogo } from '@/components/settings/company/company-logo';
+import { EconomicActivities } from '@/components/settings/company/economic-activities';
+import { apiErrorMessage } from '@/lib/api/api-error';
+import { tenantsApi, type TenantResponse } from '@/lib/api/tenants';
+import { useAuth } from '@/lib/auth-context';
+import {
+  activitiesFromTenant,
+  companyProblems,
+  formFromTenant,
+  isDirty,
+  onlyDigits,
+  problemCount,
+  savedRucWarning,
+  toPayload,
+  type ActivityRow,
+  type CompanyForm,
+} from '@/lib/company-profile';
 
 const EMPLOYEE_RANGES = [
-  { value: 'RANGE_1_5',    label: '1 – 5' },
-  { value: 'RANGE_6_20',   label: '6 – 20' },
-  { value: 'RANGE_21_50',  label: '21 – 50' },
-  { value: 'RANGE_51_200', label: '51 – 200' },
-  { value: 'RANGE_201',    label: '201+' },
+  { value: 'RANGE_1_5', label: '1 a 5 empleados' },
+  { value: 'RANGE_6_20', label: '6 a 20 empleados' },
+  { value: 'RANGE_21_50', label: '21 a 50 empleados' },
+  { value: 'RANGE_51_200', label: '51 a 200 empleados' },
+  { value: 'RANGE_201', label: 'Más de 200 empleados' },
 ] as const;
 
 const CURRENCIES = [
   { value: 'PYG', label: 'PYG – Guaraní' },
   { value: 'USD', label: 'USD – Dólar' },
   { value: 'BRL', label: 'BRL – Real' },
-  { value: 'ARS', label: 'ARS – Peso Argentino' },
+  { value: 'ARS', label: 'ARS – Peso argentino' },
   { value: 'EUR', label: 'EUR – Euro' },
 ];
 
 const TIPOS_CONTRIBUYENTE = [
-  { value: '', label: 'Seleccionar...' },
-  { value: '1', label: '1 – Persona Física' },
-  { value: '2', label: '2 – Persona Jurídica' },
+  { value: '1', label: 'Persona física' },
+  { value: '2', label: 'Persona jurídica' },
 ];
 
 const TIPOS_REGIMEN = [
-  { value: '', label: 'Seleccionar...' },
-  { value: '8', label: '8 – IVA General' },
-  { value: '1', label: '1 – Simplificado' },
+  { value: '8', label: 'IVA General' },
+  { value: '1', label: 'Simplificado' },
 ];
 
-const inputClass =
-  'w-full rounded-lg border border-border bg-card text-foreground px-3 py-2 text-sm outline-none transition focus:border-ring focus:ring-1 focus:ring-ring/30 disabled:bg-muted/20 disabled:text-muted-foreground/60 disabled:cursor-not-allowed';
-
-type FormState = {
-  name: string;
-  razonSocial: string;
-  nombreFantasia: string;
-  ruc: string;
-  email: string;
-  phone: string;
-  address: string;
-  numeroCasa: string;
-  postalCode: string;
-  city: string;
-  department: string;
-  country: string;
-  employeeCount: string;
-  currency: string;
-  // SIFEN
-  tipoContribuyente: string;
-  tipoRegimen: string;
-  departamentoCodigo: string;
-  departamentoDesc: string;
-  distritoCodigo: string;
-  distritoDesc: string;
-  ciudadCodigo: string;
-  ciudadDesc: string;
-};
-
-function fromTenant(t: Awaited<ReturnType<typeof tenantsApi.getMe>>): FormState {
-  return {
-    name:              t.name ?? '',
-    razonSocial:       t.razonSocial ?? '',
-    nombreFantasia:    t.nombreFantasia ?? '',
-    ruc:               t.ruc ?? '',
-    email:             t.email ?? '',
-    phone:             t.phone ?? '',
-    address:           t.address ?? '',
-    numeroCasa:        t.numeroCasa ?? '',
-    postalCode:        t.postalCode ?? '',
-    city:              t.city ?? '',
-    department:        t.department ?? '',
-    country:           t.country ?? 'Paraguay',
-    employeeCount:     t.employeeCount ?? 'RANGE_1_5',
-    currency:          t.currency ?? 'PYG',
-    tipoContribuyente: t.tipoContribuyente?.toString() ?? '',
-    tipoRegimen:       t.tipoRegimen?.toString() ?? '',
-    departamentoCodigo: t.departamentoCodigo?.toString() ?? '',
-    departamentoDesc:   t.departamentoDesc ?? '',
-    distritoCodigo:     t.distritoCodigo?.toString() ?? '',
-    distritoDesc:       t.distritoDesc ?? '',
-    ciudadCodigo:       t.ciudadCodigo?.toString() ?? '',
-    ciudadDesc:         t.ciudadDesc ?? '',
-  };
+interface Saved {
+  tenant: TenantResponse;
+  form: CompanyForm;
+  activities: ActivityRow[];
 }
 
-function blankActividad(): ActividadEconomica {
-  return { codigo: 0, descripcion: '' };
+function snapshot(tenant: TenantResponse): Saved {
+  return { tenant, form: formFromTenant(tenant), activities: activitiesFromTenant(tenant) };
 }
 
-export default function TenantPage() {
+export default function CompanyPage() {
   const queryClient = useQueryClient();
   const { jwtPayload } = useAuth();
   const canEdit = jwtPayload?.permissions.includes('tenants:update') ?? false;
 
-  const { data: tenant, isLoading } = useQuery({
+  const { data: tenant, isLoading, error, refetch } = useQuery({
     queryKey: ['tenant'],
     queryFn: tenantsApi.getMe,
   });
 
-  const [form, setForm] = useState<FormState>({
-    name: '', razonSocial: '', nombreFantasia: '', ruc: '', email: '', phone: '',
-    address: '', numeroCasa: '', postalCode: '', city: '', department: '',
-    country: 'Paraguay', employeeCount: 'RANGE_1_5', currency: 'PYG',
-    tipoContribuyente: '', tipoRegimen: '',
-    departamentoCodigo: '', departamentoDesc: '', distritoCodigo: '', distritoDesc: '',
-    ciudadCodigo: '', ciudadDesc: '',
-  });
+  if (isLoading) {
+    return <p className="p-6 text-sm text-muted-foreground">Cargando los datos de la empresa...</p>;
+  }
+  if (error || !tenant) {
+    return (
+      <div role="alert" className="mx-auto max-w-4xl space-y-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
+        <p className="text-sm text-destructive">{apiErrorMessage(error, 'No se pudieron cargar los datos de la empresa')}</p>
+        <Button variant="outline" size="sm" onClick={() => void refetch()}>
+          Reintentar
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <CompanyEditor
+      tenant={tenant}
+      canEdit={canEdit}
+      onSaved={() => queryClient.invalidateQueries({ queryKey: ['tenant'] })}
+    />
+  );
+}
 
-  const [actividades, setActividades] = useState<ActividadEconomica[]>([]);
-  const [success, setSuccess] = useState(false);
+function CompanyEditor({
+  tenant,
+  canEdit,
+  onSaved,
+}: {
+  tenant: TenantResponse;
+  canEdit: boolean;
+  onSaved: () => Promise<void>;
+}) {
+  const [saved, setSaved] = useState<Saved>(() => snapshot(tenant));
+  const [form, setForm] = useState(saved.form);
+  const [activities, setActivities] = useState(saved.activities);
+  const [attempted, setAttempted] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
   const [serverError, setServerError] = useState('');
 
-  // Copia los datos de la empresa a los campos editables cada vez que llegan
-  // (carga inicial o refetch después de guardar), durante el render.
-  const [syncedTenant, setSyncedTenant] = useState(tenant);
-  if (tenant && tenant !== syncedTenant) {
-    setSyncedTenant(tenant);
-    setForm(fromTenant(tenant));
-    setActividades(tenant.actividadesEconomicas ?? []);
+  // Al volver a leer la empresa (después de guardar o al subir el logo) se
+  // toman los valores del servidor.
+  if (tenant !== saved.tenant) {
+    const next = snapshot(tenant);
+    setSaved(next);
+    setForm(next.form);
+    setActivities(next.activities);
   }
 
-  const isDirty = tenant
-    ? JSON.stringify(form) !== JSON.stringify(fromTenant(tenant)) ||
-      JSON.stringify(actividades) !== JSON.stringify(tenant.actividadesEconomicas ?? [])
-    : false;
+  const dirty = isDirty(form, activities, saved);
+  const problems = companyProblems(form, activities, saved.form.ruc);
+  const pendingProblems = problemCount(problems);
+  const rucWarning = savedRucWarning(form, saved.form.ruc);
+  const show = (message: string | undefined) => (attempted ? message : undefined);
 
   const mutation = useMutation({
-    mutationFn: () => {
-      const payload: UpdateTenantPayload = {
-        name:              form.name || undefined,
-        razonSocial:       form.razonSocial || undefined,
-        nombreFantasia:    form.nombreFantasia || undefined,
-        ruc:               form.ruc || undefined,
-        email:             form.email || undefined,
-        phone:             form.phone || undefined,
-        address:           form.address || undefined,
-        numeroCasa:        form.numeroCasa || undefined,
-        postalCode:        form.postalCode || undefined,
-        city:              form.city || undefined,
-        department:        form.department || undefined,
-        country:           form.country || undefined,
-        employeeCount:     form.employeeCount as UpdateTenantPayload['employeeCount'],
-        currency:          form.currency || undefined,
-        tipoContribuyente: form.tipoContribuyente ? Number(form.tipoContribuyente) : undefined,
-        tipoRegimen:       form.tipoRegimen ? Number(form.tipoRegimen) : undefined,
-        departamentoCodigo: form.departamentoCodigo ? Number(form.departamentoCodigo) : undefined,
-        departamentoDesc:   form.departamentoDesc || undefined,
-        distritoCodigo:    form.distritoCodigo ? Number(form.distritoCodigo) : undefined,
-        distritoDesc:      form.distritoDesc || undefined,
-        ciudadCodigo:      form.ciudadCodigo ? Number(form.ciudadCodigo) : undefined,
-        ciudadDesc:        form.ciudadDesc || undefined,
-        actividadesEconomicas: actividades.filter((a) => a.codigo && a.descripcion),
-      };
-      return tenantsApi.updateMe(payload);
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['tenant'] });
-      setSuccess(true);
+    mutationFn: () => tenantsApi.updateMe(toPayload(form, activities)),
+    onSuccess: async () => {
+      setAttempted(false);
       setServerError('');
-      setTimeout(() => setSuccess(false), 2500);
+      await onSaved();
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 3000);
     },
-    onError: (err: Error) => {
-      setServerError(apiErrorMessage(err, 'Error al guardar'));
-    },
+    onError: (err: Error) => setServerError(apiErrorMessage(err, 'No se pudieron guardar los cambios')),
   });
 
-  const set = (field: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setForm((f) => ({ ...f, [field]: e.target.value }));
+  const change = (field: keyof CompanyForm) => (value: string) => {
+    setJustSaved(false);
+    setForm((current) => ({ ...current, [field]: value }));
+  };
 
-  const addActividad = () => setActividades((a) => [...a, blankActividad()]);
-  const removeActividad = (i: number) => setActividades((a) => a.filter((_, idx) => idx !== i));
-  const setActividad = (i: number, field: keyof ActividadEconomica, val: string) =>
-    setActividades((a) => a.map((item, idx) =>
-      idx === i ? { ...item, [field]: field === 'codigo' ? Number(val) : val } : item,
-    ));
+  const submit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setServerError('');
+    if (pendingProblems > 0) {
+      setAttempted(true);
+      const formElement = event.currentTarget;
+      requestAnimationFrame(() =>
+        formElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      );
+      return;
+    }
+    mutation.mutate();
+  };
 
-  if (isLoading) {
-    return <div className="p-6 text-sm text-muted-foreground">Cargando...</div>;
-  }
+  const discard = () => {
+    setForm(saved.form);
+    setActivities(saved.activities);
+    setAttempted(false);
+    setServerError('');
+  };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-foreground">Mi empresa</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Información legal, de contacto y datos fiscales de tu organización.
+    <div className="mx-auto max-w-4xl space-y-6">
+      <header className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-semibold text-foreground">Mi empresa</h1>
+          <Badge variant="outline">Plan {tenant.plan}</Badge>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Datos legales, de contacto y fiscales. Se usan en las facturas y en los demás documentos.
         </p>
-      </div>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          setServerError('');
-          mutation.mutate();
-        }}
-        className="space-y-6"
-      >
-        {/* ── Datos de la empresa ─────────────────────────────────────────── */}
-        <section className="rounded-xl border border-border bg-card p-6">
-          <h2 className="mb-4 text-sm font-semibold text-foreground">Datos de la empresa</h2>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Nombre comercial</label>
-                <input
-                  className={inputClass}
-                  value={form.name}
-                  onChange={set('name')}
-                  disabled={!canEdit}
-                  placeholder="Mi Empresa S.A."
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Razón social</label>
-                <input
-                  className={inputClass}
-                  value={form.razonSocial}
-                  onChange={set('razonSocial')}
-                  disabled={!canEdit}
-                  placeholder="Mi Empresa Sociedad Anónima"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Nombre de fantasía</label>
-                <input
-                  className={inputClass}
-                  value={form.nombreFantasia}
-                  onChange={set('nombreFantasia')}
-                  disabled={!canEdit}
-                  placeholder="Electro Sur"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">RUC</label>
-                <input
-                  className={inputClass}
-                  value={form.ruc}
-                  onChange={set('ruc')}
-                  disabled={!canEdit}
-                  placeholder="80012345-6"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Plan</label>
-              <input className={inputClass} value={tenant?.plan ?? ''} disabled readOnly />
-            </div>
-
-            {tenant && <LogoUploader tenant={tenant} canEdit={canEdit} />}
-          </div>
-        </section>
-
-        {/* ── Contacto y ubicación ────────────────────────────────────────── */}
-        <section className="rounded-xl border border-border bg-card p-6">
-          <h2 className="mb-4 text-sm font-semibold text-foreground">Contacto y ubicación</h2>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Email</label>
-                <input
-                  type="email"
-                  className={inputClass}
-                  value={form.email}
-                  onChange={set('email')}
-                  disabled={!canEdit}
-                  placeholder="contacto@empresa.com"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Teléfono</label>
-                <input
-                  className={inputClass}
-                  value={form.phone}
-                  onChange={set('phone')}
-                  disabled={!canEdit}
-                  placeholder="+595 21 000 0000"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div className="col-span-2">
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Dirección</label>
-                <input
-                  className={inputClass}
-                  value={form.address}
-                  onChange={set('address')}
-                  disabled={!canEdit}
-                  placeholder="Av. Mcal. López"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Número</label>
-                <input
-                  className={inputClass}
-                  value={form.numeroCasa}
-                  onChange={set('numeroCasa')}
-                  disabled={!canEdit}
-                  placeholder="123"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Ciudad</label>
-                <input
-                  className={inputClass}
-                  value={form.city}
-                  onChange={set('city')}
-                  disabled={!canEdit}
-                  placeholder="Asunción"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Departamento</label>
-                <input
-                  className={inputClass}
-                  value={form.department}
-                  onChange={set('department')}
-                  disabled={!canEdit}
-                  placeholder="Central"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Código postal</label>
-                <input
-                  className={inputClass}
-                  value={form.postalCode}
-                  onChange={set('postalCode')}
-                  disabled={!canEdit}
-                  placeholder="1001"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">País</label>
-                <input
-                  className={inputClass}
-                  value={form.country}
-                  onChange={set('country')}
-                  disabled={!canEdit}
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ── Configuración operacional ───────────────────────────────────── */}
-        <section className="rounded-xl border border-border bg-card p-6">
-          <h2 className="mb-4 text-sm font-semibold text-foreground">Configuración</h2>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Tamaño de empresa</label>
-              <Select value={form.employeeCount} onValueChange={(v) => v && setForm((f) => ({ ...f, employeeCount: v }))} disabled={!canEdit}>
-                <SelectTrigger className="w-full">
-                  <span className="flex-1 text-left text-sm truncate">{EMPLOYEE_RANGES.find((r) => r.value === form.employeeCount)?.label ?? form.employeeCount} empleados</span>
-                </SelectTrigger>
-                <SelectContent>
-                  {EMPLOYEE_RANGES.map((r) => (
-                    <SelectItem key={r.value} value={r.value}>{r.label} empleados</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Moneda base</label>
-              <Select value={form.currency} onValueChange={(v) => v !== null && setForm((f) => ({ ...f, currency: v }))} disabled={!canEdit}>
-                <SelectTrigger className="w-full">
-                  <span className="flex-1 text-left text-sm truncate">{CURRENCIES.find((c) => c.value === form.currency)?.label ?? form.currency}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  {CURRENCIES.map((c) => (
-                    <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </section>
-
-        {/* ── Facturación Electrónica (SIFEN) ────────────────────────────── */}
-        <section className="rounded-xl border border-border bg-card p-6">
-          <h2 className="mb-1 text-sm font-semibold text-foreground">Facturación Electrónica — SIFEN</h2>
-          <p className="mb-4 text-xs text-muted-foreground">
-            Datos requeridos para la emisión de documentos electrónicos ante la SET.
+        {!canEdit && (
+          <p className="text-sm text-muted-foreground">
+            Solo podés ver estos datos: para cambiarlos hace falta el permiso de editar la empresa.
           </p>
+        )}
+      </header>
 
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">
-                  Tipo de contribuyente
-                </label>
-                <Select value={form.tipoContribuyente || 'none'} onValueChange={(v) => v !== null && setForm((f) => ({ ...f, tipoContribuyente: v === 'none' ? '' : v }))} disabled={!canEdit}>
-                  <SelectTrigger className="w-full">
-                    <span className="flex-1 text-left text-sm truncate">{TIPOS_CONTRIBUYENTE.find((t) => t.value === form.tipoContribuyente)?.label ?? 'Seleccionar...'}</span>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIPOS_CONTRIBUYENTE.map((t) => (
-                      <SelectItem key={t.value || 'none'} value={t.value || 'none'}>{t.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">
-                  Tipo de régimen
-                </label>
-                <Select value={form.tipoRegimen || 'none'} onValueChange={(v) => v !== null && setForm((f) => ({ ...f, tipoRegimen: v === 'none' ? '' : v }))} disabled={!canEdit}>
-                  <SelectTrigger className="w-full">
-                    <span className="flex-1 text-left text-sm truncate">{TIPOS_REGIMEN.find((t) => t.value === form.tipoRegimen)?.label ?? 'Seleccionar...'}</span>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIPOS_REGIMEN.map((t) => (
-                      <SelectItem key={t.value || 'none'} value={t.value || 'none'}>{t.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <p className="text-sm text-muted-foreground">
-              El timbrado y su vigencia se cargan por sucursal y punto de expedición en{' '}
-              <Link href="/dashboard/settings/billing-series" className="font-medium text-foreground underline underline-offset-2">
-                Series de facturación
-              </Link>
-              .
-            </p>
-
-            {/* Dirección estructurada SET */}
-            <div>
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-                Dirección — códigos catálogo SET
-              </p>
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Cód. Departamento</label>
-                  <input
-                    type="number"
-                    className={inputClass}
-                    value={form.departamentoCodigo}
-                    onChange={set('departamentoCodigo')}
-                    disabled={!canEdit}
-                    placeholder="11"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-xs text-muted-foreground mb-1">Descripción departamento</label>
-                  <input
-                    className={inputClass}
-                    value={form.departamentoDesc}
-                    onChange={set('departamentoDesc')}
-                    disabled={!canEdit}
-                    placeholder="CAPITAL"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-3 mt-3">
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Cód. Distrito</label>
-                  <input
-                    type="number"
-                    className={inputClass}
-                    value={form.distritoCodigo}
-                    onChange={set('distritoCodigo')}
-                    disabled={!canEdit}
-                    placeholder="143"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-xs text-muted-foreground mb-1">Descripción distrito</label>
-                  <input
-                    className={inputClass}
-                    value={form.distritoDesc}
-                    onChange={set('distritoDesc')}
-                    disabled={!canEdit}
-                    placeholder="ASUNCION"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-3 mt-3">
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Cód. Ciudad</label>
-                  <input
-                    type="number"
-                    className={inputClass}
-                    value={form.ciudadCodigo}
-                    onChange={set('ciudadCodigo')}
-                    disabled={!canEdit}
-                    placeholder="1"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-xs text-muted-foreground mb-1">Descripción ciudad</label>
-                  <input
-                    className={inputClass}
-                    value={form.ciudadDesc}
-                    onChange={set('ciudadDesc')}
-                    disabled={!canEdit}
-                    placeholder="ASUNCION (DISTRITO)"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Actividades económicas */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Actividades económicas
-                </p>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={addActividad}
-                    className="flex items-center gap-1 text-xs text-primary hover:underline"
-                  >
-                    <Plus size={12} /> Agregar
-                  </button>
-                )}
-              </div>
-              {actividades.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  Sin actividades cargadas. Hace falta al menos una para emitir facturas, notas de crédito y notas de remisión
-                  de impresión propia: el sistema la imprime en el documento.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {actividades.map((act, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        className={`${inputClass} w-28 shrink-0`}
-                        value={act.codigo || ''}
-                        onChange={(e) => setActividad(i, 'codigo', e.target.value)}
-                        disabled={!canEdit}
-                        placeholder="Código"
-                      />
-                      <input
-                        className={inputClass}
-                        value={act.descripcion}
-                        onChange={(e) => setActividad(i, 'descripcion', e.target.value)}
-                        disabled={!canEdit}
-                        placeholder="Descripción"
-                      />
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => removeActividad(i)}
-                          className="shrink-0 text-muted-foreground/60 hover:text-destructive transition-colors"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+      <form noValidate onSubmit={submit} className="space-y-6">
+        <Section title="Identidad" description="Cómo se llama la empresa ante la SET y cómo aparece en el sistema.">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <TextField
+              id="name"
+              label="Nombre comercial"
+              required
+              value={form.name}
+              onChange={change('name')}
+              disabled={!canEdit}
+              placeholder="Mi Empresa"
+              error={show(problems.name)}
+            />
+            <TextField
+              id="razonSocial"
+              label="Razón social"
+              value={form.razonSocial}
+              onChange={change('razonSocial')}
+              disabled={!canEdit}
+              placeholder="Mi Empresa S.A."
+            />
+            <TextField
+              id="nombreFantasia"
+              label="Nombre de fantasía"
+              value={form.nombreFantasia}
+              onChange={change('nombreFantasia')}
+              disabled={!canEdit}
+              placeholder="Electro Sur"
+              hint="Si lo cargás, es el nombre que se muestra en el menú."
+            />
+            <TextField
+              id="ruc"
+              label="RUC"
+              value={form.ruc}
+              onChange={change('ruc')}
+              disabled={!canEdit}
+              placeholder="80012345-6"
+              hint="Con el dígito verificador separado por un guion."
+              error={problems.ruc}
+              warning={rucWarning ? `${rucWarning}. Corregilo antes de emitir documentos electrónicos.` : undefined}
+            />
           </div>
-        </section>
+          <CompanyLogo tenant={tenant} canEdit={canEdit} />
+        </Section>
+
+        <Section title="Contacto y dirección">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <TextField
+              id="email"
+              label="Correo"
+              type="email"
+              value={form.email}
+              onChange={change('email')}
+              disabled={!canEdit}
+              placeholder="contacto@empresa.com.py"
+              error={show(problems.email)}
+            />
+            <TextField
+              id="phone"
+              label="Teléfono"
+              type="tel"
+              value={form.phone}
+              onChange={change('phone')}
+              disabled={!canEdit}
+              placeholder="021 000 000"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+            <TextField
+              id="address"
+              label="Calle"
+              value={form.address}
+              onChange={change('address')}
+              disabled={!canEdit}
+              placeholder="Av. Mcal. López"
+            />
+            <TextField
+              id="numeroCasa"
+              label="Número"
+              value={form.numeroCasa}
+              onChange={change('numeroCasa')}
+              disabled={!canEdit}
+              placeholder="1234"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <TextField id="city" label="Ciudad" value={form.city} onChange={change('city')} disabled={!canEdit} placeholder="Asunción" />
+            <TextField
+              id="department"
+              label="Departamento"
+              value={form.department}
+              onChange={change('department')}
+              disabled={!canEdit}
+              placeholder="Central"
+            />
+            <TextField
+              id="postalCode"
+              label="Código postal"
+              value={form.postalCode}
+              onChange={change('postalCode')}
+              disabled={!canEdit}
+              placeholder="1001"
+            />
+            <TextField id="country" label="País" value={form.country} onChange={change('country')} disabled={!canEdit} />
+          </div>
+        </Section>
+
+        <Section title="Configuración general">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SelectField
+              id="employeeCount"
+              label="Tamaño de la empresa"
+              value={form.employeeCount}
+              options={EMPLOYEE_RANGES}
+              onChange={(value) => change('employeeCount')(value)}
+              disabled={!canEdit}
+            />
+            <SelectField
+              id="currency"
+              label="Moneda base"
+              value={form.currency}
+              options={CURRENCIES}
+              onChange={change('currency')}
+              disabled={!canEdit}
+            />
+          </div>
+        </Section>
+
+        <Section
+          title="Datos fiscales (SIFEN)"
+          description="Los pide la SET para emitir documentos electrónicos. Copialos tal cual figuran en tu RUC."
+        >
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SelectField
+              id="tipoContribuyente"
+              label="Tipo de contribuyente"
+              value={form.tipoContribuyente}
+              options={TIPOS_CONTRIBUYENTE}
+              onChange={change('tipoContribuyente')}
+              disabled={!canEdit}
+            />
+            <SelectField
+              id="tipoRegimen"
+              label="Régimen"
+              value={form.tipoRegimen}
+              options={TIPOS_REGIMEN}
+              onChange={change('tipoRegimen')}
+              disabled={!canEdit}
+            />
+          </div>
+
+          <section aria-labelledby="set-address-title" className="space-y-3">
+            <div>
+              <h3 id="set-address-title" className="text-sm font-medium text-foreground">
+                Ubicación según el catálogo de la SET
+              </h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Código y nombre tal como figuran en la tabla de referencias geográficas de la SET.
+              </p>
+            </div>
+            {(
+              [
+                ['departamento', 'Departamento', '11', 'CAPITAL'],
+                ['distrito', 'Distrito', '143', 'ASUNCION'],
+                ['ciudad', 'Ciudad', '1', 'ASUNCION (DISTRITO)'],
+              ] as const
+            ).map(([key, label, codePlaceholder, namePlaceholder]) => (
+              <div key={key} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3">
+                <TextField
+                  id={`${key}Codigo`}
+                  label={`Código de ${label.toLowerCase()}`}
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={form[`${key}Codigo`]}
+                  onChange={(value) => change(`${key}Codigo`)(onlyDigits(value, 4))}
+                  disabled={!canEdit}
+                  placeholder={codePlaceholder}
+                />
+                <TextField
+                  id={`${key}Desc`}
+                  label={label}
+                  value={form[`${key}Desc`]}
+                  onChange={change(`${key}Desc`)}
+                  disabled={!canEdit}
+                  placeholder={namePlaceholder}
+                />
+              </div>
+            ))}
+          </section>
+
+          <EconomicActivities
+            rows={activities}
+            problems={problems.activities}
+            showProblems={attempted}
+            canEdit={canEdit}
+            onChange={(rows) => {
+              setJustSaved(false);
+              setActivities(rows);
+            }}
+          />
+
+          <p className="text-sm text-muted-foreground">
+            El timbrado y su vigencia se cargan por sucursal y punto de expedición en{' '}
+            <Link href="/dashboard/settings/billing-series" className="font-medium text-foreground underline underline-offset-2">
+              Series de facturación
+            </Link>
+            .
+          </p>
+        </Section>
 
         {canEdit && (
-          <div className="flex items-center gap-3">
-            <button
-              type="submit"
-              disabled={!isDirty || mutation.isPending}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
-            >
-              {mutation.isPending ? 'Guardando...' : 'Guardar cambios'}
-            </button>
-            {success && <span className="text-sm text-emerald-600">Cambios guardados</span>}
-            {serverError && <span className="text-sm text-destructive">{serverError}</span>}
+          <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
+            <SaveStatus
+              pending={mutation.isPending}
+              serverError={serverError}
+              problems={attempted ? pendingProblems : 0}
+              dirty={dirty}
+              justSaved={justSaved}
+            />
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={discard} disabled={!dirty || mutation.isPending}>
+                Descartar
+              </Button>
+              <Button type="submit" disabled={!dirty || mutation.isPending}>
+                {mutation.isPending ? 'Guardando...' : 'Guardar cambios'}
+              </Button>
+            </div>
           </div>
         )}
       </form>
     </div>
+  );
+}
+
+function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+      </CardHeader>
+      <CardContent className="space-y-5">{children}</CardContent>
+    </Card>
+  );
+}
+
+interface TextFieldProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  required?: boolean;
+  placeholder?: string;
+  hint?: string;
+  error?: string;
+  warning?: string;
+  type?: 'text' | 'email' | 'tel';
+  inputMode?: 'numeric';
+  maxLength?: number;
+}
+
+function TextField({ id, label, value, onChange, required, hint, error, warning, ...input }: TextFieldProps) {
+  const message = error ?? warning ?? hint;
+  const messageId = message ? `${id}-message` : undefined;
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-medium text-foreground">
+        {label}
+        {required && (
+          <span aria-hidden className="text-destructive">
+            {' '}
+            *
+          </span>
+        )}
+      </label>
+      <Input
+        id={id}
+        name={id}
+        value={value}
+        required={required}
+        aria-invalid={!!error}
+        aria-describedby={messageId}
+        onChange={(event) => onChange(event.target.value)}
+        {...input}
+      />
+      {message && (
+        <p
+          id={messageId}
+          className={
+            error
+              ? 'text-xs text-destructive'
+              : warning
+                ? 'text-xs text-amber-700 dark:text-amber-300'
+                : 'text-xs text-muted-foreground'
+          }
+        >
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SelectField({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  options: readonly { value: string; label: string }[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const current = options.find((option) => option.value === value);
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <label id={`${id}-label`} className="block text-sm font-medium text-foreground">
+        {label}
+      </label>
+      <Select value={value || 'none'} onValueChange={(next) => next && onChange(next === 'none' ? '' : next)} disabled={disabled}>
+        <SelectTrigger id={id} aria-labelledby={`${id}-label`} className="w-full">
+          <span className={current ? 'flex-1 truncate text-left text-sm' : 'flex-1 truncate text-left text-sm text-muted-foreground'}>
+            {current?.label ?? 'Elegí una opción'}
+          </span>
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function SaveStatus({
+  pending,
+  serverError,
+  problems,
+  dirty,
+  justSaved,
+}: {
+  pending: boolean;
+  serverError: string;
+  problems: number;
+  dirty: boolean;
+  justSaved: boolean;
+}) {
+  if (pending) return <p className="text-sm text-muted-foreground">Guardando...</p>;
+  if (serverError) {
+    return (
+      <p role="alert" className="flex items-center gap-1.5 text-sm text-destructive">
+        <AlertTriangle aria-hidden className="size-4" />
+        {serverError}
+      </p>
+    );
+  }
+  if (problems > 0) {
+    return (
+      <p role="alert" className="flex items-center gap-1.5 text-sm text-destructive">
+        <AlertTriangle aria-hidden className="size-4" />
+        {problems === 1 ? 'Corregí el dato marcado para guardar' : `Corregí los ${problems} datos marcados para guardar`}
+      </p>
+    );
+  }
+  if (justSaved) {
+    return (
+      <p role="status" className="flex items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400">
+        <CheckCircle2 aria-hidden className="size-4" />
+        Cambios guardados
+      </p>
+    );
+  }
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {dirty ? 'Tenés cambios sin guardar' : 'Todo guardado'}
+    </p>
   );
 }
