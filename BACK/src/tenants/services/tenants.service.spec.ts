@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TenantsService } from './tenants.service';
 
 function makeTenant(overrides = {}) {
@@ -146,7 +146,7 @@ describe('TenantsService', () => {
       repo.findById.mockResolvedValue(makeTenant());
       repo.update.mockResolvedValue(makeTenant());
       const actividades = [
-        { codigo: 47190, descripcion: 'Venta al por menor' },
+        { codigo: '47190', descripcion: 'Venta al por menor' },
       ];
 
       await service.update('tenant-1', { actividadesEconomicas: actividades });
@@ -154,6 +154,41 @@ describe('TenantsService', () => {
       expect(repo.update).toHaveBeenCalledWith(
         'tenant-1',
         expect.objectContaining({ actividadesEconomicas: actividades }),
+      );
+    });
+
+    it('rejects an activity code loaded twice', async () => {
+      repo.findById.mockResolvedValue(makeTenant());
+
+      await expect(
+        service.update('tenant-1', {
+          actividadesEconomicas: [
+            { codigo: '47111', descripcion: 'Venta' },
+            { codigo: '47111', descripcion: 'Otra' },
+          ],
+        }),
+      ).rejects.toThrow('La actividad económica 47111 está cargada dos veces');
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a new RUC with a wrong check digit', async () => {
+      repo.findById.mockResolvedValue(makeTenant({ ruc: '80012345-6' }));
+
+      await expect(
+        service.update('tenant-1', { ruc: '8000123-5' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it('saves the rest when an old wrong RUC is left untouched', async () => {
+      repo.findById.mockResolvedValue(makeTenant({ ruc: '8000123-5' }));
+      repo.update.mockResolvedValue(makeTenant());
+
+      await service.update('tenant-1', { ruc: '8000123-5', phone: null });
+
+      expect(repo.update).toHaveBeenCalledWith(
+        'tenant-1',
+        expect.objectContaining({ phone: null }),
       );
     });
 

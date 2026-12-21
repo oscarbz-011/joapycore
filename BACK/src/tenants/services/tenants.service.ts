@@ -1,8 +1,17 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { FilesService } from '../../files/files.service';
 import { TenantsRepository } from '../repositories/tenants.repository';
-import { UpdateTenantDto } from '../dto/update-tenant.dto';
+import {
+  ActividadEconomicaDto,
+  UpdateTenantDto,
+} from '../dto/update-tenant.dto';
+import { rucProblem } from '../../common/utils/ruc.util';
 
 @Injectable()
 export class TenantsService {
@@ -49,6 +58,14 @@ export class TenantsService {
 
   async update(tenantId: string, dto: UpdateTenantDto) {
     const tenant = await this.getById(tenantId);
+    // Un RUC viejo mal cargado no impide guardar el resto mientras no se toque.
+    if (dto.ruc && dto.ruc !== tenant.ruc?.trim()) {
+      const problem = rucProblem(dto.ruc);
+      if (problem) throw new BadRequestException(problem);
+    }
+    if (dto.actividadesEconomicas) {
+      assertDistinctActivities(dto.actividadesEconomicas);
+    }
     const { actividadesEconomicas, ...rest } = dto;
     const data: Prisma.TenantUncheckedUpdateInput = {
       ...rest,
@@ -80,5 +97,17 @@ export class TenantsService {
     }
 
     return updated;
+  }
+}
+
+function assertDistinctActivities(activities: ActividadEconomicaDto[]) {
+  const seen = new Set<string>();
+  for (const { codigo } of activities) {
+    if (seen.has(codigo)) {
+      throw new BadRequestException(
+        `La actividad económica ${codigo} está cargada dos veces`,
+      );
+    }
+    seen.add(codigo);
   }
 }
