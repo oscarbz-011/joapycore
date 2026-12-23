@@ -30,6 +30,8 @@ import {
   type InvoiceLine,
 } from '@/lib/supplier-invoice';
 import { cn } from '@/lib/utils';
+import { NumericField } from '@/components/numeric-input';
+import { numberFromText, textFromNumber } from '@/lib/numeric-format';
 
 const PAYABLES_PATH = '/dashboard/procurement/payables';
 const gs = (n: number) => 'Gs. ' + new Intl.NumberFormat('es-PY').format(Math.round(n));
@@ -278,13 +280,10 @@ export default function NewSupplierInvoicePage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="invoice-total">Total de la factura (Gs.) *</Label>
-                <Input
+                <NumericField
                   id="invoice-total"
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={total}
-                  onChange={(e) => setTotal(e.target.value)}
+                  value={numberFromText(total)}
+                  onChange={(n) => setTotal(textFromNumber(n))}
                   aria-describedby="invoice-total-help"
                 />
                 <p id="invoice-total-help" className="text-xs text-muted-foreground">
@@ -426,34 +425,29 @@ export default function NewSupplierInvoicePage() {
                             {gs(line.receivedUnitCost)}
                           </td>
                           <td className="px-4 py-3">
-                            <Input
-                              type="number"
-                              min={0}
-                              step={1}
+                            <NumericField
                               className="w-24"
                               aria-label={`Cantidad facturada de ${line.productName}`}
-                              value={
+                              value={numberFromText(
                                 edits[line.receiptItemId]?.quantity ??
-                                String(line.receivedQuantity)
-                              }
-                              onChange={(e) =>
-                                edit(line.receiptItemId, { quantity: e.target.value })
+                                  String(line.receivedQuantity),
+                              )}
+                              onChange={(n) =>
+                                edit(line.receiptItemId, { quantity: textFromNumber(n) })
                               }
                             />
                           </td>
                           <td className="px-4 py-3">
-                            <Input
-                              type="number"
-                              min={0}
-                              step="any"
+                            <NumericField
+                              decimals={4}
                               className="w-32"
                               aria-label={`Precio facturado de ${line.productName}`}
-                              value={
+                              value={numberFromText(
                                 edits[line.receiptItemId]?.unitCost ??
-                                String(line.receivedUnitCost)
-                              }
-                              onChange={(e) =>
-                                edit(line.receiptItemId, { unitCost: e.target.value })
+                                  String(line.receivedUnitCost),
+                              )}
+                              onChange={(n) =>
+                                edit(line.receiptItemId, { unitCost: textFromNumber(n) })
                               }
                             />
                           </td>
@@ -480,25 +474,19 @@ export default function NewSupplierInvoicePage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="invoice-shipping">Flete cobrado aparte (Gs.)</Label>
-                <Input
+                <NumericField
                   id="invoice-shipping"
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={shipping}
-                  onChange={(e) => setShipping(e.target.value)}
+                  value={numberFromText(shipping)}
+                  onChange={(n) => setShipping(textFromNumber(n))}
                   placeholder="No cobra flete aparte"
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="invoice-discount">Descuento global (Gs.)</Label>
-                <Input
+                <NumericField
                   id="invoice-discount"
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={discount}
-                  onChange={(e) => setDiscount(e.target.value)}
+                  value={numberFromText(discount)}
+                  onChange={(n) => setDiscount(textFromNumber(n))}
                   placeholder="Sin descuento global"
                 />
               </div>

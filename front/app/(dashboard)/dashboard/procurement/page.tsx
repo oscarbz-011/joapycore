@@ -66,6 +66,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { NumericField, NumericInput } from '@/components/numeric-input';
+import { numberFromText, textFromNumber } from '@/lib/numeric-format';
 
 // Una columna por dato; fuera del componente para no reordenar en cada render.
 type OrderSortKey =
@@ -302,7 +304,7 @@ function CreateOrderModal({
               <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <Label className="text-violet-700 dark:text-violet-300">Tipo de cambio</Label>
-                  <input type="number" min={0} step="0.0001" className={NUM_CLS} placeholder="7350.0000" value={exchangeRate} onChange={(e) => setExchangeRate(e.target.value)} />
+                  <NumericInput decimals={4} className={NUM_CLS} placeholder="7.350,0000" value={numberFromText(exchangeRate)} onChange={(n) => setExchangeRate(textFromNumber(n))} />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-violet-700 dark:text-violet-300">Arancel aduanero (%)</Label>
@@ -362,17 +364,17 @@ function CreateOrderModal({
                         )}
                       </div>
                       <div className="w-20">
-                        <input
-                          type="number" min={0} step="any" placeholder="Cant." aria-label="Cantidad" className={NUM_CLS}
-                          value={item.quantity || ''}
-                          onChange={(e) => patchLine(item.key, { quantity: Number(e.target.value) || 0 })}
+                        <NumericInput
+                          decimals={4} placeholder="Cant." aria-label="Cantidad" className={NUM_CLS}
+                          value={item.quantity}
+                          onChange={(n) => patchLine(item.key, { quantity: n })}
                         />
                       </div>
                       <div className="w-32">
-                        <input
-                          type="number" min={0} placeholder="Costo unit." aria-label="Costo unitario" className={NUM_CLS}
-                          value={item.unitCost || ''}
-                          onChange={(e) => patchLine(item.key, { unitCost: parseFloat(e.target.value) || 0, priceNote: null })}
+                        <NumericInput
+                          decimals={4} placeholder="Costo unit." aria-label="Costo unitario" className={NUM_CLS}
+                          value={item.unitCost}
+                          onChange={(n) => patchLine(item.key, { unitCost: n, priceNote: null })}
                         />
                       </div>
                       <div className="w-28 text-right text-sm font-medium text-muted-foreground tabular-nums">
@@ -454,20 +456,15 @@ function CreateOrderModal({
               </div>
               <div className="space-y-1">
                 <Label htmlFor="order-advance-amount">Monto (Gs.)</Label>
-                <Input
+                <NumericField
                   id="order-advance-amount"
-                  type="number"
-                  min={0}
-                  step="any"
                   placeholder="Sin anticipo"
                   value={
                     advanceDraft.mode === 'amount'
-                      ? advanceDraft.value
-                      : advance.amount
-                        ? String(advance.amount)
-                        : ''
+                      ? numberFromText(advanceDraft.value)
+                      : Number(advance.amount) || 0
                   }
-                  onChange={(e) => setAdvanceDraft({ mode: 'amount', value: e.target.value })}
+                  onChange={(n) => setAdvanceDraft({ mode: 'amount', value: textFromNumber(n) })}
                 />
               </div>
             </div>

@@ -29,6 +29,7 @@ import { warehousesApi } from '@/lib/api/warehouses';
 import { initialReceiptWarehouseId, receivingWarehouses } from '@/lib/receipt-warehouse';
 import { daysOverdue } from '@/lib/overdue';
 import { PURCHASE_ORDER_STATUS_LABEL } from '@/lib/purchase-order-status';
+import { NumericInput } from '@/components/numeric-input';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -239,17 +240,12 @@ export function ReceiveModal({
                   <>
                     <div className="space-y-1">
                       <Label htmlFor={`receipt-qty-${item.id}`}>Cantidad a recibir ahora</Label>
-                      <input
+                      <NumericInput
                         id={`receipt-qty-${item.id}`}
-                        type="number"
-                        min={0}
-                        max={pending}
-                        step={quantityStep(item.product.unitCode, item.product.isSerialized)}
+                        decimals={quantityStep(item.product.unitCode, item.product.isSerialized) < 1 ? 3 : 0}
                         className={NUM_CLS}
-                        value={line.quantity || ''}
-                        onChange={(e) =>
-                          updateLine(item.id, { quantity: Math.min(pending, Number(e.target.value) || 0) })
-                        }
+                        value={line.quantity}
+                        onChange={(n) => updateLine(item.id, { quantity: Math.min(pending, n) })}
                       />
                     </div>
                     {item.product.usesLots && (

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Input } from '@/components/ui/input';
 import { formatNumber, formatTyping } from '@/lib/numeric-format';
 
 export interface NumericInputProps
@@ -11,8 +12,7 @@ export interface NumericInputProps
   decimals?: number;
 }
 
-/** Campo numérico con separador de miles (es-PY: 850.000) mientras se tipea. */
-export function NumericInput({
+function useNumericInput({
   value,
   onChange,
   decimals = 0,
@@ -21,7 +21,7 @@ export function NumericInput({
   onKeyDown,
   ...props
 }: NumericInputProps) {
-  const input = useRef<HTMLInputElement>(null);
+  const ref = useRef<HTMLInputElement>(null);
   const isFocused = useRef(false);
   const lastKey = useRef<string | null>(null);
   const pendingCaret = useRef<number | null>(null);
@@ -32,44 +32,52 @@ export function NumericInput({
   }, [value, decimals]);
 
   useLayoutEffect(() => {
-    if (pendingCaret.current == null || !input.current) return;
-    input.current.setSelectionRange(pendingCaret.current, pendingCaret.current);
+    if (pendingCaret.current == null || !ref.current) return;
+    ref.current.setSelectionRange(pendingCaret.current, pendingCaret.current);
     pendingCaret.current = null;
   }, [display]);
 
-  return (
-    <input
-      {...props}
-      ref={input}
-      type="text"
-      inputMode={decimals > 0 ? 'decimal' : 'numeric'}
-      value={display}
-      onKeyDown={(e) => {
-        lastKey.current = e.key;
-        onKeyDown?.(e);
-      }}
-      onChange={(e) => {
-        const typed = formatTyping(
-          e.target.value,
-          e.target.selectionStart ?? e.target.value.length,
-          decimals,
-          display,
-          lastKey.current,
-        );
-        lastKey.current = null;
-        pendingCaret.current = typed.caret;
-        setDisplay(typed.text);
-        onChange(typed.value);
-      }}
-      onFocus={(e) => {
-        isFocused.current = true;
-        onFocus?.(e);
-      }}
-      onBlur={(e) => {
-        isFocused.current = false;
-        setDisplay(formatNumber(value, decimals));
-        onBlur?.(e);
-      }}
-    />
-  );
+  return {
+    ...props,
+    ref,
+    type: 'text',
+    inputMode: decimals > 0 ? ('decimal' as const) : ('numeric' as const),
+    value: display,
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+      lastKey.current = e.key;
+      onKeyDown?.(e);
+    },
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      const typed = formatTyping(
+        e.target.value,
+        e.target.selectionStart ?? e.target.value.length,
+        decimals,
+        display,
+        lastKey.current,
+      );
+      lastKey.current = null;
+      pendingCaret.current = typed.caret;
+      setDisplay(typed.text);
+      onChange(typed.value);
+    },
+    onFocus: (e: React.FocusEvent<HTMLInputElement>) => {
+      isFocused.current = true;
+      onFocus?.(e);
+    },
+    onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
+      isFocused.current = false;
+      setDisplay(formatNumber(value, decimals));
+      onBlur?.(e);
+    },
+  };
+}
+
+/** Campo numérico con separador de miles (es-PY: 850.000) mientras se tipea. */
+export function NumericInput(props: NumericInputProps) {
+  return <input {...useNumericInput(props)} />;
+}
+
+/** El mismo campo con el aspecto de `Input` de shadcn. */
+export function NumericField(props: NumericInputProps) {
+  return <Input {...useNumericInput(props)} />;
 }

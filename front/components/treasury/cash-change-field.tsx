@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { cashChange } from '@/lib/cash-change';
 import { formatAmount } from '@/lib/treasury';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NumericField } from '@/components/numeric-input';
+import { numberFromText, textFromNumber } from '@/lib/numeric-format';
 
 /** El efectivo que entrega el cliente y su vuelto. No se guarda: solo ayuda a dar el cambio. */
 export function useCashChange(total: number) {
@@ -19,13 +20,10 @@ export function CashChangeField({
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>Monto recibido</Label>
-      <Input
+      <NumericField
         id={id}
-        type="number"
-        inputMode="numeric"
-        min={0}
-        value={state.received}
-        onChange={(e) => state.setReceived(e.target.value)}
+        value={numberFromText(state.received)}
+        onChange={(n) => state.setReceived(textFromNumber(n))}
         placeholder="Lo que entrega el cliente"
         aria-describedby={`${id}-result`}
       />

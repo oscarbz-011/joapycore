@@ -96,3 +96,12 @@ export function formatTyping(
   const value = integer === '' ? 0 : Number(`${integer}.${fraction || '0'}`);
   return { text: formatted, caret: caretOut, value };
 }
+
+/** Para pantallas que guardan el monto como texto: '' es "sin dato". */
+export function numberFromText(text: string): number {
+  return Number(text) || 0;
+}
+
+export function textFromNumber(value: number): string {
+  return value ? String(value) : '';
+}

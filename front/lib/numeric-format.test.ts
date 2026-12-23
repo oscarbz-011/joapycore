@@ -70,3 +70,13 @@ describe('formatNumber', () => {
     expect(formatNumber(0, 0)).toBe('');
   });
 });
+
+describe('text adapters', () => {
+  it('round-trip the values screens keep as text', async () => {
+    const { numberFromText, textFromNumber } = await import('./numeric-format');
+    expect(numberFromText('7350.0000')).toBe(7350);
+    expect(numberFromText('')).toBe(0);
+    expect(textFromNumber(1234.5)).toBe('1234.5');
+    expect(textFromNumber(0)).toBe('');
+  });
+});

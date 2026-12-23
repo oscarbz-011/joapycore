@@ -21,6 +21,8 @@ import {
   toSupplierPayload,
   type SupplierForm as SupplierFormValues,
 } from '@/lib/suppliers';
+import { NumericField } from '@/components/numeric-input';
+import { numberFromText, textFromNumber } from '@/lib/numeric-format';
 
 const SUPPLIERS_PATH = '/dashboard/procurement/suppliers';
 
@@ -241,13 +243,10 @@ export function SupplierForm({ supplier }: { supplier?: Supplier }) {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="supplier-shipping">Costo de envío (Gs.)</Label>
-              <Input
+              <NumericField
                 id="supplier-shipping"
-                type="number"
-                min={0}
-                step="any"
-                value={form.shippingCost}
-                onChange={(e) => set('shippingCost', e.target.value)}
+                value={numberFromText(form.shippingCost)}
+                onChange={(n) => set('shippingCost', textFromNumber(n))}
                 placeholder="Sin dato"
               />
               <p className="text-xs text-muted-foreground">Por orden. 0 = sin cargo.</p>
@@ -266,13 +265,10 @@ export function SupplierForm({ supplier }: { supplier?: Supplier }) {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="supplier-min-order">Pedido mínimo (Gs.)</Label>
-              <Input
+              <NumericField
                 id="supplier-min-order"
-                type="number"
-                min={0}
-                step="any"
-                value={form.minOrderAmount}
-                onChange={(e) => set('minOrderAmount', e.target.value)}
+                value={numberFromText(form.minOrderAmount)}
+                onChange={(n) => set('minOrderAmount', textFromNumber(n))}
                 placeholder="Sin dato"
               />
             </div>
