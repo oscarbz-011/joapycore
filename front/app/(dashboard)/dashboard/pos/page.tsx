@@ -21,6 +21,7 @@ import {
   type ActivePosSession,
   type CreatePosSaleItem,
   type CreatePosSalePayment,
+  type PosPaymentMethod,
   type PosSession,
 } from '../../../../lib/api/pos';
 import { inventoryApi, type ProductWithStock } from '../../../../lib/api/inventory';
@@ -38,6 +39,7 @@ import { PosTicket } from '@/components/pos/pos-ticket';
 import { PosViewSwitch } from '@/components/pos/pos-view-switch';
 import { usePosViewMode } from '@/components/pos/use-pos-view-mode';
 import { buyerSummary } from '@/lib/pos-customer';
+import { DEFAULT_POS_PAYMENT_METHODS, firstPosMethod } from '@/lib/pos-payment-methods';
 import { addToCart, cartTotal, serialsComplete, type CartLine } from '@/lib/pos-cart';
 import { usePosAccountGaps } from '@/components/treasury/use-pos-account-gaps';
 import { CashCountForm } from '@/components/treasury/cash/cash-count-form';
@@ -274,7 +276,11 @@ function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: 
 
 // ── Sale ─────────────────────────────────────────────────────────────────────
 
-const firstPayment = (): PaymentLine => ({ key: 'p0', method: 'CASH', amount: 0 });
+const firstPayment = (methods: readonly PosPaymentMethod[]): PaymentLine => ({
+  key: 'p0',
+  method: firstPosMethod(methods),
+  amount: 0,
+});
 
 function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; onCloseSession: () => void }) {
   const queryClient = useQueryClient();
@@ -289,6 +295,8 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
     queryFn: settingsApi.getSalesConfig,
   });
   const presentationsEnabled = salesConfig?.presentationsEnabled ?? false;
+  const { data: posSettings } = useQuery({ queryKey: ['pos-settings'], queryFn: posApi.getSettings });
+  const methods = posSettings?.paymentMethods ?? DEFAULT_POS_PAYMENT_METHODS;
   const { data: sessionSales = [] } = useQuery({
     queryKey: ['pos-session-sales', session.id],
     queryFn: () => posApi.listSessionSales(session.id),
@@ -302,7 +310,7 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [talonarioNumber, setTalonarioNumber] = useState('');
-  const [payments, setPayments] = useState<PaymentLine[]>([firstPayment()]);
+  const [payments, setPayments] = useState<PaymentLine[]>(() => [firstPayment(methods)]);
   const [error, setError] = useState('');
   const [lastSale, setLastSale] = useState<{
     saleOrderId: string;
@@ -376,7 +384,7 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
       setCart([]);
       setCustomer(null);
       setTalonarioNumber('');
-      setPayments([firstPayment()]);
+      setPayments([firstPayment(methods)]);
       setError('');
       setStep('ticket');
       void queryClient.invalidateQueries({ queryKey: ['pos-session-sales', session.id] });
@@ -452,6 +460,7 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
       {step === 'checkout' ? (
         <PosCheckout
           mode={view.mode}
+          methods={methods}
           itemCount={cart.length}
           customerName={customer ? buyerSummary(customer).name : 'Sin Nombre'}
           total={total}
@@ -508,6 +517,8 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
             onClear={() => setCart([])}
             onCheckout={() => {
               setError('');
+              // La empresa pudo cambiar los medios de pago mientras la caja estaba abierta.
+              setPayments((ps) => ps.map((x) => (methods.includes(x.method) ? x : { ...x, method: firstPosMethod(methods) })));
               setStep('checkout');
             }}
             checkoutBlocked={checkoutBlocked}

@@ -82,6 +82,11 @@ export interface ActivePosSession extends PosSession {
   invoiceSeries: PosInvoiceSeries | null;
 }
 
+/** Medios de pago que ofrece el POS de la empresa. */
+export interface PosSettings {
+  paymentMethods: PosPaymentMethod[];
+}
+
 export interface CreatePosTerminalPayload {
   branchId: string;
   name: string;
@@ -166,6 +171,11 @@ export const posApi = {
     apiClient.patch(`/pos/terminals/${id}`, dto).then((r) => r.data),
 
   // Sessions
+  getSettings: (): Promise<PosSettings> => apiClient.get('/pos/settings').then((r) => r.data),
+
+  updateSettings: (dto: PosSettings): Promise<PosSettings> =>
+    apiClient.put('/pos/settings', dto).then((r) => r.data),
+
   getActiveSession: (): Promise<ActivePosSession | null> =>
     apiClient.get('/pos/sessions/active').then((r) => r.data),
 

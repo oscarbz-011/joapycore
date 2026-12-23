@@ -267,6 +267,7 @@ describe('POS view of the cash register', () => {
 
 describe('checkout screen', () => {
   const props = {
+    methods: ['CASH', 'QR', 'CARD'] as const,
     itemCount: 2,
     customerName: 'Sin Nombre',
     total: 175_000,
@@ -301,6 +302,17 @@ describe('checkout screen', () => {
     expect(html).toContain('Cobrar y facturar');
   });
 
+  it('offers only the payment methods enabled for the POS', async () => {
+    const { PosCheckout } = await import('@/components/pos/pos-checkout');
+    const html = render(PosCheckout, { ...props, mode: 'DESKTOP' });
+
+    expect(html).toContain('>Efectivo<');
+    expect(html).toContain('>QR<');
+    expect(html).toContain('>Tarjeta<');
+    expect(html).not.toContain('Pago Express');
+    expect(html).not.toContain('Cheque');
+  });
+
   it('does not give change on a card payment', async () => {
     const { PosCheckout } = await import('@/components/pos/pos-checkout');
     const html = render(PosCheckout, {
@@ -310,5 +322,30 @@ describe('checkout screen', () => {
     });
 
     expect(html).toContain('El vuelto solo se puede dar en efectivo');
+  });
+});
+
+describe('POS payment methods settings', () => {
+  it('starts with cash, QR and card and lets a manager enable the rest', async () => {
+    state.permissions = ['pos:terminals:manage'];
+    state.data = { 'pos-settings': { paymentMethods: ['CASH', 'QR', 'CARD'] } };
+    const { PosPaymentMethodsCard } = await import('@/components/pos/pos-payment-methods-card');
+    const html = render(PosPaymentMethodsCard, {});
+
+    expect(html).toContain('Medios de pago del POS');
+    for (const label of ['Efectivo', 'QR', 'Tarjeta', 'Transferencia', 'Pago Express', 'Aquí Pago', 'Cheque']) {
+      expect(html).toContain(label);
+    }
+    expect(html.match(/aria-checked="true"/g)).toHaveLength(3);
+    expect(html).toContain('Guardar medios de pago');
+  });
+
+  it('is read-only without permission', async () => {
+    state.data = { 'pos-settings': { paymentMethods: ['CASH'] } };
+    const { PosPaymentMethodsCard } = await import('@/components/pos/pos-payment-methods-card');
+    const html = render(PosPaymentMethodsCard, {});
+
+    expect(html).toContain('<fieldset disabled=""');
+    expect(html).not.toContain('Guardar medios de pago');
   });
 });

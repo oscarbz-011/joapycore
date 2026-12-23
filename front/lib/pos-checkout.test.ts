@@ -53,3 +53,19 @@ describe('POS view mode', () => {
     expect(resolvePosViewMode({ chosen: 'TABLET', touchDevice: false }).mode).toBe('DESKTOP');
   });
 });
+
+describe('POS payment methods', async () => {
+  const { firstPosMethod, nextPosMethod, toggleMethod } = await import('./pos-payment-methods');
+
+  it('starts in cash and proposes another method for a second payment', () => {
+    expect(firstPosMethod(['QR', 'CASH', 'CARD'])).toBe('CASH');
+    expect(firstPosMethod(['QR', 'CARD'])).toBe('QR');
+    expect(nextPosMethod(['CASH', 'QR', 'CARD'], ['CASH'])).toBe('QR');
+    expect(nextPosMethod(['CASH'], ['CASH'])).toBe('CASH');
+  });
+
+  it('turns a method on in the POS order and off again', () => {
+    expect(toggleMethod(['CASH', 'CARD'], 'QR')).toEqual(['CASH', 'QR', 'CARD']);
+    expect(toggleMethod(['CASH', 'QR', 'CARD'], 'QR')).toEqual(['CASH', 'CARD']);
+  });
+});

@@ -9,6 +9,7 @@ export const PAYMENT_METHODS = [
   'PAGO_EXPRESS',
   'AQUI_PAGO',
   'CHECK',
+  'QR',
 ] as const;
 
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -20,6 +21,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   PAGO_EXPRESS: 'PagoExpress',
   AQUI_PAGO: 'AquíPago',
   CHECK: 'Cheque',
+  QR: 'QR',
 };
 
 export function paymentMethodLabel(method: string | null | undefined): string {

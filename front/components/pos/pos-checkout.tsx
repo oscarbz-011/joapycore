@@ -14,13 +14,15 @@ import {
   quickCashAmounts,
   type KeypadKey,
 } from '@/lib/pos-checkout';
+import { nextPosMethod } from '@/lib/pos-payment-methods';
 import type { PosViewMode } from '@/lib/pos-view-mode';
 import { cn } from '@/lib/utils';
 
 export const PAYMENT_METHOD_LABELS: Record<PosPaymentMethod, string> = {
   CASH: 'Efectivo',
-  BANK_TRANSFER: 'Transferencia',
+  QR: 'QR',
   CARD: 'Tarjeta',
+  BANK_TRANSFER: 'Transferencia',
   PAGO_EXPRESS: 'Pago Express',
   AQUI_PAGO: 'Aquí Pago',
   CHECK: 'Cheque',
@@ -36,6 +38,7 @@ const KEYS: KeypadKey[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0
 
 export function PosCheckout({
   mode,
+  methods,
   itemCount,
   customerName,
   total,
@@ -51,6 +54,8 @@ export function PosCheckout({
   onBack,
 }: Readonly<{
   mode: PosViewMode;
+  /** Medios de pago que acepta el POS de la empresa. */
+  methods: readonly PosPaymentMethod[];
   itemCount: number;
   customerName: string;
   total: number;
@@ -80,7 +85,7 @@ export function PosCheckout({
 
   function addPayment() {
     const key = `p-${Date.now()}`;
-    onPayments([...payments, { key, method: 'CARD', amount: missing }]);
+    onPayments([...payments, { key, method: nextPosMethod(methods, payments.map((p) => p.method)), amount: missing }]);
     setActiveKey(key);
   }
 
@@ -108,7 +113,7 @@ export function PosCheckout({
           <section aria-label="Medio de pago" className="space-y-2">
             <p className="text-xs font-medium text-muted-foreground">Medio de pago</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {(Object.keys(PAYMENT_METHOD_LABELS) as PosPaymentMethod[]).map((method) => (
+              {methods.map((method) => (
                 <Button
                   key={method}
                   type="button"
