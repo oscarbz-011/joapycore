@@ -13,6 +13,7 @@ packages:
 # body-parser, multer y zod: pnpm audit del 29/10/2026.
 # effect (ReDoS, GHSA-7589-6fvf-x4pw): @prisma/config fija 3.20.0; 19/11/2026.
 # cross-spawn, engine.io y ws: pnpm audit del 01/12/2026.
+# mysql2 (GHSA-f763-mv98-7rv9): pnpm audit del 23/12/2026.
 allowBuilds:
   '@parcel/watcher': true
   '@prisma/engines': true
@@ -33,7 +34,16 @@ overrides:
   fast-uri@<3.1.6: ^3.1.6
   js-yaml@>=4.0.0 <4.3.2: ^4.3.2
   multer@<2.5.0: ^2.5.0
-  mysql2@<3.22.0: ^3.22.0
+  mysql2@<3.25.0: ^3.25.0
   unzipper@<0.12.4: ^0.12.5
   ws@>=8.0.0 <8.23.0: ^8.23.0
   zod@>=4.0.0 <4.6.6: ^4.6.6
+
+# domutils <4.1.0: el arreglo solo existe en domutils 4, que es solo ESM y Jest no
+# lo puede cargar. Lo usa únicamente htmlparser2 (mailparser, html-to-text), y las
+# funciones afectadas (removeSubsets, getFeed) no se llaman en ningún camino del back.
+# Revisar cuando html-to-text/htmlparser2 pasen a domutils 4. 23/12/2026.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr
