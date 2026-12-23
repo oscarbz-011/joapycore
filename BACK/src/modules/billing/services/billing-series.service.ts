@@ -53,7 +53,7 @@ const DOCUMENT_NAMES: Record<
 };
 
 export const MISSING_ACTIVITY =
-  'Cargá la actividad económica de la empresa en Configuración → Mi empresa: tiene que figurar en el documento';
+  'Cargá la actividad económica de la empresa en Configuración → Facturación: tiene que figurar en el documento';
 
 /** Si la empresa tiene al menos una actividad económica con descripción. */
 export function hasEconomicActivity(value: unknown): boolean {
