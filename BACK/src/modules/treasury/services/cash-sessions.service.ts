@@ -11,6 +11,7 @@ import type { AuditLogEvent } from '../../../audit/audit-log.event';
 import type {
   CashSessions,
   PosTillClosing,
+  PosTillPreview,
   TillCount,
   TillFund,
 } from '../../../common/contracts/cash-sessions.contract';
@@ -260,6 +261,30 @@ export class CashSessionsService implements CashSessions {
     );
     this.auditClosing(tenantId, actor.id, id, closing);
     return this.detail(tenantId, actor, id);
+  }
+
+  async previewForPos(
+    tenantId: string,
+    sessionId: string,
+  ): Promise<PosTillPreview | null> {
+    const session = await this.sessions.findById(tenantId, sessionId);
+    if (session?.status !== 'OPEN') return null;
+    const [totals, outflows] = await Promise.all([
+      this.sessions.totals(tenantId, session.id, session.accountId),
+      this.sessions.outflowsOf(tenantId, session.id),
+    ]);
+    return {
+      opening: session.openingDeclared,
+      cashIn: totals.in,
+      cashOut: totals.out,
+      expected: session.account.balance,
+      outflows: outflows.map((o) => ({
+        kind: o.kind,
+        reason: o.reason,
+        amount: o.amount,
+        status: o.status,
+      })),
+    };
   }
 
   async closeForPos(
