@@ -37,6 +37,7 @@ export class PosSessionsRepository {
           printFormat: true,
           thermalPaperConservation: true,
           financialAccountId: true,
+          viewMode: true,
         },
       },
       cashier: { select: { id: true, firstName: true, lastName: true } },

@@ -7,6 +7,12 @@ enum PosPrintFormat {
   HALF_LETTER
 }
 
+// Vista fija de la terminal; null = automática según el equipo.
+enum PosViewMode {
+  TOUCH
+  DESKTOP
+}
+
 enum PosSessionStatus {
   OPEN
   CLOSED
@@ -29,6 +35,7 @@ model PosTerminal {
   thermalPaperConservation String?        @map("thermal_paper_conservation")
   // Cuenta de caja de Tesorería donde entra el efectivo que cobra la terminal.
   financialAccountId       String?        @map("financial_account_id")
+  viewMode                 PosViewMode?   @map("view_mode")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
