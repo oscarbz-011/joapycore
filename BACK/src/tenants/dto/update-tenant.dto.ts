@@ -6,7 +6,6 @@ import {
   IsEmail,
   IsEnum,
   IsInt,
-  IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
@@ -42,8 +41,9 @@ export class ActividadEconomicaDto {
 
   @ApiProperty({ description: 'Descripción de la actividad' })
   @Transform(trim)
-  @IsString({ message: 'Falta la descripción de la actividad económica' })
-  @IsNotEmpty({ message: 'Falta la descripción de la actividad económica' })
+  @Matches(/\S/, {
+    message: 'Falta la descripción de la actividad económica',
+  })
   @MaxLength(300, {
     message: 'La descripción de la actividad tiene hasta 300 caracteres',
   })
@@ -58,9 +58,10 @@ export class UpdateTenantDto {
   name?: string;
 
   @ApiPropertyOptional({ description: 'Razón social legal' })
-  @IsOptional()
-  @IsString()
-  razonSocial?: string | null;
+  @ValidateIf(unlessOmitted)
+  @Transform(trim)
+  @Matches(/\S/, { message: 'Falta la razón social' })
+  razonSocial?: string;
 
   @ApiPropertyOptional({ description: 'Nombre de fantasía (para SIFEN d006)' })
   @IsOptional()

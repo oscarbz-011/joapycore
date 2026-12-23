@@ -45,12 +45,14 @@ describe('UpdateTenantDto', () => {
 
   it('lets optional fields be cleared with null', () => {
     expect(
-      messages({ razonSocial: null, phone: null, departamentoCodigo: null }),
+      messages({ nombreFantasia: null, phone: null, departamentoCodigo: null }),
     ).toEqual([]);
   });
 
   it('does not let a required field be cleared with null', () => {
     expect(messages({ name: null })).not.toEqual([]);
     expect(messages({ country: null })).not.toEqual([]);
+    expect(messages({ razonSocial: ' ' })).toEqual(['Falta la razón social']);
+    expect(messages({ razonSocial: null })).toEqual(['Falta la razón social']);
   });
 });
