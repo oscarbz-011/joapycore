@@ -21,7 +21,7 @@ import {
   type ActivePosSession,
   type CreatePosSaleItem,
   type CreatePosSalePayment,
-  type PosPaymentMethod,
+  type PosPaymentOption,
   type PosSession,
 } from '../../../../lib/api/pos';
 import { inventoryApi, type ProductWithStock } from '../../../../lib/api/inventory';
@@ -39,7 +39,7 @@ import { PosTicket } from '@/components/pos/pos-ticket';
 import { PosViewSwitch } from '@/components/pos/pos-view-switch';
 import { usePosViewMode } from '@/components/pos/use-pos-view-mode';
 import { buyerSummary } from '@/lib/pos-customer';
-import { DEFAULT_POS_PAYMENT_METHODS, firstPosMethod } from '@/lib/pos-payment-methods';
+import { activePosMethods, firstPosMethod, keepAvailable, typedPayments } from '@/lib/pos-payment-methods';
 import { addToCart, cartTotal, serialsComplete, type CartLine } from '@/lib/pos-cart';
 import { usePosAccountGaps } from '@/components/treasury/use-pos-account-gaps';
 import { CashCountForm } from '@/components/treasury/cash/cash-count-form';
@@ -276,9 +276,9 @@ function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: 
 
 // ── Sale ─────────────────────────────────────────────────────────────────────
 
-const firstPayment = (methods: readonly PosPaymentMethod[]): PaymentLine => ({
+const firstPayment = (methods: readonly PosPaymentOption[]): PaymentLine => ({
   key: 'p0',
-  method: firstPosMethod(methods),
+  methodId: firstPosMethod(methods)?.id ?? '',
   amount: 0,
 });
 
@@ -295,8 +295,8 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
     queryFn: settingsApi.getSalesConfig,
   });
   const presentationsEnabled = salesConfig?.presentationsEnabled ?? false;
-  const { data: posSettings } = useQuery({ queryKey: ['pos-settings'], queryFn: posApi.getSettings });
-  const methods = posSettings?.paymentMethods ?? DEFAULT_POS_PAYMENT_METHODS;
+  const methodsQuery = useQuery({ queryKey: ['pos-payment-methods'], queryFn: posApi.listPaymentMethods });
+  const methods = activePosMethods(methodsQuery.data ?? []);
   const { data: sessionSales = [] } = useQuery({
     queryKey: ['pos-session-sales', session.id],
     queryFn: () => posApi.listSessionSales(session.id),
@@ -326,7 +326,8 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
   const total = cartTotal(cart);
   const paidTotal = sumMoney(payments.map((p) => p.amount || 0)).toNumber();
   // El efectivo se cobra redondeado hacia abajo a 50; lo electrónico, exacto.
-  const paymentParts = payments.map((p) => ({ amount: p.amount || 0, method: p.method }));
+  const typed = typedPayments(payments, methods);
+  const paymentParts = typed.map((p) => ({ amount: p.amount || 0, method: p.method }));
   const rounding = cashRounding(total, paymentParts).toNumber();
   const toPay = amountToPay(total, paymentParts).toNumber();
 
@@ -365,7 +366,7 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
       }));
       const paymentsPayload: CreatePosSalePayment[] = payments
         .filter((p) => p.amount > 0)
-        .map((p) => ({ amount: p.amount, paymentMethod: p.method }));
+        .map((p) => ({ amount: p.amount, methodId: p.methodId }));
       return posApi.createSale({
         customerId: customer?.id,
         items,
@@ -413,7 +414,7 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
     onError: (err: Error) => setError(apiErrorMessage(err, 'No se pudo reimprimir la factura')),
   });
 
-  const accountGaps = usePosAccountGaps(payments, session.terminal);
+  const accountGaps = usePosAccountGaps(typed, session.terminal);
   const checkoutBlocked =
     cart.length === 0 || total <= 0
       ? 'Agregá productos al ticket'
@@ -423,8 +424,16 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
           ? numberProblem
           : !serialsComplete(cart)
             ? 'Cargá los números de serie de los productos serializados'
-            : null;
-  const canConfirm = checkoutBlocked === null && paidTotal >= toPay && accountGaps.length === 0;
+            : methodsQuery.isError
+              ? 'No se pudieron cargar los medios de pago del POS'
+              : methods.length === 0
+                ? 'Cargando los medios de pago…'
+                : null;
+  const canConfirm =
+    checkoutBlocked === null &&
+    paidTotal >= toPay &&
+    accountGaps.length === 0 &&
+    typed.length === payments.length;
   const touch = view.mode === 'TOUCH';
   const salesTotal = sumMoney(
     sessionSales.map((s) => sumMoney(s.items.map((i) => exact(i.unitPrice).mul(i.quantity)))),
@@ -518,7 +527,7 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
             onCheckout={() => {
               setError('');
               // La empresa pudo cambiar los medios de pago mientras la caja estaba abierta.
-              setPayments((ps) => ps.map((x) => (methods.includes(x.method) ? x : { ...x, method: firstPosMethod(methods) })));
+              setPayments((ps) => keepAvailable(ps, methods));
               setStep('checkout');
             }}
             checkoutBlocked={checkoutBlocked}

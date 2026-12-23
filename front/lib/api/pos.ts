@@ -12,7 +12,13 @@ export type PosPaymentMethod = import('../payment-methods').PaymentMethod;
 // /pos/sales and /pos/sales/history additionally include salePayments,
 // which the generic SaleOrder type (sales.ts) doesn't declare.
 export interface PosSaleOrder extends SaleOrder {
-  salePayments: { id: string; amount: number; paymentMethod: PosPaymentMethod }[];
+  salePayments: {
+    id: string;
+    amount: number;
+    paymentMethod: PosPaymentMethod;
+    /** Nombre del medio de pago del POS con que se cobró. */
+    methodName?: string | null;
+  }[];
 }
 
 export type PosPrintFormat = 'THERMAL_58' | 'THERMAL_80' | 'A4' | 'HALF_LETTER';
@@ -82,9 +88,19 @@ export interface ActivePosSession extends PosSession {
   invoiceSeries: PosInvoiceSeries | null;
 }
 
-/** Medios de pago que ofrece el POS de la empresa. */
-export interface PosSettings {
-  paymentMethods: PosPaymentMethod[];
+/** Medio de pago del POS de la empresa: el tipo define la factura y la cuenta de Tesorería. */
+export interface PosPaymentOption {
+  id: string;
+  name: string;
+  type: PosPaymentMethod;
+  isActive: boolean;
+  position: number;
+}
+
+export interface PosPaymentOptionPayload {
+  name?: string;
+  type?: PosPaymentMethod;
+  isActive?: boolean;
 }
 
 export interface CreatePosTerminalPayload {
@@ -130,7 +146,7 @@ export interface CreatePosSaleItem {
 
 export interface CreatePosSalePayment {
   amount: number;
-  paymentMethod: PosPaymentMethod;
+  methodId: string;
   reference?: string;
 }
 
@@ -149,7 +165,7 @@ export interface PosReceipt extends FiscalReceipt {
   cashierName: string;
   printFormat: PosPrintFormat;
   paperConservation: string | null;
-  payments: { paymentMethod: PosPaymentMethod; amount: number }[];
+  payments: { paymentMethod: PosPaymentMethod; methodName?: string | null; amount: number }[];
   change: number;
 }
 
@@ -171,10 +187,14 @@ export const posApi = {
     apiClient.patch(`/pos/terminals/${id}`, dto).then((r) => r.data),
 
   // Sessions
-  getSettings: (): Promise<PosSettings> => apiClient.get('/pos/settings').then((r) => r.data),
+  listPaymentMethods: (): Promise<PosPaymentOption[]> =>
+    apiClient.get('/pos/payment-methods').then((r) => r.data),
 
-  updateSettings: (dto: PosSettings): Promise<PosSettings> =>
-    apiClient.put('/pos/settings', dto).then((r) => r.data),
+  createPaymentMethod: (dto: { name: string; type: PosPaymentMethod }): Promise<PosPaymentOption> =>
+    apiClient.post('/pos/payment-methods', dto).then((r) => r.data),
+
+  updatePaymentMethod: (id: string, dto: PosPaymentOptionPayload): Promise<PosPaymentOption> =>
+    apiClient.patch(`/pos/payment-methods/${id}`, dto).then((r) => r.data),
 
   getActiveSession: (): Promise<ActivePosSession | null> =>
     apiClient.get('/pos/sessions/active').then((r) => r.data),

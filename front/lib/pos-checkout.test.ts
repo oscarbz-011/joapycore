@@ -55,17 +55,43 @@ describe('POS view mode', () => {
 });
 
 describe('POS payment methods', async () => {
-  const { firstPosMethod, nextPosMethod, toggleMethod } = await import('./pos-payment-methods');
+  const { activePosMethods, firstPosMethod, keepAvailable, nextPosMethod, typedPayments } = await import(
+    './pos-payment-methods'
+  );
+  const method = (id: string, type: 'CASH' | 'QR' | 'CARD', isActive = true) => ({
+    id,
+    name: id,
+    type,
+    isActive,
+    position: 0,
+  });
+  const cash = method('Efectivo', 'CASH');
+  const qr = method('Bancard QR', 'QR');
+  const card = method('Tarjeta', 'CARD');
 
   it('starts in cash and proposes another method for a second payment', () => {
-    expect(firstPosMethod(['QR', 'CASH', 'CARD'])).toBe('CASH');
-    expect(firstPosMethod(['QR', 'CARD'])).toBe('QR');
-    expect(nextPosMethod(['CASH', 'QR', 'CARD'], ['CASH'])).toBe('QR');
-    expect(nextPosMethod(['CASH'], ['CASH'])).toBe('CASH');
+    expect(firstPosMethod([qr, cash, card])).toBe(cash);
+    expect(firstPosMethod([qr, card])).toBe(qr);
+    expect(nextPosMethod([cash, qr, card], ['Efectivo'])).toBe(qr);
+    expect(nextPosMethod([cash], ['Efectivo'])).toBe(cash);
+    expect(firstPosMethod([])).toBeUndefined();
   });
 
-  it('turns a method on in the POS order and off again', () => {
-    expect(toggleMethod(['CASH', 'CARD'], 'QR')).toEqual(['CASH', 'QR', 'CARD']);
-    expect(toggleMethod(['CASH', 'QR', 'CARD'], 'QR')).toEqual(['CASH', 'CARD']);
+  it('offers only the active methods', () => {
+    expect(activePosMethods([cash, method('Giros', 'CARD', false), qr])).toEqual([cash, qr]);
+  });
+
+  it('knows the type of each payment by its method', () => {
+    expect(typedPayments([{ methodId: 'Bancard QR', amount: 5 }], [cash, qr])).toEqual([
+      { methodId: 'Bancard QR', amount: 5, method: 'QR' },
+    ]);
+    expect(typedPayments([{ methodId: 'gone', amount: 5 }], [cash])).toEqual([]);
+  });
+
+  it('moves a payment to the first method when its method was taken out', () => {
+    expect(keepAvailable([{ methodId: 'gone' }, { methodId: 'Bancard QR' }], [cash, qr])).toEqual([
+      { methodId: 'Efectivo' },
+      { methodId: 'Bancard QR' },
+    ]);
   });
 });

@@ -1,91 +1,273 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiErrorMessage } from '@/lib/api/api-error';
-import { posApi, type PosPaymentMethod } from '@/lib/api/pos';
-import { usePermission } from '@/lib/permissions';
-import {
-  DEFAULT_POS_PAYMENT_METHODS,
-  POS_PAYMENT_METHOD_ORDER,
-  sortPosMethods,
-  toggleMethod,
-} from '@/lib/pos-payment-methods';
-import { PAYMENT_METHOD_LABELS } from '@/components/pos/pos-checkout';
+import { Pencil, Plus } from 'lucide-react';
+import { SortableHeader } from '@/components/sortable-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { apiErrorMessage } from '@/lib/api/api-error';
+import { posApi, type PosPaymentMethod, type PosPaymentOption } from '@/lib/api/pos';
+import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '@/lib/payment-methods';
+import { usePermission } from '@/lib/permissions';
+import { useTableSort } from '@/lib/use-table-sort';
 
-const sameMethods = (a: readonly PosPaymentMethod[], b: readonly PosPaymentMethod[]) =>
-  sortPosMethods(a).join() === sortPosMethods(b).join();
+const SORT = {
+  name: (m: PosPaymentOption) => m.name,
+  type: (m: PosPaymentOption) => PAYMENT_METHOD_LABELS[m.type],
+  status: (m: PosPaymentOption) => (m.isActive ? 0 : 1),
+};
 
+const byPosition = (a: PosPaymentOption, b: PosPaymentOption) => a.position - b.position;
+
+function TypeSelect({
+  id,
+  value,
+  onChange,
+  disabled,
+}: Readonly<{ id: string; value: PosPaymentMethod | null; onChange: (v: PosPaymentMethod) => void; disabled?: boolean }>) {
+  return (
+    <Select value={value ?? ''} onValueChange={(v) => v && onChange(v as PosPaymentMethod)} disabled={disabled}>
+      <SelectTrigger id={id} className="w-full">
+        <span className="flex-1 truncate text-left text-sm">
+          {value ? PAYMENT_METHOD_LABELS[value] : 'Elegí el tipo'}
+        </span>
+      </SelectTrigger>
+      <SelectContent>
+        {PAYMENT_METHODS.map((m) => (
+          <SelectItem key={m} value={m}>
+            {PAYMENT_METHOD_LABELS[m]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** Problema del formulario, o null si se puede guardar. */
+export function paymentMethodProblem(
+  name: string,
+  type: PosPaymentMethod | null,
+  others: readonly PosPaymentOption[],
+): string | null {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  if (!clean) return 'Escribí el nombre del medio de pago';
+  if (!type) return 'Elegí el tipo del medio de pago';
+  const same = others.find((m) => m.name.toLocaleLowerCase('es') === clean.toLocaleLowerCase('es'));
+  return same ? `Ya hay un medio de pago llamado ${same.name}` : null;
+}
+
+/** Medios de pago que el POS de la empresa ofrece al cobrar. */
 export function PosPaymentMethodsCard() {
   const canEdit = usePermission('pos:terminals:manage');
   const queryClient = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ['pos-settings'], queryFn: posApi.getSettings });
-  const saved = data?.paymentMethods ?? DEFAULT_POS_PAYMENT_METHODS;
-  const [draft, setDraft] = useState<PosPaymentMethod[] | null>(null);
-  const methods = draft ?? saved;
-  const dirty = draft !== null && !sameMethods(draft, saved);
+  const query = useQuery({ queryKey: ['pos-payment-methods'], queryFn: posApi.listPaymentMethods });
+  const methods = query.data ?? [];
+  const { sorted, sort, toggle } = useTableSort(methods, SORT, byPosition);
 
-  const save = useMutation({
-    mutationFn: () => posApi.updateSettings({ paymentMethods: methods }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['pos-settings'] });
-      setDraft(null);
+  const [name, setName] = useState('');
+  const [type, setType] = useState<PosPaymentMethod | null>(null);
+  const [tried, setTried] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; name: string; type: PosPaymentMethod } | null>(null);
+  const [error, setError] = useState('');
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['pos-payment-methods'] });
+
+  const create = useMutation({
+    mutationFn: posApi.createPaymentMethod,
+    onSuccess: () => {
+      setName('');
+      setType(null);
+      setTried(false);
+      setError('');
+      void refresh();
     },
+    onError: (err: Error) => setError(apiErrorMessage(err, 'No se pudo agregar el medio de pago')),
   });
 
+  const update = useMutation({
+    mutationFn: (v: { id: string; dto: Parameters<typeof posApi.updatePaymentMethod>[1] }) =>
+      posApi.updatePaymentMethod(v.id, v.dto),
+    onSuccess: () => {
+      setEditing(null);
+      setError('');
+      void refresh();
+    },
+    onError: (err: Error) => setError(apiErrorMessage(err, 'No se pudo guardar el medio de pago')),
+  });
+
+  const newProblem = paymentMethodProblem(name, type, methods);
+  const editProblem = editing
+    ? paymentMethodProblem(editing.name, editing.type, methods.filter((m) => m.id !== editing.id))
+    : null;
+  const activeCount = methods.filter((m) => m.isActive).length;
+  const busy = create.isPending || update.isPending;
+
+  function submitNew(e: FormEvent) {
+    e.preventDefault();
+    setTried(true);
+    if (newProblem || !type) return;
+    create.mutate({ name: name.trim().replace(/\s+/g, ' '), type });
+  }
+
   return (
-    <Card className="space-y-4 p-6">
-      <div>
-        <h2 className="text-sm font-semibold text-foreground">Medios de pago del POS</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Los que el cajero puede elegir al cobrar en cualquier caja de la empresa.
+    <Card className="overflow-hidden p-0">
+      <div className="space-y-1 px-6 pt-5 pb-3">
+        <h3 className="text-sm font-semibold text-foreground">Medios de pago del POS</h3>
+        <p className="text-xs text-muted-foreground">
+          Los que el cajero puede elegir al cobrar en cualquier caja de la empresa. El tipo define cómo sale en la
+          factura y a qué cuenta de Tesorería entra el dinero.
         </p>
       </div>
 
-      {isLoading ? (
-        <div className="h-24 animate-pulse rounded-lg bg-muted/30" />
-      ) : error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {apiErrorMessage(error, 'No se pudieron cargar los medios de pago del POS')}
+      {query.isLoading ? (
+        <p className="px-6 pb-5 text-sm text-muted-foreground">Cargando los medios de pago…</p>
+      ) : query.isError ? (
+        <p role="alert" className="px-6 pb-5 text-sm text-destructive">
+          {apiErrorMessage(query.error, 'No se pudieron cargar los medios de pago')}
         </p>
       ) : (
-        <fieldset disabled={!canEdit || save.isPending} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <legend className="sr-only">Medios de pago habilitados</legend>
-          {POS_PAYMENT_METHOD_ORDER.map((method) => {
-            const id = `pos-method-${method}`;
-            return (
-              <label key={method} htmlFor={id} className="flex items-center gap-2 text-sm text-foreground">
-                <Checkbox
-                  id={id}
-                  checked={methods.includes(method)}
-                  onCheckedChange={() => setDraft(toggleMethod(methods, method))}
-                />
-                {PAYMENT_METHOD_LABELS[method]}
-              </label>
-            );
-          })}
-        </fieldset>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="border-y border-border bg-muted/30 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              <tr>
+                <SortableHeader label="Nombre" sortKey="name" sort={sort} onSort={toggle} />
+                <SortableHeader label="Tipo" sortKey="type" sort={sort} onSort={toggle} />
+                <SortableHeader label="Estado" sortKey="status" sort={sort} onSort={toggle} />
+                {canEdit && (
+                  <th className="px-4 py-3 text-right">
+                    <span className="sr-only">Acciones</span>
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {sorted.map((m) =>
+                editing?.id === m.id ? (
+                  <tr key={m.id} className="bg-muted/20">
+                    <td className="px-4 py-2">
+                      <Input
+                        aria-label="Nombre del medio de pago"
+                        value={editing.name}
+                        maxLength={60}
+                        onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                        aria-invalid={editProblem !== null}
+                        autoFocus
+                      />
+                    </td>
+                    <td className="px-4 py-2">
+                      <TypeSelect
+                        id={`pm-type-${m.id}`}
+                        value={editing.type}
+                        onChange={(t) => setEditing({ ...editing, type: t })}
+                      />
+                    </td>
+                    <td className="px-4 py-2 text-xs text-destructive" aria-live="polite">
+                      {editProblem}
+                    </td>
+                    <td className="px-4 py-2">
+                      <div className="flex justify-end gap-2">
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(null)} disabled={busy}>
+                          Cancelar
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy || editProblem !== null}
+                          onClick={() =>
+                            update.mutate({
+                              id: m.id,
+                              dto: { name: editing.name.trim().replace(/\s+/g, ' '), type: editing.type },
+                            })
+                          }
+                        >
+                          Guardar
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={m.id}>
+                    <td className="px-4 py-3 font-medium text-foreground">{m.name}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{PAYMENT_METHOD_LABELS[m.type]}</td>
+                    <td className="px-4 py-3">
+                      <Badge variant={m.isActive ? 'secondary' : 'outline'}>{m.isActive ? 'Activo' : 'De baja'}</Badge>
+                    </td>
+                    {canEdit && (
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => {
+                              setError('');
+                              setEditing({ id: m.id, name: m.name, type: m.type });
+                            }}
+                          >
+                            <Pencil size={13} /> Editar
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busy || (m.isActive && activeCount <= 1)}
+                            title={m.isActive && activeCount <= 1 ? 'El POS necesita al menos un medio de pago activo' : undefined}
+                            onClick={() => update.mutate({ id: m.id, dto: { isActive: !m.isActive } })}
+                          >
+                            {m.isActive ? 'Dar de baja' : 'Reactivar'}
+                          </Button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
 
-      {methods.length === 0 && <p className="text-xs text-destructive">Elegí al menos un medio de pago.</p>}
-      {save.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {apiErrorMessage(save.error, 'No se pudieron guardar los medios de pago')}
+      {error && (
+        <p role="alert" className="px-6 pt-3 text-sm text-destructive">
+          {error}
         </p>
       )}
 
-      {canEdit && (
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={!dirty || save.isPending} onClick={() => setDraft(null)}>
-            Descartar
-          </Button>
-          <Button disabled={!dirty || methods.length === 0 || save.isPending} onClick={() => save.mutate()}>
-            {save.isPending ? 'Guardando…' : 'Guardar medios de pago'}
-          </Button>
-        </div>
+      {canEdit && query.isSuccess && (
+        <form onSubmit={submitNew} className="space-y-3 border-t border-border px-6 py-5" noValidate>
+          <p className="text-sm font-medium text-foreground">Nuevo medio de pago</p>
+          <div className="grid gap-3 md:grid-cols-[1fr_16rem_auto] md:items-end">
+            <div className="space-y-1.5">
+              <Label htmlFor="pm-new-name">Nombre</Label>
+              <Input
+                id="pm-new-name"
+                placeholder="Ej.: Bancard QR, Tigo Money, Tarjeta Visa"
+                value={name}
+                maxLength={60}
+                onChange={(e) => setName(e.target.value)}
+                aria-invalid={tried && newProblem !== null}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="pm-new-type">Tipo</Label>
+              <TypeSelect id="pm-new-type" value={type} onChange={setType} />
+            </div>
+            <Button type="submit" disabled={busy}>
+              <Plus size={14} /> {create.isPending ? 'Agregando…' : 'Agregar'}
+            </Button>
+          </div>
+          {tried && newProblem && (
+            <p role="alert" className="text-xs text-destructive">
+              {newProblem}
+            </p>
+          )}
+        </form>
       )}
     </Card>
   );

@@ -5,7 +5,7 @@ import { ArrowLeft, Delete, Plus, Trash2 } from 'lucide-react';
 import { NumericInput } from '@/components/numeric-input';
 import { PosAccountGapsNotice } from '@/components/treasury/pos-account-gaps-notice';
 import { Button } from '@/components/ui/button';
-import type { PosPaymentMethod } from '@/lib/api/pos';
+import type { PosPaymentOption } from '@/lib/api/pos';
 import {
   eraseKey,
   formatGs,
@@ -14,23 +14,13 @@ import {
   quickCashAmounts,
   type KeypadKey,
 } from '@/lib/pos-checkout';
-import { nextPosMethod } from '@/lib/pos-payment-methods';
+import { methodById, nextPosMethod } from '@/lib/pos-payment-methods';
 import type { PosViewMode } from '@/lib/pos-view-mode';
 import { cn } from '@/lib/utils';
 
-export const PAYMENT_METHOD_LABELS: Record<PosPaymentMethod, string> = {
-  CASH: 'Efectivo',
-  QR: 'QR',
-  CARD: 'Tarjeta',
-  BANK_TRANSFER: 'Transferencia',
-  PAGO_EXPRESS: 'Pago Express',
-  AQUI_PAGO: 'Aquí Pago',
-  CHECK: 'Cheque',
-};
-
 export interface PaymentLine {
   key: string;
-  method: PosPaymentMethod;
+  methodId: string;
   amount: number;
 }
 
@@ -54,8 +44,8 @@ export function PosCheckout({
   onBack,
 }: Readonly<{
   mode: PosViewMode;
-  /** Medios de pago que acepta el POS de la empresa. */
-  methods: readonly PosPaymentMethod[];
+  /** Medios de pago activos del POS de la empresa. */
+  methods: readonly PosPaymentOption[];
   itemCount: number;
   customerName: string;
   total: number;
@@ -76,7 +66,10 @@ export function PosCheckout({
   const paid = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
   const { missing, change } = paymentProgress(toPay, paid);
   const dueForActive = Math.max(0, toPay - (paid - (active?.amount || 0)));
-  const changeOutsideCash = change > 0 && !payments.some((p) => p.method === 'CASH' && p.amount > 0);
+  const activeMethod = active ? methodById(methods, active.methodId) : undefined;
+  const isCash = (line: PaymentLine) => methodById(methods, line.methodId)?.type === 'CASH';
+  const nameOf = (line: PaymentLine) => methodById(methods, line.methodId)?.name ?? 'Medio de pago';
+  const changeOutsideCash = change > 0 && !payments.some((p) => isCash(p) && p.amount > 0);
 
   function update(patch: Partial<PaymentLine>) {
     if (!active) return;
@@ -85,7 +78,9 @@ export function PosCheckout({
 
   function addPayment() {
     const key = `p-${Date.now()}`;
-    onPayments([...payments, { key, method: nextPosMethod(methods, payments.map((p) => p.method)), amount: missing }]);
+    const method = nextPosMethod(methods, payments.map((p) => p.methodId));
+    if (!method) return;
+    onPayments([...payments, { key, methodId: method.id, amount: missing }]);
     setActiveKey(key);
   }
 
@@ -115,14 +110,14 @@ export function PosCheckout({
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {methods.map((method) => (
                 <Button
-                  key={method}
+                  key={method.id}
                   type="button"
-                  variant={active?.method === method ? 'default' : 'outline'}
-                  aria-pressed={active?.method === method}
-                  className={bigButton}
-                  onClick={() => update({ method })}
+                  variant={active?.methodId === method.id ? 'default' : 'outline'}
+                  aria-pressed={active?.methodId === method.id}
+                  className={cn(bigButton, 'truncate')}
+                  onClick={() => update({ methodId: method.id })}
                 >
-                  {PAYMENT_METHOD_LABELS[method]}
+                  {method.name}
                 </Button>
               ))}
             </div>
@@ -132,7 +127,7 @@ export function PosCheckout({
             <section aria-label="Monto" className="space-y-3">
               <div className="flex items-end justify-between gap-3">
                 <label htmlFor="pos-payment-amount" className="text-xs font-medium text-muted-foreground">
-                  {active.method === 'CASH' ? 'Monto recibido' : `Monto en ${PAYMENT_METHOD_LABELS[active.method]}`}
+                  {activeMethod?.type === 'CASH' ? 'Monto recibido' : `Monto en ${activeMethod?.name ?? 'el medio elegido'}`}
                 </label>
                 <Button type="button" variant="secondary" size="sm" onClick={() => update({ amount: dueForActive })}>
                   Exacto {formatGs(dueForActive)}
@@ -150,7 +145,7 @@ export function PosCheckout({
                 )}
               />
 
-              {active.method === 'CASH' && quickCashAmounts(dueForActive).length > 0 && (
+              {activeMethod?.type === 'CASH' && quickCashAmounts(dueForActive).length > 0 && (
                 <div className="flex flex-wrap gap-2" aria-label="Montos rápidos">
                   {quickCashAmounts(dueForActive).map((amount) => (
                     <Button
@@ -232,7 +227,7 @@ export function PosCheckout({
                   className={cn('flex-1 justify-between', touch && 'h-12')}
                   onClick={() => setActiveKey(p.key)}
                 >
-                  <span>{PAYMENT_METHOD_LABELS[p.method]}</span>
+                  <span className="truncate">{nameOf(p)}</span>
                   <span className="font-semibold">{formatGs(p.amount)}</span>
                 </Button>
                 {payments.length > 1 && (
@@ -240,7 +235,7 @@ export function PosCheckout({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label={`Quitar el pago en ${PAYMENT_METHOD_LABELS[p.method]}`}
+                    aria-label={`Quitar el pago en ${nameOf(p)}`}
                     onClick={() => removePayment(p.key)}
                   >
                     <Trash2 size={14} />

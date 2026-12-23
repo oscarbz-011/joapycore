@@ -2,7 +2,7 @@ import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BillingSeries } from './api/billing';
-import type { ActivePosSession, PosInvoiceSeries, PosTerminal } from './api/pos';
+import type { ActivePosSession, PosInvoiceSeries, PosPaymentOption, PosTerminal } from './api/pos';
 import type { Customer } from './api/sales';
 import { STANDARD_PREPRINTED_LAYOUT } from './preprinted-form';
 
@@ -27,6 +27,7 @@ vi.mock('@tanstack/react-query', () => ({
     data: state.data[queryKey[0]],
     isLoading: false,
     isError: false,
+    isSuccess: true,
     error: null,
   }),
   useQueries: ({ queries }: { queries: Array<{ queryKey: string[] }> }) =>
@@ -117,6 +118,12 @@ function makeSession(invoiceSeries: PosInvoiceSeries | null): ActivePosSession {
     invoiceSeries,
   };
 }
+
+const METHODS: PosPaymentOption[] = [
+  { id: 'pm-cash', name: 'Efectivo', type: 'CASH', isActive: true, position: 0 },
+  { id: 'pm-qr', name: 'Bancard QR', type: 'QR', isActive: true, position: 1 },
+  { id: 'pm-card', name: 'Tarjeta', type: 'CARD', isActive: true, position: 2 },
+];
 
 function render<P extends object>(type: ComponentType<P>, props: P): string {
   return renderToStaticMarkup(createElement(type, props));
@@ -267,13 +274,13 @@ describe('POS view of the cash register', () => {
 
 describe('checkout screen', () => {
   const props = {
-    methods: ['CASH', 'QR', 'CARD'] as const,
+    methods: METHODS,
     itemCount: 2,
     customerName: 'Sin Nombre',
     total: 175_000,
     rounding: 0,
     toPay: 175_000,
-    payments: [{ key: 'p0', method: 'CASH' as const, amount: 200_000 }],
+    payments: [{ key: 'p0', methodId: 'pm-cash', amount: 200_000 }],
     onPayments: () => undefined,
     accountGaps: [],
     error: '',
@@ -302,15 +309,26 @@ describe('checkout screen', () => {
     expect(html).toContain('Cobrar y facturar');
   });
 
-  it('offers only the payment methods enabled for the POS', async () => {
+  it('offers the methods the company created, by name', async () => {
     const { PosCheckout } = await import('@/components/pos/pos-checkout');
     const html = render(PosCheckout, { ...props, mode: 'DESKTOP' });
 
     expect(html).toContain('>Efectivo<');
-    expect(html).toContain('>QR<');
+    expect(html).toContain('>Bancard QR<');
     expect(html).toContain('>Tarjeta<');
-    expect(html).not.toContain('Pago Express');
     expect(html).not.toContain('Cheque');
+  });
+
+  it('asks for the amount in a non-cash method by its name, without quick cash amounts', async () => {
+    const { PosCheckout } = await import('@/components/pos/pos-checkout');
+    const html = render(PosCheckout, {
+      ...props,
+      mode: 'DESKTOP',
+      payments: [{ key: 'p0', methodId: 'pm-qr', amount: 175_000 }],
+    });
+
+    expect(html).toContain('Monto en Bancard QR');
+    expect(html).not.toContain('Montos rápidos');
   });
 
   it('does not give change on a card payment', async () => {
@@ -318,7 +336,7 @@ describe('checkout screen', () => {
     const html = render(PosCheckout, {
       ...props,
       mode: 'DESKTOP',
-      payments: [{ key: 'p0', method: 'CARD' as const, amount: 200_000 }],
+      payments: [{ key: 'p0', methodId: 'pm-card', amount: 200_000 }],
     });
 
     expect(html).toContain('El vuelto solo se puede dar en efectivo');
@@ -326,26 +344,37 @@ describe('checkout screen', () => {
 });
 
 describe('POS payment methods settings', () => {
-  it('starts with cash, QR and card and lets a manager enable the rest', async () => {
+  it('lists the methods with their type and lets a manager create another one', async () => {
     state.permissions = ['pos:terminals:manage'];
-    state.data = { 'pos-settings': { paymentMethods: ['CASH', 'QR', 'CARD'] } };
+    state.data = { 'pos-payment-methods': [...METHODS, { ...METHODS[0], id: 'pm-old', name: 'Giros', type: 'BANK_TRANSFER', isActive: false }] };
     const { PosPaymentMethodsCard } = await import('@/components/pos/pos-payment-methods-card');
     const html = render(PosPaymentMethodsCard, {});
 
     expect(html).toContain('Medios de pago del POS');
-    for (const label of ['Efectivo', 'QR', 'Tarjeta', 'Transferencia', 'Pago Express', 'Aquí Pago', 'Cheque']) {
-      expect(html).toContain(label);
-    }
-    expect(html.match(/aria-checked="true"/g)).toHaveLength(3);
-    expect(html).toContain('Guardar medios de pago');
+    expect(html).toContain('Bancard QR');
+    expect(html).toContain('Transferencia bancaria');
+    expect(html).toContain('De baja');
+    expect(html).toContain('Reactivar');
+    expect(html).toContain('Nuevo medio de pago');
+    expect(html).toContain('Agregar');
   });
 
-  it('is read-only without permission', async () => {
-    state.data = { 'pos-settings': { paymentMethods: ['CASH'] } };
+  it('only lists the methods without permission', async () => {
+    state.data = { 'pos-payment-methods': METHODS };
     const { PosPaymentMethodsCard } = await import('@/components/pos/pos-payment-methods-card');
     const html = render(PosPaymentMethodsCard, {});
 
-    expect(html).toContain('<fieldset disabled=""');
-    expect(html).not.toContain('Guardar medios de pago');
+    expect(html).toContain('Bancard QR');
+    expect(html).not.toContain('Nuevo medio de pago');
+    expect(html).not.toContain('Dar de baja');
+  });
+
+  it('refuses an empty name, a missing type and a repeated name', async () => {
+    const { paymentMethodProblem } = await import('@/components/pos/pos-payment-methods-card');
+
+    expect(paymentMethodProblem('  ', 'CASH', METHODS)).toBe('Escribí el nombre del medio de pago');
+    expect(paymentMethodProblem('Tigo Money', null, METHODS)).toBe('Elegí el tipo del medio de pago');
+    expect(paymentMethodProblem(' bancard   qr ', 'QR', METHODS)).toBe('Ya hay un medio de pago llamado Bancard QR');
+    expect(paymentMethodProblem('Tigo Money', 'QR', METHODS)).toBeNull();
   });
 });
