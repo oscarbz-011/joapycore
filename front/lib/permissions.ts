@@ -186,6 +186,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { key: "treasury:read", label: "Ver cuentas y movimientos" },
       { key: "treasury:manage", label: "Gestionar cuentas, monedas y cotizaciones" },
       { key: "treasury:move", label: "Transferir entre cuentas y ajustar saldos" },
+      { key: "treasury:cash:operate", label: "Abrir y cerrar su caja, cobrar en efectivo y registrar egresos" },
+      { key: "treasury:cash:approve", label: "Aprobar egresos y cerrar cualquier caja" },
     ],
   },
   {

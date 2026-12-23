@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api/api-error';
@@ -17,6 +17,7 @@ import {
   proposedToAmount,
   transferProblem,
   type TransferForm,
+  accountLabel,
 } from '@/lib/treasury';
 import { NumericInput } from '@/components/numeric-input';
 import { Button } from '@/components/ui/button';
@@ -26,8 +27,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 
-function accountLabel(a: FinancialAccount) {
-  return `${a.name} · ${formatAmount(a.balance, a.currency)}`;
+function accountOption(a: FinancialAccount) {
+  return `${accountLabel(a)} · ${formatAmount(a.balance, a.currency)}`;
 }
 
 function useRate(currency: string | undefined, base: string | undefined, date: string) {
@@ -43,11 +44,20 @@ function useRate(currency: string | undefined, base: string | undefined, date: s
 }
 
 export default function TreasuryTransferPage() {
+  return (
+    <Suspense fallback={null}>
+      <TransferScreen />
+    </Suspense>
+  );
+}
+
+function TransferScreen() {
   const router = useRouter();
+  const presetFrom = useSearchParams().get('from');
   const queryClient = useQueryClient();
   const back = () => router.push(TREASURY_PATH);
   const [form, setForm] = useState<TransferForm>({
-    fromAccountId: null,
+    fromAccountId: presetFrom,
     toAccountId: null,
     amount: 0,
     toAmount: 0,
@@ -137,12 +147,12 @@ export default function TreasuryTransferPage() {
               <Label>Sale de *</Label>
               <Select value={form.fromAccountId ?? ''} onValueChange={(v) => set('fromAccountId', v || null)}>
                 <SelectTrigger className="w-full" aria-label="Cuenta de origen" disabled={accountsQuery.isLoading}>
-                  <span className="flex-1 truncate text-left text-sm">{from ? accountLabel(from) : 'Elegir cuenta'}</span>
+                  <span className="flex-1 truncate text-left text-sm">{from ? accountOption(from) : 'Elegir cuenta'}</span>
                 </SelectTrigger>
                 <SelectContent>
                   {accounts.map((a) => (
                     <SelectItem key={a.id} value={a.id}>
-                      {accountLabel(a)}
+                      {accountOption(a)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -152,14 +162,14 @@ export default function TreasuryTransferPage() {
               <Label>Entra en *</Label>
               <Select value={form.toAccountId ?? ''} onValueChange={(v) => set('toAccountId', v || null)}>
                 <SelectTrigger className="w-full" aria-label="Cuenta de destino" disabled={accountsQuery.isLoading}>
-                  <span className="flex-1 truncate text-left text-sm">{to ? accountLabel(to) : 'Elegir cuenta'}</span>
+                  <span className="flex-1 truncate text-left text-sm">{to ? accountOption(to) : 'Elegir cuenta'}</span>
                 </SelectTrigger>
                 <SelectContent>
                   {accounts
                     .filter((a) => a.id !== form.fromAccountId)
                     .map((a) => (
                       <SelectItem key={a.id} value={a.id}>
-                        {accountLabel(a)}
+                        {accountOption(a)}
                       </SelectItem>
                     ))}
                 </SelectContent>

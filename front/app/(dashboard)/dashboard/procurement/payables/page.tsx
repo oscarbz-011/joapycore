@@ -145,7 +145,7 @@ function RegisterPaymentModal({
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const invoiceWarning = payBeforeInvoiceWarning(payableInvoiceState(ap));
-  const account = useTreasuryAccount(method, ap.purchaseReceipt.purchaseOrder.branchId);
+  const account = useTreasuryAccount(method, ap.purchaseReceipt.purchaseOrder.branchId, 'OUT');
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -222,7 +222,7 @@ function RegisterPaymentModal({
             <Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="N° transferencia, cheque..." />
           </div>
 
-          <TreasuryAccountField account={account} direction="OUT" />
+          <TreasuryAccountField account={account} />
 
           <div className="space-y-1.5">
             <Label>Notas</Label>

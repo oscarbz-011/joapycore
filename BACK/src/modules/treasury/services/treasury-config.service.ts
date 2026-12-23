@@ -15,6 +15,7 @@ import type {
   UpdateTreasurySettingsDto,
   UpsertExchangeRateDto,
 } from '../dto/treasury-config.dto';
+import { CashSessionsRepository } from '../repositories/cash-sessions.repository';
 import { ExchangeRatesRepository } from '../repositories/exchange-rates.repository';
 import { FinancialAccountsRepository } from '../repositories/financial-accounts.repository';
 import { TreasurySettingsRepository } from '../repositories/treasury-settings.repository';
@@ -28,6 +29,7 @@ export class TreasuryConfigService {
     private readonly accounts: FinancialAccountsRepository,
     private readonly sources: TreasurySourcesRepository,
     private readonly eventEmitter: EventBus,
+    private readonly cashSessions: CashSessionsRepository,
   ) {}
 
   async getSettings(tenantId: string) {
@@ -170,7 +172,11 @@ export class TreasuryConfigService {
   }
 
   /** Para los formularios de cobro y pago: las cuentas posibles y la que se propone. */
-  async payableAccounts(tenantId: string, query: PayableAccountsQueryDto) {
+  async payableAccounts(
+    tenantId: string,
+    userId: string,
+    query: PayableAccountsQueryDto,
+  ) {
     const base = await this.sources.baseCurrency(tenantId);
     const [accounts, fallback] = await Promise.all([
       this.accounts.findPayable(tenantId, base),
@@ -184,7 +190,41 @@ export class TreasuryConfigService {
       fallback && accounts.some((a) => a.id === fallback.accountId)
         ? fallback.accountId
         : null;
-    return { accounts, defaultAccountId };
+    const till = await this.tillFor(tenantId, userId, query);
+    if (till.session) {
+      return {
+        accounts: accounts.filter((a) => a.id === till.session?.accountId),
+        defaultAccountId: till.session.accountId,
+        till,
+      };
+    }
+    return { accounts, defaultAccountId, till };
+  }
+
+  /** Con la caja obligatoria, el efectivo que se cobra va a la caja abierta del usuario. */
+  private async tillFor(
+    tenantId: string,
+    userId: string,
+    query: PayableAccountsQueryDto,
+  ) {
+    const collectsCash =
+      query.paymentMethod === 'CASH' && query.direction === 'IN';
+    if (!collectsCash) return { required: false, session: null };
+    const settings = await this.settings.find(tenantId);
+    if (settings && !settings.requireCashSession) {
+      return { required: false, session: null };
+    }
+    const open = await this.cashSessions.openOf(tenantId, userId);
+    return {
+      required: true,
+      session: open
+        ? {
+            id: open.id,
+            accountId: open.accountId,
+            accountName: open.account.name,
+          }
+        : null,
+    };
   }
 
   private audit(

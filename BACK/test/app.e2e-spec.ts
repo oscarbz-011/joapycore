@@ -149,6 +149,41 @@ describe('JoapyCore API (e2e)', () => {
       .expect(400);
   });
 
+  it('serves the cash registers of Tesorería only with the module on', async () => {
+    const auth = `Bearer ${tokens.accessToken}`;
+    await request(http).get('/treasury/cash/registers').expect(401);
+    await request(http)
+      .get('/treasury/cash/registers')
+      .set('Authorization', auth)
+      .expect(403);
+
+    await request(http)
+      .patch('/tenants/me/modules/treasury')
+      .set('Authorization', auth)
+      .send({ active: true })
+      .expect(200);
+    const registers = await request(http)
+      .get('/treasury/cash/registers')
+      .set('Authorization', auth)
+      .expect(200);
+    expect(Array.isArray(registers.body)).toBe(true);
+    const settings = await request(http)
+      .get('/treasury/cash/settings')
+      .set('Authorization', auth)
+      .expect(200);
+    expect(settings.body).toEqual({
+      requireCashSession: true,
+      cashOutflowMode: 'PERMISSION',
+    });
+
+    const invalid = await request(http)
+      .post('/treasury/cash/sessions')
+      .set('Authorization', auth)
+      .send({ accountId: 'no-es-un-id', declared: -1 })
+      .expect(400);
+    expect(JSON.stringify(invalid.body)).toContain('declared');
+  });
+
   it('validates the body and reports the reason', async () => {
     const res = await request(http)
       .post('/auth/login')

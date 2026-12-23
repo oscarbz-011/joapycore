@@ -1,3 +1,4 @@
+import type { CashCountInput, CashFundInput } from './treasury';
 import { apiClient } from './client';
 import type { BillingModality, FiscalReceipt } from './billing';
 import type { SaleOrder } from './sales';
@@ -57,6 +58,8 @@ export interface PosSession {
   openedAt: string;
   closedAt: string | null;
   notes: string | null;
+  /** La sesión de la caja de Tesorería que abrió el POS. */
+  cashSessionId?: string | null;
   terminal: {
     id: string;
     name: string;
@@ -90,14 +93,17 @@ export interface UpdatePosTerminalPayload {
   financialAccountId?: string | null;
 }
 
-export interface OpenPosSessionPayload {
+export interface OpenPosSessionPayload extends Pick<CashCountInput, 'count'> {
   terminalId: string;
   openingCash: number;
+  fund?: CashFundInput;
 }
 
-export interface ClosePosSessionPayload {
+export interface ClosePosSessionPayload extends Pick<CashCountInput, 'count'> {
   closingCash: number;
   notes?: string;
+  keep?: number;
+  depositAccountId?: string;
 }
 
 export interface CreatePosSaleItem {

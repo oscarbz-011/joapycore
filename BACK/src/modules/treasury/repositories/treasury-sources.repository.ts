@@ -18,6 +18,17 @@ export class TreasurySourcesRepository {
     return tenant?.currency ?? 'PYG';
   }
 
+  async people(
+    tenantId: string,
+    ids: string[],
+  ): Promise<Array<{ id: string; firstName: string; lastName: string }>> {
+    if (ids.length === 0) return [];
+    return this.prisma.user.findMany({
+      where: { tenantId, id: { in: [...new Set(ids)] } },
+      select: { id: true, firstName: true, lastName: true },
+    });
+  }
+
   findBranch(tenantId: string, id: string) {
     return this.prisma.branch.findFirst({
       where: { id, tenantId },

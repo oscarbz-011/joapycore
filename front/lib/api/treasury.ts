@@ -14,7 +14,11 @@ export type TreasurySource =
   | 'LOAN_ADVANCE'
   | 'SUPPLIER_PAYMENT'
   | 'BILLING_REFUND'
-  | 'PAYROLL';
+  | 'PAYROLL'
+  | 'CASH_COUNT'
+  | 'CASH_OUTFLOW'
+  | 'CASH_FUND'
+  | 'CASH_DEPOSIT';
 
 // Los montos llegan como texto (Decimal) para no perder precisión.
 export interface FinancialAccount {
@@ -45,6 +49,7 @@ export interface TreasuryMovement {
   transferId: string | null;
   reference: string | null;
   description: string | null;
+  paymentMethod: PaymentMethod | null;
   createdAt: string;
 }
 
@@ -59,6 +64,157 @@ export interface PayableAccount {
 export interface PayableAccounts {
   accounts: PayableAccount[];
   defaultAccountId: string | null;
+  /** Al cobrar efectivo: si hace falta caja abierta y cuál tiene quien cobra. */
+  till?: {
+    required: boolean;
+    session: { id: string; accountId: string; accountName: string } | null;
+  };
+}
+
+export type CashSessionStatus = 'OPEN' | 'CLOSED' | 'DISCREPANCY';
+export type CashOutflowMode = 'PERMISSION' | 'APPROVAL';
+export type CashOutflowKind = 'WITHDRAWAL' | 'EXPENSE';
+export type CashOutflowStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type CashDepositStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';
+
+export interface Person {
+  id: string;
+  firstName: string;
+  lastName: string;
+}
+
+export interface CashSettings {
+  requireCashSession: boolean;
+  cashOutflowMode: CashOutflowMode;
+}
+
+export interface CashRegister {
+  id: string;
+  name: string;
+  currency: string;
+  balance: string;
+  branch: { id: string; name: string } | null;
+  session: {
+    id: string;
+    openedAt: string;
+    openedFromPos: boolean;
+    openedBy: Person | null;
+  } | null;
+}
+
+export interface CashCountLine {
+  kind: 'BILL' | 'COIN';
+  value: string;
+  quantity: number;
+}
+
+export interface CashCountInput {
+  count?: { kind: 'BILL' | 'COIN'; value: number; quantity: number }[];
+  declared?: number;
+  note?: string;
+}
+
+export interface CashFundInput {
+  amount: number;
+  fromAccountId?: string;
+  origin?: string;
+}
+
+export interface CashCounterpart {
+  id: string;
+  name: string;
+  type: FinancialAccountType;
+  currency: string;
+  branch: { id: string; name: string } | null;
+}
+
+export interface CashSession {
+  id: string;
+  account: { id: string; name: string; currency: string; branchId: string | null; balance: string };
+  status: CashSessionStatus;
+  openedFromPos: boolean;
+  openedAt: string;
+  openedBy: Person | null;
+  openingExpected: string;
+  openingDeclared: string;
+  openingNote: string | null;
+  openingCount: CashCountLine[] | null;
+  fundAmount: string | null;
+  fundOrigin: string | null;
+  closedAt: string | null;
+  closedBy: Person | null;
+  closingExpected: string | null;
+  closingDeclared: string | null;
+  difference: string | null;
+  closingNote: string | null;
+  closingCount: CashCountLine[] | null;
+  keptAmount: string | null;
+  depositAmount: string | null;
+  deposit: {
+    id: string;
+    status: CashDepositStatus;
+    receivedAmount: string | null;
+    difference: string | null;
+    decidedAt: string | null;
+    decisionNote: string | null;
+  } | null;
+}
+
+/** Efectivo que sale de una caja al cerrarla y espera que Tesorería confirme que llegó. */
+export interface CashDeposit {
+  id: string;
+  sessionId: string;
+  fromAccount: { id: string; name: string };
+  toAccount: { id: string; name: string };
+  currency: string;
+  amount: string;
+  status: CashDepositStatus;
+  sentAt: string;
+  sentBy: Person | null;
+  receivedAmount: string | null;
+  difference: string | null;
+  decidedAt: string | null;
+  decidedBy: Person | null;
+  decisionNote: string | null;
+}
+
+export interface CashSessionSummary extends CashSession {
+  totalIn: string;
+  totalOut: string;
+  expected: string | null;
+}
+
+export interface CashOutflow {
+  id: string;
+  sessionId: string;
+  account: { id: string; name: string; currency: string };
+  kind: CashOutflowKind;
+  amount: string;
+  reason: string;
+  status: CashOutflowStatus;
+  requestedAt: string;
+  requestedBy: Person | null;
+  decidedAt: string | null;
+  decidedBy: Person | null;
+  decisionNote: string | null;
+}
+
+export interface CashSessionMovement extends TreasuryMovement {
+  account: { id: string; name: string; type: FinancialAccountType };
+}
+
+export interface CashSessionCollection {
+  paymentMethod: PaymentMethod;
+  count: number;
+  total: string;
+}
+
+export interface CashSessionDetail extends CashSessionSummary {
+  movements: CashSessionMovement[];
+  outflows: CashOutflow[];
+  collections: CashSessionCollection[];
+  fundAccount: { id: string; name: string } | null;
+  depositAccount: { id: string; name: string } | null;
 }
 
 export interface CurrencyInfo {
@@ -151,10 +307,15 @@ export const treasuryApi = {
   payableAccounts: (query: {
     paymentMethod: PaymentMethod;
     branchId?: string | null;
+    direction?: TreasuryDirection;
   }): Promise<PayableAccounts> =>
     apiClient
       .get('/treasury/accounts/payable', {
-        params: { paymentMethod: query.paymentMethod, branchId: query.branchId ?? undefined },
+        params: {
+          paymentMethod: query.paymentMethod,
+          branchId: query.branchId ?? undefined,
+          direction: query.direction,
+        },
       })
       .then((r) => r.data),
 
@@ -195,4 +356,58 @@ export const treasuryApi = {
 
   removeDefault: (id: string): Promise<void> =>
     apiClient.delete(`/treasury/defaults/${id}`).then(() => undefined),
+
+  cashSettings: (): Promise<CashSettings> =>
+    apiClient.get('/treasury/cash/settings').then((r) => r.data),
+
+  updateCashSettings: (dto: Partial<CashSettings>): Promise<CashSettings> =>
+    apiClient.patch('/treasury/cash/settings', dto).then((r) => r.data),
+
+  cashRegisters: (): Promise<CashRegister[]> =>
+    apiClient.get('/treasury/cash/registers').then((r) => r.data),
+
+  myCashSession: (): Promise<CashSessionSummary | null> =>
+    apiClient.get('/treasury/cash/sessions/mine').then((r) => (r.data === '' ? null : r.data)),
+
+  cashSessions: (filters: { accountId?: string; status?: CashSessionStatus } = {}): Promise<CashSession[]> =>
+    apiClient.get('/treasury/cash/sessions', { params: filters }).then((r) => r.data),
+
+  cashSession: (id: string): Promise<CashSessionDetail> =>
+    apiClient.get(`/treasury/cash/sessions/${id}`).then((r) => r.data),
+
+  cashCounterparts: (accountId: string): Promise<CashCounterpart[]> =>
+    apiClient.get(`/treasury/cash/registers/${accountId}/counterparts`).then((r) => r.data),
+  openCashSession: (
+    dto: CashCountInput & { accountId: string; fund?: CashFundInput },
+  ): Promise<CashSessionSummary> =>
+    apiClient.post('/treasury/cash/sessions', dto).then((r) => r.data),
+
+  closeCashSession: (
+    id: string,
+    dto: CashCountInput & { keep?: number; depositAccountId?: string },
+  ): Promise<CashSessionDetail> =>
+    apiClient.post(`/treasury/cash/sessions/${id}/close`, dto).then((r) => r.data),
+
+  registerCashOutflow: (
+    sessionId: string,
+    dto: { kind: CashOutflowKind; amount: number; reason: string },
+  ): Promise<CashOutflow> =>
+    apiClient.post(`/treasury/cash/sessions/${sessionId}/outflows`, dto).then((r) => r.data),
+
+  pendingCashOutflows: (): Promise<CashOutflow[]> =>
+    apiClient.get('/treasury/cash/outflows/pending').then((r) => r.data),
+
+  decideCashOutflow: (id: string, approve: boolean, note?: string): Promise<CashOutflow> =>
+    apiClient
+      .post(`/treasury/cash/outflows/${id}/${approve ? 'approve' : 'reject'}`, { note })
+      .then((r) => r.data),
+
+  cashDeposits: (status?: CashDepositStatus): Promise<CashDeposit[]> =>
+    apiClient.get('/treasury/cash/deposits', { params: status ? { status } : {} }).then((r) => r.data),
+
+  confirmCashDeposit: (id: string, dto: { receivedAmount?: number; note?: string }): Promise<CashDeposit> =>
+    apiClient.post(`/treasury/cash/deposits/${id}/confirm`, dto).then((r) => r.data),
+
+  rejectCashDeposit: (id: string, note: string): Promise<CashDeposit> =>
+    apiClient.post(`/treasury/cash/deposits/${id}/reject`, { note }).then((r) => r.data),
 };

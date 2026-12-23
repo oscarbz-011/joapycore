@@ -6,17 +6,25 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { Trash2 } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { branchesApi } from '@/lib/api/branches';
-import { treasuryApi, type AccountDefault, type CurrencyInfo, type TreasurySettings } from '@/lib/api/treasury';
+import {
+  treasuryApi,
+  type AccountDefault,
+  type CashOutflowMode,
+  type CurrencyInfo,
+  type TreasurySettings,
+} from '@/lib/api/treasury';
 import { formatDatePY, todayISODate } from '@/lib/date';
 import { money } from '@/lib/money';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, type PaymentMethod } from '@/lib/payment-methods';
 import {
   AMOUNT_INPUT_CLASS,
+  CASH_OUTFLOW_MODE_LABELS,
   TREASURY_PATH,
   currencyOptionGroups,
   defaultAccountOptions,
   foreignCurrencies,
   formatAmount,
+  accountLabel,
 } from '@/lib/treasury';
 import { usePermission } from '@/lib/permissions';
 import { useTableSort } from '@/lib/use-table-sort';
@@ -26,6 +34,7 @@ import { SortableHeader } from '@/components/sortable-header';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
@@ -47,7 +56,8 @@ export default function TreasurySettingsPage() {
       <div>
         <h1 className="text-xl font-semibold text-foreground">Configuración de Tesorería</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Las monedas con las que trabaja la empresa, su cotización y en qué cuenta entra cada cobro según el medio de pago.
+          Las monedas con las que trabaja la empresa, su cotización, en qué cuenta entra cada cobro según el medio de pago y
+          cómo se usan las cajas.
         </p>
       </div>
 
@@ -61,6 +71,7 @@ export default function TreasurySettingsPage() {
         <>
           <CurrenciesCard settings={settingsQuery.data} />
           <DefaultsCard baseCurrency={settingsQuery.data.baseCurrency} />
+          <CashCard />
         </>
       )}
     </div>
@@ -420,13 +431,13 @@ function DefaultsCard({ baseCurrency }: Readonly<{ baseCurrency: string }>) {
             <Select value={accountId} onValueChange={(v) => setAccountId(v ?? '')}>
               <SelectTrigger className="w-full" aria-label="Cuenta" disabled={options.length === 0}>
                 <span className="flex-1 truncate text-left text-sm">
-                  {selectedAccount?.name ?? (options.length === 0 ? `Sin cuentas en ${baseCurrency}` : 'Elegir cuenta')}
+                  {selectedAccount ? accountLabel(selectedAccount) : options.length === 0 ? `Sin cuentas en ${baseCurrency}` : 'Elegir cuenta'}
                 </span>
               </SelectTrigger>
               <SelectContent>
                 {options.map((a) => (
                   <SelectItem key={a.id} value={a.id}>
-                    {a.name}
+                    {accountLabel(a)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -504,6 +515,78 @@ function DefaultsCard({ baseCurrency }: Readonly<{ baseCurrency: string }>) {
           </div>
           <TablePagination {...pagination.controls} label="cuentas por defecto" className="border-t border-border px-4 py-3" />
         </div>
+      )}
+    </Card>
+  );
+}
+
+const OUTFLOW_MODES: CashOutflowMode[] = ['PERMISSION', 'APPROVAL'];
+
+function CashCard() {
+  const queryClient = useQueryClient();
+  const { data, isLoading, error } = useQuery({ queryKey: ['cash-settings'], queryFn: treasuryApi.cashSettings });
+  const save = useMutation({
+    mutationFn: treasuryApi.updateCashSettings,
+    onSuccess: (next) => {
+      queryClient.setQueryData(['cash-settings'], next);
+      void queryClient.invalidateQueries({ queryKey: ['treasury-payable'] });
+    },
+  });
+
+  return (
+    <Card className="space-y-4 p-6">
+      <div>
+        <p className={SECTION_LABEL}>Cajas</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Una caja es una cuenta de efectivo que cada cajero abre al empezar y cierra con el arqueo.
+        </p>
+      </div>
+      {isLoading ? (
+        <div className="h-20 animate-pulse rounded-lg bg-muted/30" />
+      ) : error || !data ? (
+        <p role="alert" className="text-sm text-destructive">
+          {apiErrorMessage(error, 'No se pudo cargar la configuración de cajas')}
+        </p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id="require-cash-session"
+              checked={data.requireCashSession}
+              disabled={save.isPending}
+              onCheckedChange={(checked) => save.mutate({ requireCashSession: checked === true })}
+            />
+            <div className="space-y-1">
+              <Label htmlFor="require-cash-session">Exigir caja abierta para cobrar en efectivo</Label>
+              <p className="text-xs text-muted-foreground">
+                El efectivo entra en la caja abierta de quien cobra. Transferencias y tarjetas no lo necesitan.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Retiros y gastos de caja</Label>
+            <Select
+              value={data.cashOutflowMode}
+              onValueChange={(v) => v && save.mutate({ cashOutflowMode: v as CashOutflowMode })}
+            >
+              <SelectTrigger className="w-full" aria-label="Retiros y gastos de caja" disabled={save.isPending}>
+                <span className="flex-1 truncate text-left text-sm">{CASH_OUTFLOW_MODE_LABELS[data.cashOutflowMode]}</span>
+              </SelectTrigger>
+              <SelectContent>
+                {OUTFLOW_MODES.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {CASH_OUTFLOW_MODE_LABELS[m]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      )}
+      {save.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {apiErrorMessage(save.error, 'No se pudo guardar la configuración de cajas')}
+        </p>
       )}
     </Card>
   );

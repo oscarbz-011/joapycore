@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TreasuryAccountField, useTreasuryAccount } from "@/components/treasury/treasury-account-field";
+import { CashChangeField, useCashChange } from "@/components/treasury/cash-change-field";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -515,6 +516,7 @@ export function RegisterPaymentModal({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const account = useTreasuryAccount(method, ar.invoice.saleOrder.branchId);
+  const change = useCashChange(amount);
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -610,6 +612,8 @@ export function RegisterPaymentModal({
             </Select>
           </div>
 
+          {method === "CASH" && <CashChangeField id="ar-cash-received" state={change} />}
+
           <div className="space-y-1.5">
             <Label>Referencia / Comprobante</Label>
             <Input
@@ -644,7 +648,7 @@ export function RegisterPaymentModal({
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={mutation.isPending || account.blocked}>
+            <Button type="submit" disabled={mutation.isPending || account.blocked || (method === "CASH" && change.short > 0)}>
               {mutation.isPending ? "Registrando..." : "Confirmar cobro"}
             </Button>
           </div>
@@ -682,6 +686,7 @@ export function PayInstallmentsModal({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const account = useTreasuryAccount(method, branchId);
+  const change = useCashChange(totalAmount);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -787,6 +792,8 @@ export function PayInstallmentsModal({
             </Select>
           </div>
 
+          {method === "CASH" && <CashChangeField id="inst-cash-received" state={change} />}
+
           <div className="space-y-1.5">
             <Label>Referencia / Comprobante</Label>
             <Input
@@ -821,7 +828,7 @@ export function PayInstallmentsModal({
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={mutation.isPending || account.blocked}>
+            <Button type="submit" disabled={mutation.isPending || account.blocked || (method === "CASH" && change.short > 0)}>
               {mutation.isPending ? "Registrando..." : "Confirmar cobro"}
             </Button>
           </div>

@@ -57,6 +57,27 @@ export class FinancialAccountsRepository {
     });
   }
 
+  /**
+   * Una cuenta de sucursal choca con las de su sucursal y las de todas;
+   * una de todas las sucursales, con cualquiera.
+   */
+  findNameClash(
+    tenantId: string,
+    name: string,
+    branchId: string | null,
+    excludeId?: string,
+  ) {
+    return this.prisma.financialAccount.findFirst({
+      where: {
+        tenantId,
+        name: { equals: name, mode: 'insensitive' },
+        ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      },
+      select: { id: true, branch: BRANCH },
+    });
+  }
+
   /** Las que pueden recibir un cobro o pago en la moneda base. */
   findPayable(tenantId: string, currency: string) {
     return this.prisma.financialAccount.findMany({

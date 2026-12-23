@@ -45,18 +45,20 @@ model PosTerminal {
 }
 
 model PosSession {
-  id           String           @id @default(uuid())
-  tenantId     String           @map("tenant_id")
-  terminalId   String           @map("terminal_id")
-  cashierId    String           @map("cashier_id")
-  status       PosSessionStatus @default(OPEN)
-  openingCash  Decimal          @map("opening_cash") @db.Decimal(23, 8)
-  closingCash  Decimal?         @map("closing_cash") @db.Decimal(23, 8)
-  expectedCash Decimal?         @map("expected_cash") @db.Decimal(23, 8)
-  difference   Decimal?         @db.Decimal(23, 8)
-  openedAt     DateTime         @map("opened_at")
-  closedAt     DateTime?        @map("closed_at")
-  notes        String?
+  id            String           @id @default(uuid())
+  tenantId      String           @map("tenant_id")
+  terminalId    String           @map("terminal_id")
+  cashierId     String           @map("cashier_id")
+  status        PosSessionStatus @default(OPEN)
+  openingCash   Decimal          @map("opening_cash") @db.Decimal(23, 8)
+  closingCash   Decimal?         @map("closing_cash") @db.Decimal(23, 8)
+  expectedCash  Decimal?         @map("expected_cash") @db.Decimal(23, 8)
+  difference    Decimal?         @db.Decimal(23, 8)
+  openedAt      DateTime         @map("opened_at")
+  closedAt      DateTime?        @map("closed_at")
+  notes         String?
+  /// Sesión de caja de Tesorería de la cuenta de la terminal, si la hay.
+  cashSessionId String?          @map("cash_session_id")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

@@ -127,6 +127,18 @@ describe('payableAccountState', () => {
     defaultAccountId: 'till',
   };
 
+  it("offers the cashier's open till even when the sale is from another branch", () => {
+    const withTill = {
+      accounts: [data.accounts[2]],
+      defaultAccountId: 'north',
+      till: { required: true, session: { id: 's-1', accountId: 'north', accountName: 'Caja Norte' } },
+    };
+    const state = payableAccountState(withTill, 'centro', null);
+    expect(state.options.map((a) => a.id)).toEqual(['north']);
+    expect(state.selected).toBe('north');
+    expect(state.missing).toBe(false);
+  });
+
   it('uses the default until the user picks another', () => {
     expect(payableAccountState(data, 'centro', null).selected).toBe('till');
     expect(payableAccountState(data, 'centro', 'bank').selected).toBe('bank');

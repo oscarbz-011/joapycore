@@ -151,6 +151,9 @@ describe('settlement of money already paid', () => {
   it('asks from which treasury account the refund goes out', () => {
     const account = {
       active: true,
+      direction: 'OUT' as const,
+      till: null,
+      needsTill: false,
       paymentMethod: 'CASH' as const,
       isLoading: false,
       error: null,

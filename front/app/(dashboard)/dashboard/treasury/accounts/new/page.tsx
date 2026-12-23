@@ -19,6 +19,7 @@ import {
   type AccountForm,
 } from '@/lib/treasury';
 import { NumericInput } from '@/components/numeric-input';
+import { BankField } from '@/components/treasury/bank-field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -58,6 +59,8 @@ export default function NewTreasuryAccountPage() {
     setForm((f) => ({ ...f, [key]: value }));
   }
 
+  const isCash = form.type === 'CASH';
+
   const create = useMutation({
     mutationFn: () =>
       treasuryApi.createAccount({
@@ -67,10 +70,16 @@ export default function NewTreasuryAccountPage() {
         currency,
         bankName: form.bankName.trim() || undefined,
         accountNumber: form.accountNumber.trim() || undefined,
-        openingBalance: overdrawn ? -form.openingBalance : form.openingBalance,
-        openingDate: form.openingDate,
-        openingExchangeRate:
-          foreign && form.openingBalance !== 0 && form.openingExchangeRate > 0 ? form.openingExchangeRate : undefined,
+        ...(isCash
+          ? { openingDate: form.openingDate }
+          : {
+              openingBalance: overdrawn ? -form.openingBalance : form.openingBalance,
+              openingDate: form.openingDate,
+              openingExchangeRate:
+                foreign && form.openingBalance !== 0 && form.openingExchangeRate > 0
+                  ? form.openingExchangeRate
+                  : undefined,
+            }),
       }),
     onSuccess: async (account) => {
       await queryClient.invalidateQueries({ queryKey: ['treasury-accounts'] });
@@ -189,10 +198,7 @@ export default function NewTreasuryAccountPage() {
             <section className="space-y-4 p-6">
               <p className={SECTION_LABEL}>Banco</p>
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="bank-name">Banco *</Label>
-                  <Input id="bank-name" value={form.bankName} maxLength={120} onChange={(e) => set('bankName', e.target.value)} />
-                </div>
+                <BankField value={form.bankName} onChange={(v) => set('bankName', v)} />
                 <div className="space-y-1.5">
                   <Label htmlFor="account-number">Número de cuenta</Label>
                   <Input
@@ -206,6 +212,13 @@ export default function NewTreasuryAccountPage() {
             </section>
           )}
 
+          {isCash ? (
+            <section className="p-6">
+              <p className="text-sm text-muted-foreground">
+                La caja se crea sin saldo: el fondo se carga al abrirla, indicando de dónde sale.
+              </p>
+            </section>
+          ) : (
           <section className="space-y-4 p-6">
             <p className={SECTION_LABEL}>Saldo inicial</p>
             <div className="grid gap-4 md:grid-cols-3">
@@ -244,6 +257,7 @@ export default function NewTreasuryAccountPage() {
               </div>
             )}
           </section>
+          )}
 
           <section className="flex justify-end gap-2 p-6">
             <Button type="button" variant="outline" onClick={back}>

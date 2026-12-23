@@ -2,6 +2,7 @@ import { money, sumMoney } from '@/lib/money';
 import type { Installment } from './api/finance';
 import { chargesTotalOf, distributeAmount, outstandingOf } from './finance-distribute';
 import { daysOverdue } from './overdue';
+import { formatDatePY } from '@/lib/date';
 
 /** Cuota → monto a cobrar. */
 export type Selection = Record<string, number>;
@@ -85,4 +86,13 @@ export function toggle(selection: Selection, inst: Installment): Selection {
 
 export function selectionTotal(selection: Selection): number {
   return sumMoney(Object.values(selection)).toNumber();
+}
+
+/** Fecha del último pago cargado; si no la hay, la de cuando quedó saldada. */
+export function installmentPaidOn(
+  inst: Pick<Installment, 'paidAmount' | 'paymentDate' | 'paidAt'>,
+): string {
+  if (Number(inst.paidAmount) <= 0) return '—';
+  if (inst.paymentDate) return formatDatePY(inst.paymentDate, 'utc');
+  return inst.paidAt ? formatDatePY(inst.paidAt, 'local') : '—';
 }

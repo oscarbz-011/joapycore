@@ -1,6 +1,11 @@
 import Decimal from 'decimal.js';
 import { money } from './money';
 import type {
+  CashDepositStatus,
+  CashOutflowKind,
+  CashOutflowMode,
+  CashOutflowStatus,
+  CashSessionStatus,
   FinancialAccount,
   FinancialAccountType,
   PayableAccounts,
@@ -10,6 +15,7 @@ import type {
   TreasurySource,
 } from './api/treasury';
 import { CURRENCY_FORMATS } from './currency-catalog';
+import { formatDatePY } from './date';
 import type { PaymentMethod } from './payment-methods';
 
 export const TREASURY_PATH = '/dashboard/treasury';
@@ -35,7 +41,80 @@ export const SOURCE_LABELS: Record<TreasurySource, string> = {
   SUPPLIER_PAYMENT: 'Pago a proveedor',
   BILLING_REFUND: 'Devolución al cliente',
   PAYROLL: 'Sueldos',
+  CASH_COUNT: 'Diferencia de arqueo',
+  CASH_OUTFLOW: 'Egreso de caja',
+  CASH_FUND: 'Fondo de caja',
+  CASH_DEPOSIT: 'Depósito de caja',
 };
+
+export const CASH_PATH = `${TREASURY_PATH}/cash`;
+export const DEPOSITS_PATH = `${TREASURY_PATH}/deposits`;
+
+export const CASH_DEPOSIT_STATUS_LABELS: Record<CashDepositStatus, string> = {
+  PENDING: 'Por confirmar',
+  CONFIRMED: 'Confirmado',
+  REJECTED: 'Rechazado',
+};
+
+/** Cómo se lee el depósito de un cierre: sigue en camino, llegó o volvió a la caja. */
+export function closingDepositLabel(
+  accountName: string,
+  deposit: { status: CashDepositStatus } | null,
+): string {
+  if (!deposit) return `Depositado en ${accountName}`;
+  if (deposit.status === 'PENDING') return `A depositar en ${accountName}, por confirmar`;
+  if (deposit.status === 'CONFIRMED') return `Depositado en ${accountName}`;
+  return `Rechazado en ${accountName}: volvió a la caja`;
+}
+
+/** Lo que impide confirmar un depósito: no puede llegar más de lo enviado y si llega otro monto hay que explicarlo. */
+export function depositReceiptProblem(sent: Decimal.Value, received: number | null, note: string): string | null {
+  if (received === null) return 'Indicá cuánto llegó';
+  const arrived = money(received);
+  if (arrived.isNegative()) return 'El monto no puede ser negativo';
+  if (arrived.gt(money(sent))) return 'No puede llegar más de lo que se envió';
+  if (!arrived.eq(money(sent)) && !note.trim()) return 'Llegó otro monto: explicá la diferencia';
+  return null;
+}
+
+export const CASH_SESSION_STATUS_LABELS: Record<CashSessionStatus, string> = {
+  OPEN: 'Abierta',
+  CLOSED: 'Cerrada',
+  DISCREPANCY: 'Cerrada con diferencia',
+};
+
+export const CASH_OUTFLOW_KIND_LABELS: Record<CashOutflowKind, string> = {
+  WITHDRAWAL: 'Retiro',
+  EXPENSE: 'Gasto',
+};
+
+export const CASH_OUTFLOW_STATUS_LABELS: Record<CashOutflowStatus, string> = {
+  PENDING: 'Pendiente',
+  APPROVED: 'Aprobado',
+  REJECTED: 'Rechazado',
+};
+
+export const CASH_OUTFLOW_MODE_LABELS: Record<CashOutflowMode, string> = {
+  PERMISSION: 'Quien tenga el permiso los registra',
+  APPROVAL: 'Los aprueba un supervisor',
+};
+
+export function personName(person: { firstName: string; lastName: string } | null | undefined): string {
+  return person ? `${person.firstName} ${person.lastName}`.trim() : '—';
+}
+
+/** Lo contado frente a lo esperado: la diferencia, y si hace falta explicarla. */
+export function outflowProblem(
+  form: { amount: number; reason: string },
+  available: Decimal.Value | null | undefined,
+): string | null {
+  if (form.amount <= 0) return 'Indicá el monto';
+  if (form.reason.trim().length < 3) return 'Explicá el motivo';
+  if (available !== null && available !== undefined && money(form.amount).gt(money(available))) {
+    return 'No hay suficiente efectivo en la caja';
+  }
+  return null;
+}
 
 export const DIRECTION_LABELS: Record<TreasuryDirection, string> = {
   IN: 'Entrada',
@@ -143,7 +222,11 @@ export function payableAccountState(
   branchId: string | null | undefined,
   chosen: string | null,
 ) {
-  const options = (data?.accounts ?? []).filter((a) => !branchId || a.branchId === null || a.branchId === branchId);
+  // El efectivo entra en la caja abierta de quien cobra, aunque la venta sea de otra sucursal.
+  const tillOnly = !!data?.till?.session;
+  const options = (data?.accounts ?? []).filter(
+    (a) => tillOnly || !branchId || a.branchId === null || a.branchId === branchId,
+  );
   const offered = (id: string | null | undefined) => !!id && options.some((a) => a.id === id);
   const selected = offered(chosen) ? chosen : offered(data?.defaultAccountId) ? data!.defaultAccountId : null;
   return { options, selected, missing: !!data && !selected };
@@ -247,3 +330,42 @@ export function currencyOptionGroups(settings: CurrencySettings) {
     { label: 'Todas', options: others.map(option) },
   ];
 }
+
+/** Fecha y hora de Paraguay de un instante (apertura o cierre de caja). */
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const time = new Date(iso).toLocaleTimeString('es-PY', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'America/Asuncion',
+  });
+  return `${formatDatePY(iso, 'local')} ${time}`;
+}
+
+/** Bancos habilitados por el BCP; una cuenta en el exterior va como "Otro banco". */
+export const PARAGUAY_BANKS = [
+  'Banco Atlas',
+  'Banco Basa',
+  'Banco Continental',
+  'Banco de la Nación Argentina',
+  'Banco do Brasil',
+  'Banco Familiar',
+  'Banco GNB',
+  'Banco Itaú',
+  'Banco Nacional de Fomento (BNF)',
+  'Bancop',
+  'Citibank',
+  'Interfisa Banco',
+  'Solar Banco',
+  'Sudameris Bank',
+  'ueno bank',
+  'Zeta Banco',
+] as const;
+
+export const isListedBank = (name: string) =>
+  PARAGUAY_BANKS.some((bank) => bank.toLowerCase() === name.trim().toLowerCase());
+
+/** "Caja 1 · Casa Matriz": el mismo nombre puede repetirse en otra sucursal. */
+export const accountLabel = (account: { name: string; branch?: { name: string } | null }) =>
+  account.branch ? `${account.name} · ${account.branch.name}` : account.name;

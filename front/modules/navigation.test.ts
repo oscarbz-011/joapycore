@@ -58,7 +58,7 @@ describe('menú generado desde los manifiestos', () => {
         ['Evaluación de crédito', 'Financiamiento', 'Cuentas por cobrar', 'Cobranzas'],
         false,
       ],
-      ['Tesorería', ['Cuentas por pagar', 'Cuentas', 'Cotizaciones', 'Configuración'], false],
+      ['Tesorería', ['Cuentas por pagar', 'Cuentas', 'Cajas', 'Depósitos', 'Cotizaciones', 'Configuración'], false],
       ['Contabilidad', ['Contabilidad', 'Impuestos', 'Presupuesto'], false],
       ['Reportes', ['Reportes'], true],
     ]);
@@ -115,9 +115,12 @@ describe('menú generado desde los manifiestos', () => {
   });
 
   it('shows the treasury screens by permission', () => {
-    expect(itemsOf('Tesorería', ['treasury'], ['treasury:read'])).toEqual(['Cuentas', 'Cotizaciones']);
+    expect(itemsOf('Tesorería', ['treasury'], ['treasury:read'])).toEqual(['Cuentas', 'Cajas', 'Depósitos', 'Cotizaciones']);
+    expect(itemsOf('Tesorería', ['treasury'], ['treasury:cash:operate'])).toEqual(['Cajas']);
     expect(itemsOf('Tesorería', ['treasury'], ['treasury:read', 'treasury:manage'])).toEqual([
       'Cuentas',
+      'Cajas',
+      'Depósitos',
       'Cotizaciones',
       'Configuración',
     ]);

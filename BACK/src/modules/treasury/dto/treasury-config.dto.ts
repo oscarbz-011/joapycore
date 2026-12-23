@@ -5,6 +5,7 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
   IsOptional,
   IsPositive,
   IsString,
@@ -84,4 +85,12 @@ export class PayableAccountsQueryDto {
   @IsOptional()
   @IsUUID()
   branchId?: string;
+
+  @ApiPropertyOptional({
+    enum: ['IN', 'OUT'],
+    description: 'Con IN y efectivo, informa la caja abierta de quien cobra',
+  })
+  @IsOptional()
+  @IsIn(['IN', 'OUT'])
+  direction?: 'IN' | 'OUT';
 }

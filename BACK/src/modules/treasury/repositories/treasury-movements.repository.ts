@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma, TreasuryDirection, TreasurySource } from '@prisma/client';
+import type {
+  PaymentMethod,
+  Prisma,
+  TreasuryDirection,
+  TreasurySource,
+} from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 export interface MovementData {
@@ -15,6 +20,9 @@ export interface MovementData {
   reference?: string | null;
   description?: string | null;
   createdById?: string | null;
+  paymentMethod?: PaymentMethod | null;
+  /** Sin indicar, la sesión abierta en la cuenta si la hay. */
+  cashSessionId?: string | null;
 }
 
 export interface MovementFilters {

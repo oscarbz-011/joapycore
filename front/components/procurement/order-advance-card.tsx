@@ -116,7 +116,7 @@ export function OrderAdvanceCard({
   const [date, setDate] = useState(todayISODate());
   const [reference, setReference] = useState('');
   const [error, setError] = useState('');
-  const account = useTreasuryAccount(method, order.branchId);
+  const account = useTreasuryAccount(method, order.branchId, editing === 'ADVANCE' ? 'OUT' : 'IN');
   const moving = editing === 'ADVANCE' || editing === 'ADVANCE_REFUND';
 
   // Cancelada: no se le adelanta nada. Recibida completa: lo que queda se paga
@@ -322,7 +322,6 @@ export function OrderAdvanceCard({
               </div>
               <TreasuryAccountField
                 account={account}
-                direction={editing === 'ADVANCE' ? 'OUT' : 'IN'}
                 id="advance-account"
               />
             </>

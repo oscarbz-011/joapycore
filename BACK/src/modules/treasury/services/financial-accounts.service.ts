@@ -4,6 +4,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type { AuditLogEvent } from '../../../audit/audit-log.event';
 import { EventBus } from '../../../common/events/event-bus';
@@ -26,6 +27,8 @@ import { TreasuryLedgerService } from './treasury-ledger.service';
 
 const isUniqueViolation = (error: unknown) =>
   (error as { code?: string }).code === 'P2002';
+
+const NAME_TAKEN = 'Ya hay una cuenta con ese nombre en esa sucursal';
 
 @Injectable()
 export class FinancialAccountsService {
@@ -66,8 +69,14 @@ export class FinancialAccountsService {
     const base = await this.sources.baseCurrency(tenantId);
     await this.assertCurrencyEnabled(tenantId, base, dto.currency);
     if (dto.branchId) await this.assertBranch(tenantId, dto.branchId);
+    await this.assertNameFree(tenantId, dto.name.trim(), dto.branchId ?? null);
 
     const opening = roundIn(dto.currency, dto.openingBalance ?? 0);
+    if (dto.type === 'CASH' && !opening.isZero()) {
+      throw new UnprocessableEntityException(
+        'Las cajas se crean sin saldo: el fondo se carga al abrirlas',
+      );
+    }
     const openingDate = dateOnly(dto.openingDate);
     const rate = opening.isZero()
       ? money(1)
@@ -115,7 +124,7 @@ export class FinancialAccountsService {
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException('Ya hay una cuenta con ese nombre');
+        throw new ConflictException(NAME_TAKEN);
       }
       throw error;
     }
@@ -136,6 +145,14 @@ export class FinancialAccountsService {
   ) {
     const current = await this.findOne(tenantId, id);
     if (dto.branchId) await this.assertBranch(tenantId, dto.branchId);
+    if (dto.name !== undefined || dto.branchId !== undefined) {
+      await this.assertNameFree(
+        tenantId,
+        (dto.name ?? current.name).trim(),
+        dto.branchId !== undefined ? dto.branchId : current.branchId,
+        id,
+      );
+    }
     if (dto.isActive === false && current.isActive) {
       const asDefault = await this.accounts.countDefaultsOf(tenantId, id);
       if (asDefault > 0) {
@@ -157,7 +174,7 @@ export class FinancialAccountsService {
       return updated;
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException('Ya hay una cuenta con ese nombre');
+        throw new ConflictException(NAME_TAKEN);
       }
       throw error;
     }
@@ -168,67 +185,16 @@ export class FinancialAccountsService {
    * llevado a la moneda base, es la diferencia de cambio.
    */
   async transfer(tenantId: string, userId: string, dto: TransferDto) {
-    if (dto.fromAccountId === dto.toAccountId) {
-      throw new UnprocessableEntityException('Elegí dos cuentas distintas');
-    }
-    const base = await this.sources.baseCurrency(tenantId);
     const date = dateOnly(dto.date);
     const transferId = randomUUID();
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      const found = await this.accounts.findManyById(tx, tenantId, [
-        dto.fromAccountId,
-        dto.toAccountId,
-      ]);
-      const from = found.find((a) => a.id === dto.fromAccountId);
-      const to = found.find((a) => a.id === dto.toAccountId);
-      if (!from?.isActive || !to?.isActive) {
-        throw new UnprocessableEntityException(
-          'Las dos cuentas tienen que existir y estar activas',
-        );
-      }
-
-      const amount = roundIn(from.currency, dto.amount);
-      const fromRate = await this.rateFor(tenantId, base, from.currency, date);
-      const toRate = await this.rateFor(tenantId, base, to.currency, date);
-      const outBase = roundIn(base, amount.times(fromRate));
-      let toAmount: Money;
-      if (from.currency === to.currency) {
-        toAmount = amount;
-      } else if (dto.toAmount !== undefined) {
-        toAmount = roundIn(to.currency, dto.toAmount);
-      } else {
-        toAmount = roundIn(to.currency, outBase.div(toRate));
-      }
-      const inBase = roundIn(base, toAmount.times(toRate));
-      const shared = {
-        valueDate: date,
-        sourceType: 'TRANSFER' as const,
-        sourceId: transferId,
+    const result = await this.prisma.$transaction((tx) =>
+      this.transferIn(tx, tenantId, userId, {
+        ...dto,
         transferId,
-        reference: dto.reference?.trim() || null,
-        description: dto.description?.trim() || null,
-        createdById: userId,
-      };
-
-      await this.ledger.post(tx, tenantId, {
-        ...shared,
-        accountId: from.id,
-        direction: 'OUT',
-        amount,
-        exchangeRate: fromRate,
-        baseAmount: outBase,
-      });
-      await this.ledger.post(tx, tenantId, {
-        ...shared,
-        accountId: to.id,
-        direction: 'IN',
-        amount: toAmount,
-        exchangeRate: toRate,
-        baseAmount: inBase,
-      });
-      return { amount, toAmount, exchangeDifference: inBase.minus(outBase) };
-    });
+        date,
+      }),
+    );
 
     this.audit(tenantId, userId, 'treasury.transfer.created', transferId, {
       fromAccountId: dto.fromAccountId,
@@ -242,6 +208,72 @@ export class FinancialAccountsService {
       toAmount: result.toAmount.toString(),
       exchangeDifference: result.exchangeDifference.toString(),
     };
+  }
+
+  /** La transferencia dentro de la transacción del llamador. */
+  async transferIn(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    userId: string,
+    dto: Omit<TransferDto, 'date'> & { transferId: string; date: Date },
+  ) {
+    if (dto.fromAccountId === dto.toAccountId) {
+      throw new UnprocessableEntityException('Elegí dos cuentas distintas');
+    }
+    const base = await this.sources.baseCurrency(tenantId, tx);
+    const { date, transferId } = dto;
+    const found = await this.accounts.findManyById(tx, tenantId, [
+      dto.fromAccountId,
+      dto.toAccountId,
+    ]);
+    const from = found.find((a) => a.id === dto.fromAccountId);
+    const to = found.find((a) => a.id === dto.toAccountId);
+    if (!from?.isActive || !to?.isActive) {
+      throw new UnprocessableEntityException(
+        'Las dos cuentas tienen que existir y estar activas',
+      );
+    }
+
+    const amount = roundIn(from.currency, dto.amount);
+    const fromRate = await this.rateFor(tenantId, base, from.currency, date);
+    const toRate = await this.rateFor(tenantId, base, to.currency, date);
+    const outBase = roundIn(base, amount.times(fromRate));
+    let toAmount: Money;
+    if (from.currency === to.currency) {
+      toAmount = amount;
+    } else if (dto.toAmount !== undefined) {
+      toAmount = roundIn(to.currency, dto.toAmount);
+    } else {
+      toAmount = roundIn(to.currency, outBase.div(toRate));
+    }
+    const inBase = roundIn(base, toAmount.times(toRate));
+    const shared = {
+      valueDate: date,
+      sourceType: 'TRANSFER' as const,
+      sourceId: transferId,
+      transferId,
+      reference: dto.reference?.trim() || null,
+      description: dto.description?.trim() || null,
+      createdById: userId,
+    };
+
+    await this.ledger.post(tx, tenantId, {
+      ...shared,
+      accountId: from.id,
+      direction: 'OUT',
+      amount,
+      exchangeRate: fromRate,
+      baseAmount: outBase,
+    });
+    await this.ledger.post(tx, tenantId, {
+      ...shared,
+      accountId: to.id,
+      direction: 'IN',
+      amount: toAmount,
+      exchangeRate: toRate,
+      baseAmount: inBase,
+    });
+    return { amount, toAmount, exchangeDifference: inBase.minus(outBase) };
   }
 
   async adjust(tenantId: string, userId: string, dto: AdjustmentDto) {
@@ -281,7 +313,7 @@ export class FinancialAccountsService {
     return { adjustmentId };
   }
 
-  private async rateFor(
+  async rateFor(
     tenantId: string,
     base: string,
     currency: string,
@@ -311,6 +343,26 @@ export class FinancialAccountsService {
         `La moneda ${currency} no está habilitada en Tesorería`,
       );
     }
+  }
+
+  private async assertNameFree(
+    tenantId: string,
+    name: string,
+    branchId: string | null,
+    excludeId?: string,
+  ) {
+    const clash = await this.accounts.findNameClash(
+      tenantId,
+      name,
+      branchId,
+      excludeId,
+    );
+    if (!clash) return;
+    throw new ConflictException(
+      clash.branch
+        ? `Ya hay una cuenta con ese nombre en ${clash.branch.name}`
+        : 'Ya hay una cuenta con ese nombre para todas las sucursales',
+    );
   }
 
   private async assertBranch(tenantId: string, branchId: string) {
