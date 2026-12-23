@@ -1,11 +1,7 @@
 'use client';
 import { amountToPay, cashRounding, money as exact, sumMoney } from '@/lib/money';
-import { formatQty, qty, quantityDecimals } from '@/lib/quantity';
-import { SaleUnitPicker, type SaleUnitValue } from '@/components/sales/sale-unit-picker';
 import { lineStockQuantity, saleUnitPayload } from '@/components/sales/order-line-items';
 import { settingsApi } from '@/lib/api/settings';
-import { unitSymbol } from '@/lib/units-of-measure';
-import { NumericInput } from '@/components/numeric-input';
 
 import { resolveWarehouseId, warehouseChoices } from '@/lib/sale-warehouse';
 import { useSaleStock } from '@/lib/use-sale-stock';
@@ -15,17 +11,16 @@ import { RequirePermission } from '@/components/require-permission';
 
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { salesChannelProductFilters } from '@/lib/product-catalog';
-import { findByBarcode, matchesProductSearch } from '@/lib/barcode';
+import { findByBarcode } from '@/lib/barcode';
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, DoorClosed, DoorOpen, Minus, Plus, Printer, ShoppingCart, Trash2 } from 'lucide-react';
+import { AlertTriangle, DoorClosed, DoorOpen } from 'lucide-react';
 import {
   posApi,
   type ActivePosSession,
   type CreatePosSaleItem,
   type CreatePosSalePayment,
-  type PosPaymentMethod,
   type PosSession,
 } from '../../../../lib/api/pos';
 import { inventoryApi, type ProductWithStock } from '../../../../lib/api/inventory';
@@ -37,9 +32,13 @@ import {
   seriesBlocker,
   talonarioNumberProblem,
 } from '@/lib/pos-receipt';
-import { SearchSelect } from '../components/search-select';
-import { PosCustomerPicker } from '@/components/pos/pos-customer-picker';
-import { PosAccountGapsNotice } from '@/components/treasury/pos-account-gaps-notice';
+import { PosCatalog } from '@/components/pos/pos-catalog';
+import { PosCheckout, type PaymentLine } from '@/components/pos/pos-checkout';
+import { PosTicket } from '@/components/pos/pos-ticket';
+import { PosViewSwitch } from '@/components/pos/pos-view-switch';
+import { usePosViewMode } from '@/components/pos/use-pos-view-mode';
+import { buyerSummary } from '@/lib/pos-customer';
+import { addToCart, cartTotal, serialsComplete, type CartLine } from '@/lib/pos-cart';
 import { usePosAccountGaps } from '@/components/treasury/use-pos-account-gaps';
 import { CashCountForm } from '@/components/treasury/cash/cash-count-form';
 import { CashDepositFields, CashFundFields } from '@/components/treasury/cash/cash-fund-fields';
@@ -58,17 +57,7 @@ import { useActiveModules } from '@/lib/use-active-modules';
 import type Decimal from 'decimal.js';
 
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-
-const PAYMENT_METHOD_LABELS: Record<PosPaymentMethod, string> = {
-  CASH: 'Efectivo',
-  BANK_TRANSFER: 'Transferencia',
-  CARD: 'Tarjeta',
-  PAGO_EXPRESS: 'Pago Express',
-  AQUI_PAGO: 'Aquí Pago',
-  CHECK: 'Cheque',
-};
 
 function money(n: number) {
   return new Intl.NumberFormat('es-PY', {
@@ -80,8 +69,6 @@ function money(n: number) {
 
 /** El POS cobra en guaraníes. */
 const POS_CURRENCY = 'PYG';
-
-const lbl = 'block text-xs font-medium text-muted-foreground mb-1';
 
 // ── Open session ─────────────────────────────────────────────────────────────
 
@@ -285,48 +272,18 @@ function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: 
   );
 }
 
-// ── Cart ──────────────────────────────────────────────────────────────────────
+// ── Sale ─────────────────────────────────────────────────────────────────────
 
-interface CartLine {
-  key: string;
-  productId: string;
-  name: string;
-  quantity: number;
-  unitPrice: number;
-  isSerialized: boolean;
-  serialNumbers: string[];
-  stock: number;
-  unitCode: number;
-  salePrice: number | null;
-  saleUnit?: SaleUnitValue;
-  unitFactor?: number | null;
-}
-
-/** Una presentación o un corte se venden enteros; lo demás según su unidad. */
-function lineDecimals(line: CartLine): number {
-  return line.saleUnit ? 0 : quantityDecimals(line);
-}
-
-/** Lo que alcanza el stock, contado en la unidad en que se vende la línea. */
-function maxQuantity(line: CartLine): number {
-  const factor = line.unitFactor ?? 1;
-  if (!factor || factor === 1) return line.stock;
-  return qty(line.stock).div(factor).toDecimalPlaces(0, 1).toNumber();
-}
-
-interface PaymentLine {
-  key: string;
-  method: PosPaymentMethod;
-  amount: number;
-}
+const firstPayment = (): PaymentLine => ({ key: 'p0', method: 'CASH', amount: 0 });
 
 function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; onCloseSession: () => void }) {
   const queryClient = useQueryClient();
-  const { data: products = [] } = useQuery({
+  const view = usePosViewMode(session.terminal.viewMode);
+  const productsQuery = useQuery({
     queryKey: ['products-with-stock', 'POS'],
-    queryFn: () =>
-      inventoryApi.listProductsWithStock(salesChannelProductFilters('POS')),
+    queryFn: () => inventoryApi.listProductsWithStock(salesChannelProductFilters('POS')),
   });
+  const products = productsQuery.data ?? [];
   const { data: salesConfig } = useQuery({
     queryKey: ['sales-config'],
     queryFn: settingsApi.getSalesConfig,
@@ -341,10 +298,11 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
   const blocker = seriesBlocker(series);
   const askNumber = needsTalonarioNumber(series);
 
+  const [step, setStep] = useState<'ticket' | 'checkout'>('ticket');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [talonarioNumber, setTalonarioNumber] = useState('');
-  const [payments, setPayments] = useState<PaymentLine[]>([{ key: 'p0', method: 'CASH', amount: 0 }]);
+  const [payments, setPayments] = useState<PaymentLine[]>([firstPayment()]);
   const [error, setError] = useState('');
   const [lastSale, setLastSale] = useState<{
     saleOrderId: string;
@@ -357,12 +315,17 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
   const documentNumber = talonarioNumber || suggestedNumber;
   const numberProblem = series && askNumber ? talonarioNumberProblem(series, documentNumber) : null;
 
-  const total = sumMoney(cart.map((l) => exact(l.unitPrice).mul(l.quantity))).toNumber();
+  const total = cartTotal(cart);
   const paidTotal = sumMoney(payments.map((p) => p.amount || 0)).toNumber();
   // El efectivo se cobra redondeado hacia abajo a 50; lo electrónico, exacto.
   const paymentParts = payments.map((p) => ({ amount: p.amount || 0, method: p.method }));
   const rounding = cashRounding(total, paymentParts).toNumber();
   const toPay = amountToPay(total, paymentParts).toNumber();
+
+  function addProduct(product: ProductWithStock) {
+    setError('');
+    setCart((c) => addToCart(c, product, `${product.id}-${Date.now()}`));
+  }
 
   function addByBarcode(code: string): boolean {
     const product = findByBarcode(products, code);
@@ -371,43 +334,12 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
       setError(`${product.name} no tiene stock`);
       return true;
     }
-    setError('');
     addProduct(product);
     return true;
   }
 
-  function addProduct(product: ProductWithStock) {
-    setCart((c) => {
-      const existing = !product.isSerialized
-        ? c.find((l) => l.productId === product.id && !l.saleUnit)
-        : undefined;
-      if (existing) {
-        return c.map((l) => (l === existing ? { ...l, quantity: l.quantity + 1 } : l));
-      }
-      return [
-        ...c,
-        {
-          key: `${product.id}-${Date.now()}`,
-          productId: product.id,
-          name: product.name,
-          quantity: 1,
-          unitPrice: Number(product.salePrice),
-          isSerialized: product.isSerialized,
-          serialNumbers: [],
-          stock: product.stock,
-          unitCode: product.unitCode,
-          salePrice: product.salePrice,
-          unitFactor: 1,
-        },
-      ];
-    });
-  }
-
   function updateLine(key: string, patch: Partial<CartLine>) {
     setCart((c) => c.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  }
-  function removeLine(key: string) {
-    setCart((c) => c.filter((l) => l.key !== key));
   }
 
   const stock = useSaleStock();
@@ -444,8 +376,9 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
       setCart([]);
       setCustomer(null);
       setTalonarioNumber('');
-      setPayments([{ key: 'p0', method: 'CASH', amount: 0 }]);
+      setPayments([firstPayment()]);
       setError('');
+      setStep('ticket');
       void queryClient.invalidateQueries({ queryKey: ['pos-session-sales', session.id] });
       void queryClient.invalidateQueries({ queryKey: ['products-with-stock'] });
       // El próximo número sugerido del talonario cambia con cada venta.
@@ -466,44 +399,47 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
     },
   });
 
-  function chargeExact() {
-    const method = payments[0]?.method ?? 'CASH';
-    setPayments([{ key: 'p0', method, amount: amountToPay(total, [{ amount: total, method }]).toNumber() }]);
-  }
-
   const reprint = useMutation({
     mutationFn: (saleOrderId: string) => posApi.reprintReceipt(saleOrderId),
     onSuccess: printReceipt,
     onError: (err: Error) => setError(apiErrorMessage(err, 'No se pudo reimprimir la factura')),
   });
 
-  const serialsOk = cart.every((l) => !l.isSerialized || l.serialNumbers.length === l.quantity);
   const accountGaps = usePosAccountGaps(payments, session.terminal);
-  const canCharge =
-    cart.length > 0 &&
-    total > 0 &&
-    paidTotal >= toPay &&
-    serialsOk &&
-    !blocker &&
-    !numberProblem &&
-    accountGaps.length === 0;
+  const checkoutBlocked =
+    cart.length === 0 || total <= 0
+      ? 'Agregá productos al ticket'
+      : blocker
+        ? blocker
+        : numberProblem
+          ? numberProblem
+          : !serialsComplete(cart)
+            ? 'Cargá los números de serie de los productos serializados'
+            : null;
+  const canConfirm = checkoutBlocked === null && paidTotal >= toPay && accountGaps.length === 0;
+  const touch = view.mode === 'TOUCH';
+  const salesTotal = sumMoney(
+    sessionSales.map((s) => sumMoney(s.items.map((i) => exact(i.unitPrice).mul(i.quantity)))),
+  ).toNumber();
 
   return (
-    <div className="space-y-6">
-      {/* Session header */}
-      <div className="flex items-center justify-between gap-4 rounded-[14px] border border-border bg-card px-5 py-4">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border bg-card px-5 py-3">
         <div>
           <p className="text-sm font-semibold text-foreground">{session.terminal.name}</p>
           <p className="text-xs text-muted-foreground">
-            Abierta {new Date(session.openedAt).toLocaleString('es-PY')} · Apertura{' '}
-            {money(session.openingCash)}
+            Abierta {new Date(session.openedAt).toLocaleString('es-PY')} · Apertura {money(session.openingCash)} ·{' '}
+            {sessionSales.length} {sessionSales.length === 1 ? 'venta' : 'ventas'} por {money(salesTotal)}
           </p>
         </div>
-        <RequirePermission permission="pos:session:close">
-          <Button variant="outline" onClick={onCloseSession}>
-            <DoorClosed size={15} /> Cerrar caja
-          </Button>
-        </RequirePermission>
+        <div className="flex flex-wrap items-center gap-2">
+          <PosViewSwitch mode={view.mode} locked={view.locked} onChange={view.choose} />
+          <RequirePermission permission="pos:session:close">
+            <Button variant="outline" onClick={onCloseSession} disabled={saleMutation.isPending}>
+              <DoorClosed size={15} /> Cerrar caja
+            </Button>
+          </RequirePermission>
+        </div>
       </div>
 
       {blocker && (
@@ -513,291 +449,75 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-        {/* Product picker + cart */}
-        <div className="space-y-4">
-          <div className="rounded-[14px] border border-border bg-card p-4">
-            <label className={lbl}>Agregar producto</label>
-            <SearchSelect
-              items={products.filter((p) => p.stock > 0)}
-              value=""
-              onChange={(_, product) => product && addProduct(product)}
-              onEnter={addByBarcode}
-              stayOpen
-              getKey={(p) => p.id}
-              getLabel={(p) => p.name}
-              getDescription={(p) => `${money(p.salePrice ?? 0)} · Stock: ${formatQty(p.stock)}`}
-              filterFn={matchesProductSearch}
-              placeholder="Buscar por nombre o modelo, o leer el código de barras..."
-              emptyMessage="Sin productos con stock"
-            />
-          </div>
-
-          <div className="overflow-hidden rounded-[14px] border border-border bg-card">
-            {cart.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-                <ShoppingCart size={28} className="mb-2 text-muted-foreground/60" />
-                <p className="text-sm text-muted-foreground/60">El carrito está vacío</p>
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {cart.map((line) => (
-                  <div key={line.key} className="flex items-center gap-3 px-4 py-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-foreground">{line.name}</p>
-                      <SaleUnitPicker
-                        compact
-                        enabled={presentationsEnabled}
-                        product={{
-                          id: line.productId,
-                          unitCode: line.unitCode,
-                          salePrice: line.salePrice,
-                          isSerialized: line.isSerialized,
-                        }}
-                        value={line.saleUnit ?? {}}
-                        onChange={(saleUnit, change) =>
-                          updateLine(line.key, {
-                            saleUnit,
-                            unitFactor: change.factor,
-                            unitPrice: change.unitPrice ?? line.unitPrice,
-                            quantity:
-                              saleUnit.presentationId || saleUnit.cut
-                                ? Math.max(1, Math.round(line.quantity))
-                                : line.quantity,
-                          })
-                        }
-                      />
-                      {line.isSerialized && (
-                        <input
-                          className="mt-1 w-full rounded border border-border bg-background px-2 py-1 text-xs"
-                          placeholder={`N/S separados por coma (${formatQty(line.quantity)} requerido${line.quantity > 1 ? 's' : ''})`}
-                          value={line.serialNumbers.join(', ')}
-                          onChange={(e) =>
-                            updateLine(line.key, {
-                              serialNumbers: e.target.value
-                                .split(',')
-                                .map((s) => s.trim())
-                                .filter(Boolean),
-                            })
-                          }
-                        />
-                      )}
-                    </div>
-                    {lineDecimals(line) > 0 ? (
-                      <NumericInput
-                        value={line.quantity}
-                        onChange={(v) => updateLine(line.key, { quantity: Math.min(maxQuantity(line), Math.max(0, v)) })}
-                        decimals={lineDecimals(line)}
-                        aria-label={`Cantidad de ${line.name} en ${unitSymbol(line.unitCode)}`}
-                        className="w-20 shrink-0 rounded-lg border border-border bg-background px-2 py-1 text-right text-sm"
-                      />
-                    ) : (
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => updateLine(line.key, { quantity: Math.max(1, line.quantity - 1) })}
-                        className="rounded p-1 text-muted-foreground hover:bg-muted/20"
-                      >
-                        <Minus size={13} />
-                      </button>
-                      <span className="w-6 text-center text-sm">{formatQty(line.quantity)}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateLine(line.key, { quantity: Math.min(maxQuantity(line), line.quantity + 1) })
-                        }
-                        className="rounded p-1 text-muted-foreground hover:bg-muted/20"
-                      >
-                        <Plus size={13} />
-                      </button>
-                    </div>
-                    )}
-                    <p className="w-24 shrink-0 text-right text-sm font-medium text-foreground">
-                      {money(exact(line.unitPrice).mul(line.quantity).toNumber())}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => removeLine(line.key)}
-                      className="shrink-0 text-muted-foreground/60 hover:text-destructive"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Checkout panel */}
-        <div className="space-y-4">
-          <div className="space-y-3 rounded-[14px] border border-border bg-card p-4">
-            <p className={lbl}>Factura a nombre de</p>
-            <PosCustomerPicker value={customer} onChange={setCustomer} />
-          </div>
-
-          {series && askNumber && !blocker && (
-            <div className="space-y-1.5 rounded-[14px] border border-border bg-card p-4">
-              <Label htmlFor="talonario-number">N° de la hoja del talonario ({seriesCode(series)})</Label>
-              <Input
-                id="talonario-number"
-                inputMode="numeric"
-                value={documentNumber}
-                onChange={(e) => setTalonarioNumber(e.target.value.replace(/\D/g, ''))}
-              />
-              {numberProblem ? (
-                <p className="text-xs text-destructive">{numberProblem}</p>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  Poné esta hoja en la impresora: al cobrar se imprimen los datos de la venta sobre ella.
-                </p>
-              )}
-            </div>
-          )}
-
-          <div className="space-y-3 rounded-[14px] border border-border bg-card p-4">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-semibold text-foreground">Total</p>
-              <p className="text-lg font-semibold text-foreground">{money(total)}</p>
-            </div>
-            {rounding > 0 && (
-              <div className="space-y-1 text-sm">
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span>Redondeo del efectivo</span>
-                  <span>-{money(rounding)}</span>
-                </div>
-                <div className="flex items-center justify-between font-semibold text-foreground">
-                  <span>A cobrar</span>
-                  <span>{money(toPay)}</span>
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              {payments.map((p, i) => (
-                <div key={p.key} className="flex items-center gap-2">
-                  <select
-                    value={p.method}
-                    onChange={(e) =>
-                      setPayments((ps) =>
-                        ps.map((x, idx) => (idx === i ? { ...x, method: e.target.value as PosPaymentMethod } : x)),
-                      )
-                    }
-                    className="flex-1 rounded-lg border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-                  >
-                    {Object.entries(PAYMENT_METHOD_LABELS).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    min={0}
-                    value={p.amount || ''}
-                    onChange={(e) =>
-                      setPayments((ps) => ps.map((x, idx) => (idx === i ? { ...x, amount: Number(e.target.value) } : x)))
-                    }
-                    placeholder="0"
-                    className="w-28 rounded-lg border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-                  />
-                  {payments.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setPayments((ps) => ps.filter((_, idx) => idx !== i))}
-                      className="text-muted-foreground/60 hover:text-destructive"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  )}
-                </div>
-              ))}
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPayments((ps) => [...ps, { key: `p${ps.length}-${Date.now()}`, method: 'CASH', amount: 0 }])}
-                  className="text-xs font-medium text-primary hover:underline"
-                >
-                  + Agregar pago
-                </button>
-                <button
-                  type="button"
-                  onClick={chargeExact}
-                  className="text-xs font-medium text-muted-foreground hover:text-foreground"
-                >
-                  Cobrar exacto
-                </button>
-              </div>
-            </div>
-
-            {total > 0 && paidTotal !== toPay && (
-              <p className="text-xs text-muted-foreground">
-                {paidTotal < toPay ? `Faltan ${money(toPay - paidTotal)}` : `Vuelto ${money(paidTotal - toPay)}`}
-              </p>
-            )}
-
-            <PosAccountGapsNotice methods={accountGaps} />
-
+      {step === 'checkout' ? (
+        <PosCheckout
+          mode={view.mode}
+          itemCount={cart.length}
+          customerName={customer ? buyerSummary(customer).name : 'Sin Nombre'}
+          total={total}
+          rounding={rounding}
+          toPay={toPay}
+          payments={payments}
+          onPayments={setPayments}
+          accountGaps={accountGaps}
+          error={error}
+          isPending={saleMutation.isPending}
+          canConfirm={canConfirm}
+          onConfirm={() => {
+            setError('');
+            saleMutation.mutate();
+          }}
+          onBack={() => setStep('ticket')}
+        />
+      ) : (
+        <div className={touch ? 'grid gap-4 lg:grid-cols-[1fr_400px]' : 'grid gap-4 lg:grid-cols-[1fr_360px]'}>
+          <div className="space-y-2">
             {error && (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                 {error}
               </div>
             )}
-
-            <Button
-              className="w-full"
-              disabled={!canCharge || saleMutation.isPending}
-              onClick={() => {
-                setError('');
-                saleMutation.mutate();
-              }}
-            >
-              {saleMutation.isPending ? 'Procesando...' : 'Cobrar y facturar'}
-            </Button>
-
-            {printNotice && (
-              <p role="status" className="text-xs text-warn">
-                {printNotice}
-              </p>
-            )}
-
-            {lastSale && (
-              <div className="flex items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-                <span>{lastSale.number ? `Última factura N° ${lastSale.number}` : 'Última venta registrada'}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={reprint.isPending}
-                  onClick={() => reprint.mutate(lastSale.saleOrderId)}
-                >
-                  <Printer size={13} /> {lastSale.onSheet ? 'Reimprimir sobre la hoja' : 'Reimprimir copia'}
-                </Button>
-              </div>
-            )}
+            <PosCatalog
+              key={view.mode}
+              products={products}
+              isLoading={productsQuery.isLoading}
+              mode={view.mode}
+              onAdd={addProduct}
+              onBarcode={addByBarcode}
+            />
           </div>
-
-          {sessionSales.length > 0 && (
-            <div className="rounded-[14px] border border-border bg-card p-4">
-              <p className="mb-2 text-xs font-medium text-muted-foreground">
-                Ventas de esta sesión ({sessionSales.length})
-              </p>
-              <div className="max-h-48 space-y-1.5 overflow-y-auto">
-                {sessionSales.map((s) => (
-                  <div key={s.id} className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">
-                      {new Date(s.orderDate).toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                    <span className="font-medium text-foreground">
-                      {money(sumMoney(s.items.map((i) => exact(i.unitPrice).mul(i.quantity))).toNumber())}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <PosTicket
+            mode={view.mode}
+            cart={cart}
+            total={total}
+            presentationsEnabled={presentationsEnabled}
+            customer={customer}
+            onCustomer={setCustomer}
+            talonario={
+              series && askNumber && !blocker
+                ? {
+                    label: `N° de la hoja del talonario (${seriesCode(series)})`,
+                    value: documentNumber,
+                    problem: numberProblem,
+                    onChange: setTalonarioNumber,
+                  }
+                : null
+            }
+            onUpdateLine={updateLine}
+            onRemoveLine={(key) => setCart((c) => c.filter((l) => l.key !== key))}
+            onClear={() => setCart([])}
+            onCheckout={() => {
+              setError('');
+              setStep('checkout');
+            }}
+            checkoutBlocked={checkoutBlocked}
+            lastSale={lastSale}
+            onReprint={(id) => reprint.mutate(id)}
+            reprinting={reprint.isPending}
+            printNotice={printNotice}
+          />
         </div>
-      </div>
-
+      )}
     </div>
   );
 }

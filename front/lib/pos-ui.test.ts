@@ -232,6 +232,83 @@ describe('sale screen', () => {
     const html = render(PosPage, {});
 
     expect(html).not.toContain('N° de la hoja del talonario');
+    expect(html).toContain('Ir a cobrar');
+  });
+});
+
+describe('POS view of the cash register', () => {
+  it('lets the view follow the device by default', () => {
+    state.permissions = ['pos:terminal:manage'];
+    const html = render(PosTerminalForm, { terminal: makeTerminal(), onDone: () => undefined });
+
+    expect(html).toContain('Pantalla del POS');
+    expect(html).toContain('Automática');
+    expect(html).toContain('el cajero la puede cambiar');
+  });
+
+  it('shows the view fixed on the cash register', () => {
+    const html = render(PosTerminalForm, { terminal: makeTerminal({ viewMode: 'TOUCH' }), onDone: () => undefined });
+
+    expect(html).toContain('Siempre táctil');
+    expect(html).toContain('El cajero no puede cambiarla en esta caja.');
+  });
+
+  it('offers the touch and desktop switch on the sale screen unless the register fixes it', () => {
+    state.data = { 'pos-active-session': makeSession(null) };
+    expect(render(PosPage, {})).toContain('aria-label="Vista del POS"');
+
+    const fixed = makeSession(null);
+    state.data = { 'pos-active-session': { ...fixed, terminal: { ...fixed.terminal, viewMode: 'DESKTOP' } } };
+    const html = render(PosPage, {});
+    expect(html).not.toContain('aria-label="Vista del POS"');
+    expect(html).toContain('Vista escritorio');
+  });
+});
+
+describe('checkout screen', () => {
+  const props = {
+    itemCount: 2,
+    customerName: 'Sin Nombre',
+    total: 175_000,
+    rounding: 0,
+    toPay: 175_000,
+    payments: [{ key: 'p0', method: 'CASH' as const, amount: 200_000 }],
+    onPayments: () => undefined,
+    accountGaps: [],
+    error: '',
+    isPending: false,
+    canConfirm: true,
+    onConfirm: () => undefined,
+    onBack: () => undefined,
+  };
+
+  it('shows the keypad, the quick amounts and the change on a touch screen', async () => {
+    const { PosCheckout } = await import('@/components/pos/pos-checkout');
+    const html = render(PosCheckout, { ...props, mode: 'TOUCH' });
+
+    expect(html).toContain('Teclado numérico');
+    expect(html).toContain('Montos rápidos');
+    expect(html).toContain('Monto recibido');
+    expect(html).toContain('Vuelto');
+    expect(html).toMatch(/25\.000/);
+  });
+
+  it('types the amount without a keypad on a desktop', async () => {
+    const { PosCheckout } = await import('@/components/pos/pos-checkout');
+    const html = render(PosCheckout, { ...props, mode: 'DESKTOP' });
+
+    expect(html).not.toContain('Teclado numérico');
     expect(html).toContain('Cobrar y facturar');
+  });
+
+  it('does not give change on a card payment', async () => {
+    const { PosCheckout } = await import('@/components/pos/pos-checkout');
+    const html = render(PosCheckout, {
+      ...props,
+      mode: 'DESKTOP',
+      payments: [{ key: 'p0', method: 'CARD' as const, amount: 200_000 }],
+    });
+
+    expect(html).toContain('El vuelto solo se puede dar en efectivo');
   });
 });

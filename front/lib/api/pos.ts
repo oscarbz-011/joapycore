@@ -1,3 +1,4 @@
+import type { PosViewMode } from '../pos-view-mode';
 import type { CashCountInput, CashFundInput } from './treasury';
 import { apiClient } from './client';
 import type { BillingModality, FiscalReceipt } from './billing';
@@ -27,6 +28,8 @@ export interface PosTerminal {
   thermalPaperConservation: string | null;
   /** Caja de Tesorería donde entra el efectivo que cobra la terminal. */
   financialAccountId?: string | null;
+  /** Vista fija del POS en esta caja; null = automática. */
+  viewMode?: PosViewMode | null;
   branch: { id: string; name: string };
   thermalPaperReport: { id: string; originalName: string } | null;
 }
@@ -69,6 +72,7 @@ export interface PosSession {
     thermalPaperConservation: string | null;
     /** Caja de Tesorería donde entra el efectivo. */
     financialAccountId?: string | null;
+    viewMode?: PosViewMode | null;
   };
   cashier: { id: string; firstName: string; lastName: string };
 }
@@ -91,6 +95,7 @@ export interface UpdatePosTerminalPayload {
   thermalPaperReportFileId?: string | null;
   thermalPaperConservation?: string | null;
   financialAccountId?: string | null;
+  viewMode?: PosViewMode | null;
 }
 
 export interface OpenPosSessionPayload extends Pick<CashCountInput, 'count'> {
