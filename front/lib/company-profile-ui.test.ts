@@ -4,11 +4,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   permissions: ['tenants:update'] as string[],
+  modules: ['billing'] as string[],
   tenant: null as unknown,
 }));
 
 vi.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ jwtPayload: { sub: 'me', tenantId: 't1', permissions: state.permissions } }),
+}));
+
+vi.mock('@/lib/use-active-modules', () => ({
+  useActiveModules: () => ({ hasModule: (name: string) => state.modules.includes(name) }),
 }));
 
 vi.mock('@tanstack/react-query', () => ({
@@ -18,6 +23,7 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 
 const { default: CompanyPage } = await import('@/app/(dashboard)/dashboard/settings/tenant/page');
+const { FiscalDataCard } = await import('@/components/settings/company/fiscal-data-card');
 const { EconomicActivities } = await import('@/components/settings/company/economic-activities');
 
 const baseTenant = {
@@ -56,32 +62,38 @@ const baseTenant = {
   updatedAt: '2026-01-01T00:00:00Z',
 };
 
-const render = () => renderToStaticMarkup(createElement(CompanyPage));
+beforeEach(() => {
+  state.permissions = ['tenants:update'];
+  state.modules = ['billing'];
+  state.tenant = baseTenant;
+});
 
 describe('Mi empresa', () => {
-  beforeEach(() => {
-    state.permissions = ['tenants:update'];
-    state.tenant = baseTenant;
+  const render = () => renderToStaticMarkup(createElement(CompanyPage));
+
+  it('asks for the legal name and the trade name, not a third name', () => {
+    const html = render();
+    expect(html).toContain('for="razonSocial"');
+    expect(html).toContain('for="nombreComercial"');
+    expect(html).toContain('value="Mi Empresa"');
+    expect(html).not.toContain('Nombre de fantasía');
+    expect(html).toMatch(/Razón social<span[^>]*> \*<\/span>/);
   });
 
-  it('shows each activity with its code and description, the first as principal', () => {
+  it('leaves the fiscal data to Facturación', () => {
     const html = render();
-    expect(html).toContain('value="47111"');
-    expect(html).toContain('value="Venta al por menor"');
-    expect(html).toContain('value="01110"');
-    expect(html.match(/>Principal</g)).toHaveLength(1);
-    expect(html).toContain('Hacer principal la actividad 2');
+    expect(html).not.toContain('Actividades económicas');
+    expect(html).not.toContain('Tipo de contribuyente');
+    expect(html).toContain('href="/dashboard/settings?tab=billing"');
+  });
+
+  it('hides the link to fiscal data without the billing module', () => {
+    state.modules = [];
+    expect(render()).not.toContain('tab=billing');
   });
 
   it('warns about a saved RUC with a wrong check digit without blocking', () => {
-    expect(render()).toContain('El dígito verificador del RUC no es correcto. Corregilo antes de emitir');
-  });
-
-  it('shows the save bar with discard and save', () => {
-    const html = render();
-    expect(html).toContain('Guardar cambios');
-    expect(html).toContain('Descartar');
-    expect(html).toContain('Todo guardado');
+    expect(render()).toContain('El dígito verificador del RUC no es correcto. Corregilo antes de emitir documentos.');
   });
 
   it('is read-only without the permission to edit the company', () => {
@@ -89,6 +101,27 @@ describe('Mi empresa', () => {
     const html = render();
     expect(html).toContain('Solo podés ver estos datos');
     expect(html).not.toContain('Guardar cambios');
+  });
+});
+
+describe('Datos fiscales', () => {
+  const render = (canEdit = true) => renderToStaticMarkup(createElement(FiscalDataCard, { canEdit }));
+
+  it('shows the regime, the SET location and each activity with code and description', () => {
+    const html = render();
+    expect(html).toContain('Tipo de contribuyente');
+    expect(html).toContain('aria-label="Código de distrito"');
+    expect(html).toContain('value="143"');
+    expect(html).toContain('value="47111"');
+    expect(html).toContain('value="01110"');
+    expect(html.match(/>Principal</g)).toHaveLength(1);
+    expect(html).toContain('Guardar datos fiscales');
+  });
+
+  it('is read-only without the permission to edit the company', () => {
+    const html = render(false);
+    expect(html).toContain('Solo podés ver estos datos');
+    expect(html).not.toContain('Guardar datos fiscales');
     expect(html).not.toContain('Agregar actividad');
   });
 });

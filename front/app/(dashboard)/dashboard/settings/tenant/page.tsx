@@ -1,31 +1,32 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { CompanyLogo } from '@/components/settings/company/company-logo';
-import { EconomicActivities } from '@/components/settings/company/economic-activities';
+import {
+  focusFirstInvalid,
+  SaveStatus,
+  Section,
+  SelectField,
+  TextField,
+} from '@/components/settings/company/form-fields';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { tenantsApi, type TenantResponse } from '@/lib/api/tenants';
 import { useAuth } from '@/lib/auth-context';
 import {
-  activitiesFromTenant,
+  companyFromTenant,
+  companyPayload,
   companyProblems,
-  formFromTenant,
-  isDirty,
-  onlyDigits,
   problemCount,
+  samePayload,
   savedRucWarning,
-  toPayload,
-  type ActivityRow,
   type CompanyForm,
 } from '@/lib/company-profile';
+import { useActiveModules } from '@/lib/use-active-modules';
 
 const EMPLOYEE_RANGES = [
   { value: 'RANGE_1_5', label: '1 a 5 empleados' },
@@ -43,30 +44,13 @@ const CURRENCIES = [
   { value: 'EUR', label: 'EUR – Euro' },
 ];
 
-const TIPOS_CONTRIBUYENTE = [
-  { value: '1', label: 'Persona física' },
-  { value: '2', label: 'Persona jurídica' },
-];
-
-const TIPOS_REGIMEN = [
-  { value: '8', label: 'IVA General' },
-  { value: '1', label: 'Simplificado' },
-];
-
-interface Saved {
-  tenant: TenantResponse;
-  form: CompanyForm;
-  activities: ActivityRow[];
-}
-
-function snapshot(tenant: TenantResponse): Saved {
-  return { tenant, form: formFromTenant(tenant), activities: activitiesFromTenant(tenant) };
-}
+const FISCAL_DATA_HREF = '/dashboard/settings?tab=billing';
 
 export default function CompanyPage() {
   const queryClient = useQueryClient();
   const { jwtPayload } = useAuth();
   const canEdit = jwtPayload?.permissions.includes('tenants:update') ?? false;
+  const { hasModule } = useActiveModules();
 
   const { data: tenant, isLoading, error, refetch } = useQuery({
     queryKey: ['tenant'],
@@ -90,23 +74,30 @@ export default function CompanyPage() {
     <CompanyEditor
       tenant={tenant}
       canEdit={canEdit}
+      showFiscalLink={hasModule('billing')}
       onSaved={() => queryClient.invalidateQueries({ queryKey: ['tenant'] })}
     />
   );
 }
 
+interface Saved {
+  tenant: TenantResponse;
+  form: CompanyForm;
+}
+
 function CompanyEditor({
   tenant,
   canEdit,
+  showFiscalLink,
   onSaved,
 }: {
   tenant: TenantResponse;
   canEdit: boolean;
+  showFiscalLink: boolean;
   onSaved: () => Promise<void>;
 }) {
-  const [saved, setSaved] = useState<Saved>(() => snapshot(tenant));
+  const [saved, setSaved] = useState<Saved>(() => ({ tenant, form: companyFromTenant(tenant) }));
   const [form, setForm] = useState(saved.form);
-  const [activities, setActivities] = useState(saved.activities);
   const [attempted, setAttempted] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -114,20 +105,21 @@ function CompanyEditor({
   // Al volver a leer la empresa (después de guardar o al subir el logo) se
   // toman los valores del servidor.
   if (tenant !== saved.tenant) {
-    const next = snapshot(tenant);
+    const next = { tenant, form: companyFromTenant(tenant) };
     setSaved(next);
     setForm(next.form);
-    setActivities(next.activities);
   }
 
-  const dirty = isDirty(form, activities, saved);
-  const problems = companyProblems(form, activities, saved.form.ruc);
+  const payload = companyPayload(form);
+  const dirty = !samePayload(payload, companyPayload(saved.form));
+  const savedRuc = saved.form.ruc;
+  const problems = companyProblems(form, savedRuc);
   const pendingProblems = problemCount(problems);
-  const rucWarning = savedRucWarning(form, saved.form.ruc);
+  const rucWarning = savedRucWarning(form, savedRuc);
   const show = (message: string | undefined) => (attempted ? message : undefined);
 
   const mutation = useMutation({
-    mutationFn: () => tenantsApi.updateMe(toPayload(form, activities)),
+    mutationFn: () => tenantsApi.updateMe(payload),
     onSuccess: async () => {
       setAttempted(false);
       setServerError('');
@@ -148,10 +140,7 @@ function CompanyEditor({
     setServerError('');
     if (pendingProblems > 0) {
       setAttempted(true);
-      const formElement = event.currentTarget;
-      requestAnimationFrame(() =>
-        formElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-      );
+      focusFirstInvalid(event.currentTarget);
       return;
     }
     mutation.mutate();
@@ -159,7 +148,6 @@ function CompanyEditor({
 
   const discard = () => {
     setForm(saved.form);
-    setActivities(saved.activities);
     setAttempted(false);
     setServerError('');
   };
@@ -171,9 +159,7 @@ function CompanyEditor({
           <h1 className="text-xl font-semibold text-foreground">Mi empresa</h1>
           <Badge variant="outline">Plan {tenant.plan}</Badge>
         </div>
-        <p className="text-sm text-muted-foreground">
-          Datos legales, de contacto y fiscales. Se usan en las facturas y en los demás documentos.
-        </p>
+        <p className="text-sm text-muted-foreground">Datos legales y de contacto de tu empresa.</p>
         {!canEdit && (
           <p className="text-sm text-muted-foreground">
             Solo podés ver estos datos: para cambiarlos hace falta el permiso de editar la empresa.
@@ -182,34 +168,28 @@ function CompanyEditor({
       </header>
 
       <form noValidate onSubmit={submit} className="space-y-6">
-        <Section title="Identidad" description="Cómo se llama la empresa ante la SET y cómo aparece en el sistema.">
+        <Section title="Identidad">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <TextField
-              id="name"
-              label="Nombre comercial"
-              required
-              value={form.name}
-              onChange={change('name')}
-              disabled={!canEdit}
-              placeholder="Mi Empresa"
-              error={show(problems.name)}
-            />
             <TextField
               id="razonSocial"
               label="Razón social"
+              required
               value={form.razonSocial}
               onChange={change('razonSocial')}
               disabled={!canEdit}
               placeholder="Mi Empresa S.A."
+              hint="Tal como figura en tu RUC."
+              error={show(problems.razonSocial)}
             />
             <TextField
-              id="nombreFantasia"
-              label="Nombre de fantasía"
-              value={form.nombreFantasia}
-              onChange={change('nombreFantasia')}
+              id="nombreComercial"
+              label="Nombre comercial"
+              value={form.nombreComercial}
+              onChange={change('nombreComercial')}
               disabled={!canEdit}
               placeholder="Electro Sur"
-              hint="Si lo cargás, es el nombre que se muestra en el menú."
+              hint="Se muestra en el menú, los correos y los comprobantes. Si lo dejás vacío se usa la razón social."
+              error={show(problems.nombreComercial)}
             />
             <TextField
               id="ruc"
@@ -220,7 +200,7 @@ function CompanyEditor({
               placeholder="80012345-6"
               hint="Con el dígito verificador separado por un guion."
               error={problems.ruc}
-              warning={rucWarning ? `${rucWarning}. Corregilo antes de emitir documentos electrónicos.` : undefined}
+              warning={rucWarning ? `${rucWarning}. Corregilo antes de emitir documentos.` : undefined}
             />
           </div>
           <CompanyLogo tenant={tenant} canEdit={canEdit} />
@@ -295,7 +275,7 @@ function CompanyEditor({
               label="Tamaño de la empresa"
               value={form.employeeCount}
               options={EMPLOYEE_RANGES}
-              onChange={(value) => change('employeeCount')(value)}
+              onChange={change('employeeCount')}
               disabled={!canEdit}
             />
             <SelectField
@@ -309,87 +289,20 @@ function CompanyEditor({
           </div>
         </Section>
 
-        <Section
-          title="Datos fiscales (SIFEN)"
-          description="Los pide la SET para emitir documentos electrónicos. Copialos tal cual figuran en tu RUC."
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <SelectField
-              id="tipoContribuyente"
-              label="Tipo de contribuyente"
-              value={form.tipoContribuyente}
-              options={TIPOS_CONTRIBUYENTE}
-              onChange={change('tipoContribuyente')}
-              disabled={!canEdit}
-            />
-            <SelectField
-              id="tipoRegimen"
-              label="Régimen"
-              value={form.tipoRegimen}
-              options={TIPOS_REGIMEN}
-              onChange={change('tipoRegimen')}
-              disabled={!canEdit}
-            />
-          </div>
-
-          <section aria-labelledby="set-address-title" className="space-y-3">
-            <div>
-              <h3 id="set-address-title" className="text-sm font-medium text-foreground">
-                Ubicación según el catálogo de la SET
-              </h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Código y nombre tal como figuran en la tabla de referencias geográficas de la SET.
-              </p>
-            </div>
-            {(
-              [
-                ['departamento', 'Departamento', '11', 'CAPITAL'],
-                ['distrito', 'Distrito', '143', 'ASUNCION'],
-                ['ciudad', 'Ciudad', '1', 'ASUNCION (DISTRITO)'],
-              ] as const
-            ).map(([key, label, codePlaceholder, namePlaceholder]) => (
-              <div key={key} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3">
-                <TextField
-                  id={`${key}Codigo`}
-                  label={`Código de ${label.toLowerCase()}`}
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={form[`${key}Codigo`]}
-                  onChange={(value) => change(`${key}Codigo`)(onlyDigits(value, 4))}
-                  disabled={!canEdit}
-                  placeholder={codePlaceholder}
-                />
-                <TextField
-                  id={`${key}Desc`}
-                  label={label}
-                  value={form[`${key}Desc`]}
-                  onChange={change(`${key}Desc`)}
-                  disabled={!canEdit}
-                  placeholder={namePlaceholder}
-                />
-              </div>
-            ))}
-          </section>
-
-          <EconomicActivities
-            rows={activities}
-            problems={problems.activities}
-            showProblems={attempted}
-            canEdit={canEdit}
-            onChange={(rows) => {
-              setJustSaved(false);
-              setActivities(rows);
-            }}
-          />
-
-          <p className="text-sm text-muted-foreground">
-            El timbrado y su vigencia se cargan por sucursal y punto de expedición en{' '}
-            <Link href="/dashboard/settings/billing-series" className="font-medium text-foreground underline underline-offset-2">
-              Series de facturación
-            </Link>
-            .
-          </p>
-        </Section>
+        {showFiscalLink && (
+          <Link
+            href={FISCAL_DATA_HREF}
+            className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm transition-colors hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+          >
+            <span>
+              <span className="block font-medium text-foreground">Datos fiscales</span>
+              <span className="block text-muted-foreground">
+                Régimen, ubicación SET y actividades económicas se cargan en Configuración → Facturación.
+              </span>
+            </span>
+            <ArrowRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          </Link>
+        )}
 
         {canEdit && (
           <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
@@ -412,159 +325,5 @@ function CompanyEditor({
         )}
       </form>
     </div>
-  );
-}
-
-function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-      </CardHeader>
-      <CardContent className="space-y-5">{children}</CardContent>
-    </Card>
-  );
-}
-
-interface TextFieldProps {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  disabled?: boolean;
-  required?: boolean;
-  placeholder?: string;
-  hint?: string;
-  error?: string;
-  warning?: string;
-  type?: 'text' | 'email' | 'tel';
-  inputMode?: 'numeric';
-  maxLength?: number;
-}
-
-function TextField({ id, label, value, onChange, required, hint, error, warning, ...input }: TextFieldProps) {
-  const message = error ?? warning ?? hint;
-  const messageId = message ? `${id}-message` : undefined;
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-medium text-foreground">
-        {label}
-        {required && (
-          <span aria-hidden className="text-destructive">
-            {' '}
-            *
-          </span>
-        )}
-      </label>
-      <Input
-        id={id}
-        name={id}
-        value={value}
-        required={required}
-        aria-invalid={!!error}
-        aria-describedby={messageId}
-        onChange={(event) => onChange(event.target.value)}
-        {...input}
-      />
-      {message && (
-        <p
-          id={messageId}
-          className={
-            error
-              ? 'text-xs text-destructive'
-              : warning
-                ? 'text-xs text-amber-700 dark:text-amber-300'
-                : 'text-xs text-muted-foreground'
-          }
-        >
-          {message}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function SelectField({
-  id,
-  label,
-  value,
-  options,
-  onChange,
-  disabled,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  options: readonly { value: string; label: string }[];
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}) {
-  const current = options.find((option) => option.value === value);
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <label id={`${id}-label`} className="block text-sm font-medium text-foreground">
-        {label}
-      </label>
-      <Select value={value || 'none'} onValueChange={(next) => next && onChange(next === 'none' ? '' : next)} disabled={disabled}>
-        <SelectTrigger id={id} aria-labelledby={`${id}-label`} className="w-full">
-          <span className={current ? 'flex-1 truncate text-left text-sm' : 'flex-1 truncate text-left text-sm text-muted-foreground'}>
-            {current?.label ?? 'Elegí una opción'}
-          </span>
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-function SaveStatus({
-  pending,
-  serverError,
-  problems,
-  dirty,
-  justSaved,
-}: {
-  pending: boolean;
-  serverError: string;
-  problems: number;
-  dirty: boolean;
-  justSaved: boolean;
-}) {
-  if (pending) return <p className="text-sm text-muted-foreground">Guardando...</p>;
-  if (serverError) {
-    return (
-      <p role="alert" className="flex items-center gap-1.5 text-sm text-destructive">
-        <AlertTriangle aria-hidden className="size-4" />
-        {serverError}
-      </p>
-    );
-  }
-  if (problems > 0) {
-    return (
-      <p role="alert" className="flex items-center gap-1.5 text-sm text-destructive">
-        <AlertTriangle aria-hidden className="size-4" />
-        {problems === 1 ? 'Corregí el dato marcado para guardar' : `Corregí los ${problems} datos marcados para guardar`}
-      </p>
-    );
-  }
-  if (justSaved) {
-    return (
-      <p role="status" className="flex items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400">
-        <CheckCircle2 aria-hidden className="size-4" />
-        Cambios guardados
-      </p>
-    );
-  }
-  return (
-    <p role="status" className="text-sm text-muted-foreground">
-      {dirty ? 'Tenés cambios sin guardar' : 'Todo guardado'}
-    </p>
   );
 }

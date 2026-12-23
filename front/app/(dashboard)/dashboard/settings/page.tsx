@@ -49,6 +49,8 @@ import { MessagesSquare } from "lucide-react";
 import { communicationsApi } from "@/lib/api/communications";
 import { CommunicationConfiguration } from "@/components/communications/communication-settings";
 import { CommunicationError } from "@/components/communications/shared";
+import { FiscalDataCard } from "@/components/settings/company/fiscal-data-card";
+import { billingTabAccess } from "@/lib/billing-settings";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -2132,13 +2134,26 @@ export default function SettingsPage() {
   const canManageSifen = usePermission("sifen:manage");
   const canReadSifen =
     (usePermission("sifen:read") || canManageSifen) && hasModule("sifen");
+  const canEditCompany = usePermission("tenants:update");
+  const billingAccess = billingTabAccess({
+    tenantRead: usePermission("tenants:read"),
+    tenantUpdate: canEditCompany,
+    billingModule: hasModule("billing"),
+    sifenRead: canReadSifen,
+  });
+  const canReadFiscal = billingAccess.fiscal;
+  const canSeeBilling = billingAccess.tab;
   const canAccessCommunications = usePermission("communications:access");
   const canManageCommunications =
     usePermission("communications:settings:manage") && canAccessCommunications;
   const visibleTabs = TABS.filter((t) =>
     t.id === "communications"
       ? canManageCommunications
-      : (t.id !== "certificates" && t.id !== "billing") || canReadSifen,
+      : t.id === "certificates"
+        ? canReadSifen
+        : t.id === "billing"
+          ? canSeeBilling
+          : true,
   );
 
   return (
@@ -2189,13 +2204,18 @@ export default function SettingsPage() {
           <CertificatesTab />
         </fieldset>
       )}
-      {activeTab === "billing" && canReadSifen && (
-        <fieldset
-          disabled={!canManageSifen}
-          className="m-0 min-w-0 border-0 p-0"
-        >
-          <BillingTab onGoToCerts={() => setActiveTab("certificates")} />
-        </fieldset>
+      {activeTab === "billing" && canSeeBilling && (
+        <div className="space-y-6">
+          {canReadFiscal && <FiscalDataCard canEdit={canEditCompany} />}
+          {canReadSifen && (
+            <fieldset
+              disabled={!canManageSifen}
+              className="m-0 min-w-0 border-0 p-0"
+            >
+              <BillingTab onGoToCerts={() => setActiveTab("certificates")} />
+            </fieldset>
+          )}
+        </div>
       )}
     </div>
   );

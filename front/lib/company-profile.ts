@@ -2,9 +2,8 @@ import type { TenantResponse, UpdateTenantPayload } from './api/tenants';
 import { rucProblem } from './ruc';
 
 export interface CompanyForm {
-  name: string;
   razonSocial: string;
-  nombreFantasia: string;
+  nombreComercial: string;
   ruc: string;
   email: string;
   phone: string;
@@ -16,6 +15,9 @@ export interface CompanyForm {
   country: string;
   employeeCount: NonNullable<TenantResponse['employeeCount']>;
   currency: string;
+}
+
+export interface FiscalForm {
   tipoContribuyente: string;
   tipoRegimen: string;
   departamentoCodigo: string;
@@ -38,20 +40,25 @@ export interface ActivityProblem {
 }
 
 export interface CompanyProblems {
-  name?: string;
+  razonSocial?: string;
+  nombreComercial?: string;
   ruc?: string;
   email?: string;
-  activities: ActivityProblem[];
 }
 
 const text = (value: string | null | undefined) => value ?? '';
 const code = (value: number | null | undefined) => (value == null ? '' : String(value));
+const nullable = (value: string) => value.trim() || null;
+const nullableNumber = (value: string) => (value.trim() ? Number(value) : null);
 
-export function formFromTenant(tenant: TenantResponse): CompanyForm {
+// ── Mi empresa ──────────────────────────────────────────────────────────────
+
+// El nombre comercial es el que se muestra en el menú, los correos y los
+// comprobantes: el de fantasía si se cargó, si no el nombre de la empresa.
+export function companyFromTenant(tenant: TenantResponse): CompanyForm {
   return {
-    name: text(tenant.name),
     razonSocial: text(tenant.razonSocial),
-    nombreFantasia: text(tenant.nombreFantasia),
+    nombreComercial: tenant.nombreFantasia?.trim() || text(tenant.name),
     ruc: text(tenant.ruc),
     email: text(tenant.email),
     phone: text(tenant.phone),
@@ -63,6 +70,54 @@ export function formFromTenant(tenant: TenantResponse): CompanyForm {
     country: tenant.country || 'Paraguay',
     employeeCount: tenant.employeeCount ?? 'RANGE_1_5',
     currency: tenant.currency || 'PYG',
+  };
+}
+
+export function companyPayload(form: CompanyForm): UpdateTenantPayload {
+  const comercial = form.nombreComercial.trim();
+  return {
+    razonSocial: form.razonSocial.trim(),
+    name: comercial || form.razonSocial.trim(),
+    nombreFantasia: comercial || null,
+    ruc: nullable(form.ruc),
+    email: nullable(form.email),
+    phone: nullable(form.phone),
+    address: nullable(form.address),
+    numeroCasa: nullable(form.numeroCasa),
+    postalCode: nullable(form.postalCode),
+    city: nullable(form.city),
+    department: nullable(form.department),
+    country: form.country.trim() || 'Paraguay',
+    employeeCount: form.employeeCount,
+    currency: form.currency,
+  };
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Problemas que impiden guardar los datos de la empresa. */
+export function companyProblems(form: CompanyForm, savedRuc: string | null): CompanyProblems {
+  const problems: CompanyProblems = {};
+  if (form.razonSocial.trim().length < 2) problems.razonSocial = 'Poné la razón social';
+  const comercial = form.nombreComercial.trim();
+  if (comercial && comercial.length < 2) problems.nombreComercial = 'El nombre comercial tiene al menos 2 letras';
+  const ruc = form.ruc.trim();
+  if (ruc && ruc !== (savedRuc ?? '').trim()) problems.ruc = rucProblem(ruc) ?? undefined;
+  if (form.email.trim() && !EMAIL.test(form.email.trim())) problems.email = 'El correo no es válido';
+  return problems;
+}
+
+/** Aviso, sin bloquear, si el RUC que ya estaba guardado no es válido. */
+export function savedRucWarning(form: CompanyForm, savedRuc: string | null): string | null {
+  const ruc = form.ruc.trim();
+  if (!ruc || ruc !== (savedRuc ?? '').trim()) return null;
+  return rucProblem(ruc);
+}
+
+// ── Datos fiscales ──────────────────────────────────────────────────────────
+
+export function fiscalFromTenant(tenant: TenantResponse): FiscalForm {
+  return {
     tipoContribuyente: code(tenant.tipoContribuyente),
     tipoRegimen: code(tenant.tipoRegimen),
     departamentoCodigo: code(tenant.departamentoCodigo),
@@ -95,25 +150,8 @@ export const onlyDigits = (value: string, max: number) => value.replace(/\D/g, '
 
 const isBlank = (row: ActivityRow) => !row.codigo.trim() && !row.descripcion.trim();
 
-const nullable = (value: string) => value.trim() || null;
-const nullableNumber = (value: string) => (value.trim() ? Number(value) : null);
-
-export function toPayload(form: CompanyForm, activities: ActivityRow[]): UpdateTenantPayload {
+export function fiscalPayload(form: FiscalForm, activities: ActivityRow[]): UpdateTenantPayload {
   return {
-    name: form.name.trim(),
-    razonSocial: nullable(form.razonSocial),
-    nombreFantasia: nullable(form.nombreFantasia),
-    ruc: nullable(form.ruc),
-    email: nullable(form.email),
-    phone: nullable(form.phone),
-    address: nullable(form.address),
-    numeroCasa: nullable(form.numeroCasa),
-    postalCode: nullable(form.postalCode),
-    city: nullable(form.city),
-    department: nullable(form.department),
-    country: form.country.trim() || 'Paraguay',
-    employeeCount: form.employeeCount,
-    currency: form.currency,
     tipoContribuyente: nullableNumber(form.tipoContribuyente),
     tipoRegimen: nullableNumber(form.tipoRegimen),
     departamentoCodigo: nullableNumber(form.departamentoCodigo),
@@ -128,23 +166,10 @@ export function toPayload(form: CompanyForm, activities: ActivityRow[]): UpdateT
   };
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** Problemas que impiden guardar. Una fila de actividad vacía se ignora. */
-export function companyProblems(
-  form: CompanyForm,
-  activities: ActivityRow[],
-  savedRuc: string | null,
-): CompanyProblems {
-  const problems: CompanyProblems = { activities: [] };
-  if (form.name.trim().length < 2) problems.name = 'Poné el nombre de la empresa';
-  const ruc = form.ruc.trim();
-  if (ruc && ruc !== (savedRuc ?? '').trim()) problems.ruc = rucProblem(ruc) ?? undefined;
-  if (form.email.trim() && !EMAIL.test(form.email.trim())) {
-    problems.email = 'El correo no es válido';
-  }
+/** Problemas de cada fila de actividad. Una fila vacía se ignora. */
+export function activityProblems(activities: ActivityRow[]): ActivityProblem[] {
   const seen = new Set<string>();
-  problems.activities = activities.map((row) => {
+  return activities.map((row) => {
     if (isBlank(row)) return {};
     const problem: ActivityProblem = {};
     const codigo = row.codigo.trim();
@@ -154,19 +179,6 @@ export function companyProblems(
     if (!row.descripcion.trim()) problem.descripcion = 'Falta la descripción';
     return problem;
   });
-  return problems;
-}
-
-export function problemCount(problems: CompanyProblems): number {
-  const fields = [problems.name, problems.ruc, problems.email].filter(Boolean).length;
-  return fields + problems.activities.reduce((total, row) => total + Object.keys(row).length, 0);
-}
-
-/** Aviso, sin bloquear, si el RUC que ya estaba guardado no es válido. */
-export function savedRucWarning(form: CompanyForm, savedRuc: string | null): string | null {
-  const ruc = form.ruc.trim();
-  if (!ruc || ruc !== (savedRuc ?? '').trim()) return null;
-  return rucProblem(ruc);
 }
 
 /** La primera actividad es la que se imprime en los documentos. */
@@ -175,13 +187,14 @@ export function makePrincipal(rows: ActivityRow[], key: string): ActivityRow[] {
   return row ? [row, ...rows.filter((item) => item.key !== key)] : rows;
 }
 
-export function isDirty(
-  form: CompanyForm,
-  activities: ActivityRow[],
-  saved: { form: CompanyForm; activities: ActivityRow[] },
-): boolean {
-  return (
-    JSON.stringify(toPayload(form, activities)) !==
-    JSON.stringify(toPayload(saved.form, saved.activities))
+/** Cuántos datos hay que corregir: cada mensaje cuenta uno. */
+export function problemCount(problems: object | object[]): number {
+  const list = Array.isArray(problems) ? problems : [problems];
+  return list.reduce<number>(
+    (total, item) => total + Object.values(item).filter(Boolean).length,
+    0,
   );
 }
+
+export const samePayload = (a: UpdateTenantPayload, b: UpdateTenantPayload) =>
+  JSON.stringify(a) === JSON.stringify(b);
