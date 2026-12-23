@@ -38,7 +38,9 @@ import { PosCheckout, type PaymentLine } from '@/components/pos/pos-checkout';
 import { PosSessionOutflows } from '@/components/pos/pos-session-outflows';
 import { PosSessionSalesSummary } from '@/components/pos/pos-session-sales-summary';
 import { PosTicket } from '@/components/pos/pos-ticket';
+import { PosFullscreenButton } from '@/components/pos/pos-fullscreen-button';
 import { PosViewSwitch } from '@/components/pos/pos-view-switch';
+import { usePosFullscreen, type PosFullscreen } from '@/components/pos/use-pos-fullscreen';
 import { usePosViewMode } from '@/components/pos/use-pos-view-mode';
 import { buyerSummary } from '@/lib/pos-customer';
 import { activePosMethods, firstPosMethod, keepAvailable, typedPayments } from '@/lib/pos-payment-methods';
@@ -183,7 +185,15 @@ function OpenSessionForm() {
 
 // ── Close session ────────────────────────────────────────────────────────────
 
-function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: () => void }) {
+function CloseSessionScreen({
+  session,
+  onBack,
+  onClosed,
+}: {
+  session: PosSession;
+  onBack: () => void;
+  onClosed: () => void;
+}) {
   const queryClient = useQueryClient();
   const { hasModule } = useActiveModules();
   const tillAccount =
@@ -213,6 +223,7 @@ function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: 
   });
 
   function handleDone() {
+    onClosed();
     void queryClient.invalidateQueries({ queryKey: ['pos-active-session'] });
     onBack();
   }
@@ -311,7 +322,15 @@ const firstPayment = (methods: readonly PosPaymentOption[]): PaymentLine => ({
   amount: 0,
 });
 
-function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; onCloseSession: () => void }) {
+function SaleScreen({
+  session,
+  onCloseSession,
+  fullscreen,
+}: {
+  session: ActivePosSession;
+  onCloseSession: () => void;
+  fullscreen: PosFullscreen;
+}) {
   const queryClient = useQueryClient();
   const view = usePosViewMode(session.terminal.viewMode);
   const productsQuery = useQuery({
@@ -472,6 +491,7 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <PosViewSwitch mode={view.mode} locked={view.locked} onChange={view.choose} />
+          <PosFullscreenButton on={fullscreen.on} onToggle={fullscreen.toggle} />
           <RequirePermission permission="pos:session:close">
             <Button variant="outline" onClick={onCloseSession} disabled={saleMutation.isPending}>
               <DoorClosed size={15} /> Cerrar caja
@@ -567,6 +587,7 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
 
 export default function PosPage() {
   const [closing, setClosing] = useState(false);
+  const fullscreen = usePosFullscreen();
   const { data: session, isLoading } = useQuery({
     queryKey: ['pos-active-session'],
     queryFn: posApi.getActiveSession,
@@ -581,6 +602,15 @@ export default function PosPage() {
   }
 
   if (!session) return <OpenSessionForm />;
-  if (closing) return <CloseSessionScreen session={session} onBack={() => setClosing(false)} />;
-  return <SaleScreen session={session} onCloseSession={() => setClosing(true)} />;
+  const screen = closing ? (
+    <CloseSessionScreen session={session} onBack={() => setClosing(false)} onClosed={fullscreen.exit} />
+  ) : (
+    <SaleScreen session={session} onCloseSession={() => setClosing(true)} fullscreen={fullscreen} />
+  );
+  if (!fullscreen.on) return screen;
+  return (
+    <div role="region" aria-label="POS en pantalla completa" className="fixed inset-0 z-40 overflow-y-auto bg-background p-4 md:p-6">
+      {screen}
+    </div>
+  );
 }

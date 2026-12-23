@@ -412,6 +412,16 @@ describe('sale screen header and closing', () => {
     expect(html).not.toContain('Apertura');
   });
 
+  it('offers to show only the POS in full screen, and to leave it', async () => {
+    state.data = { 'pos-active-session': makeSession(POS_SERIES), 'pos-payment-methods': METHODS };
+    expect(render(PosPage, {})).toContain('Pantalla completa');
+
+    const { PosFullscreenButton } = await import('@/components/pos/pos-fullscreen-button');
+    const html = render(PosFullscreenButton, { on: true, onToggle: () => undefined });
+    expect(html).toContain('Salir de pantalla completa');
+    expect(html).toContain('aria-pressed="true"');
+  });
+
   it('sums the session sales by payment method for the cash count', async () => {
     const payment = (id: string, amount: number, paymentMethod: string, methodName: string | null) => ({
       id,
