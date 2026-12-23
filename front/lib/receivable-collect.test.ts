@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Installment } from './api/finance';
 import {
+  installmentChargeLines,
   installmentPaidOn,
   isOverdue,
   isPayable,
@@ -121,5 +122,35 @@ describe('installmentPaidOn', () => {
 
   it('shows nothing while unpaid', () => {
     expect(installmentPaidOn({ paidAmount: 0, paymentDate: null, paidAt: null })).toBe('—');
+  });
+});
+
+describe('installmentChargeLines', () => {
+  it('lists the collected surcharges with their receipt, then the pending ones', () => {
+    const lines = installmentChargeLines({
+      receiptItems: [
+        {
+          id: 'r1',
+          amountApplied: '36513.00000000',
+          componentName: 'Gastos de Cobranza',
+          receipt: { receiptNumber: '001-001-0000033', issuedAt: '2026-12-24T03:19:00.000Z' },
+        },
+      ],
+      interestCharges: charge(4199),
+    });
+
+    expect(lines).toEqual([
+      {
+        id: 'r1',
+        name: 'Gastos de Cobranza',
+        amount: 36513,
+        collected: { receiptNumber: '001-001-0000033', on: '24/12/2026' },
+      },
+      { id: 'c4199', name: 'Interés moratorio', amount: 4199, collected: null },
+    ]);
+  });
+
+  it('is empty when the installment never had surcharges', () => {
+    expect(installmentChargeLines({})).toEqual([]);
   });
 });

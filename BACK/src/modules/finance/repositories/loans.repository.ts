@@ -7,16 +7,26 @@ import { PrismaClientOrTx } from '../../../prisma/types';
 export class LoansRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  private get include() {
+  private include(tenantId: string) {
     return {
       installments: {
         orderBy: { number: 'asc' as const },
         include: {
-          // Solo cargos vigentes (todavía no cobrados) — el detalle de lo
-          // ya cobrado vive en PaymentReceiptItem, no acá.
+          // Solo cargos vigentes (todavía no cobrados); lo ya cobrado está en
+          // receiptItems.
           interestCharges: {
             where: { amount: { gt: 0 } },
             include: { component: { select: { name: true } } },
+          },
+          receiptItems: {
+            where: { tenantId, kind: 'INTEREST_COMPONENT' as const },
+            orderBy: { receipt: { issuedAt: 'asc' as const } },
+            select: {
+              id: true,
+              amountApplied: true,
+              componentName: true,
+              receipt: { select: { receiptNumber: true, issuedAt: true } },
+            },
           },
         },
       },
@@ -50,7 +60,7 @@ export class LoansRepository {
   findAll(tenantId: string) {
     return this.prisma.loan.findMany({
       where: { tenantId },
-      include: this.include,
+      include: this.include(tenantId),
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -59,7 +69,7 @@ export class LoansRepository {
   findActiveByCustomer(tenantId: string, customerId: string) {
     return this.prisma.loan.findMany({
       where: { tenantId, customerId, status: 'ACTIVE' },
-      include: this.include,
+      include: this.include(tenantId),
       orderBy: { createdAt: 'asc' },
     });
   }
@@ -67,14 +77,14 @@ export class LoansRepository {
   findById(tenantId: string, id: string) {
     return this.prisma.loan.findFirst({
       where: { id, tenantId },
-      include: this.include,
+      include: this.include(tenantId),
     });
   }
 
   findBySaleOrder(tenantId: string, saleOrderId: string) {
     return this.prisma.loan.findFirst({
       where: { saleOrderId, tenantId },
-      include: this.include,
+      include: this.include(tenantId),
     });
   }
 
@@ -98,7 +108,10 @@ export class LoansRepository {
   }
 
   create(data: Prisma.LoanUncheckedCreateInput) {
-    return this.prisma.loan.create({ data, include: this.include });
+    return this.prisma.loan.create({
+      data,
+      include: this.include(data.tenantId),
+    });
   }
 
   // Alta sin relaciones: las cuotas se crean después en la misma transacción.
