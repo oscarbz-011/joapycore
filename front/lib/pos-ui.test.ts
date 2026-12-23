@@ -378,3 +378,39 @@ describe('POS payment methods settings', () => {
     expect(paymentMethodProblem('Tigo Money', 'QR', METHODS)).toBeNull();
   });
 });
+
+describe('sale screen header and closing', () => {
+  it('shows only the cash register and its cashier', () => {
+    state.data = { 'pos-active-session': makeSession(POS_SERIES), 'pos-payment-methods': METHODS };
+    const html = render(PosPage, {});
+
+    expect(html).toContain('Caja 1');
+    expect(html).toContain('Cajero: Ana Gómez');
+    expect(html).not.toContain('Apertura');
+  });
+
+  it('sums the session sales by payment method for the cash count', async () => {
+    const payment = (id: string, amount: number, paymentMethod: string, methodName: string | null) => ({
+      id,
+      amount,
+      paymentMethod,
+      methodName,
+    });
+    state.data = {
+      'pos-session-sales': [
+        { id: 's1', salePayments: [payment('a', 100_000, 'CASH', 'Efectivo'), payment('b', 24_000, 'QR', 'Bancard QR')] },
+        { id: 's2', salePayments: [payment('c', 50_000, 'CASH', 'Efectivo')] },
+        { id: 's3', salePayments: [payment('d', 10_000, 'CARD', null)] },
+      ],
+    };
+    const { PosSessionSalesSummary } = await import('@/components/pos/pos-session-sales-summary');
+    const html = render(PosSessionSalesSummary, { sessionId: 'session-1' });
+
+    expect(html).toContain('Ventas de la sesión');
+    expect(html).toContain('3 ventas');
+    expect(html).toMatch(/Efectivo<\/td><td[^>]*>2<\/td><td[^>]*>Gs\.\s150\.000/);
+    expect(html).toContain('Bancard QR');
+    expect(html).toContain('Tarjeta (débito/crédito)');
+    expect(html).toMatch(/Total vendido[\s\S]*Gs\.\s184\.000/);
+  });
+});

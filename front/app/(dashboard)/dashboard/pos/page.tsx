@@ -1,5 +1,5 @@
 'use client';
-import { amountToPay, cashRounding, money as exact, sumMoney } from '@/lib/money';
+import { amountToPay, cashRounding, sumMoney } from '@/lib/money';
 import { lineStockQuantity, saleUnitPayload } from '@/components/sales/order-line-items';
 import { settingsApi } from '@/lib/api/settings';
 
@@ -35,6 +35,7 @@ import {
 } from '@/lib/pos-receipt';
 import { PosCatalog } from '@/components/pos/pos-catalog';
 import { PosCheckout, type PaymentLine } from '@/components/pos/pos-checkout';
+import { PosSessionSalesSummary } from '@/components/pos/pos-session-sales-summary';
 import { PosTicket } from '@/components/pos/pos-ticket';
 import { PosViewSwitch } from '@/components/pos/pos-view-switch';
 import { usePosViewMode } from '@/components/pos/use-pos-view-mode';
@@ -241,6 +242,8 @@ function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: 
           </Button>
         </div>
       ) : (
+        <>
+        <PosSessionSalesSummary sessionId={session.id} />
         <CashCountForm
           currency={POS_CURRENCY}
           expected={null}
@@ -269,6 +272,7 @@ function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: 
             ) : null
           }
         </CashCountForm>
+        </>
       )}
     </div>
   );
@@ -297,10 +301,6 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
   const presentationsEnabled = salesConfig?.presentationsEnabled ?? false;
   const methodsQuery = useQuery({ queryKey: ['pos-payment-methods'], queryFn: posApi.listPaymentMethods });
   const methods = activePosMethods(methodsQuery.data ?? []);
-  const { data: sessionSales = [] } = useQuery({
-    queryKey: ['pos-session-sales', session.id],
-    queryFn: () => posApi.listSessionSales(session.id),
-  });
 
   const series = session.invoiceSeries;
   const blocker = seriesBlocker(series);
@@ -435,9 +435,6 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
     accountGaps.length === 0 &&
     typed.length === payments.length;
   const touch = view.mode === 'TOUCH';
-  const salesTotal = sumMoney(
-    sessionSales.map((s) => sumMoney(s.items.map((i) => exact(i.unitPrice).mul(i.quantity)))),
-  ).toNumber();
 
   return (
     <div className="space-y-4">
@@ -445,8 +442,7 @@ function SaleScreen({ session, onCloseSession }: { session: ActivePosSession; on
         <div>
           <p className="text-sm font-semibold text-foreground">{session.terminal.name}</p>
           <p className="text-xs text-muted-foreground">
-            Abierta {new Date(session.openedAt).toLocaleString('es-PY')} · Apertura {money(session.openingCash)} ·{' '}
-            {sessionSales.length} {sessionSales.length === 1 ? 'venta' : 'ventas'} por {money(salesTotal)}
+            Cajero: {session.cashier.firstName} {session.cashier.lastName}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
