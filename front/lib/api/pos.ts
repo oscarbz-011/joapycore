@@ -103,6 +103,20 @@ export interface PosPaymentOptionPayload {
   isActive?: boolean;
 }
 
+/** Cómo viene la caja antes del arqueo de cierre. */
+export interface PosClosingPreview {
+  openingCash: number;
+  cashIn: number;
+  cashOut: number;
+  expectedCash: number;
+  outflows: {
+    kind: 'WITHDRAWAL' | 'EXPENSE';
+    reason: string;
+    amount: number;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  }[];
+}
+
 export interface CreatePosTerminalPayload {
   branchId: string;
   name: string;
@@ -195,6 +209,9 @@ export const posApi = {
 
   updatePaymentMethod: (id: string, dto: PosPaymentOptionPayload): Promise<PosPaymentOption> =>
     apiClient.patch(`/pos/payment-methods/${id}`, dto).then((r) => r.data),
+
+  closingPreview: (sessionId: string): Promise<PosClosingPreview> =>
+    apiClient.get(`/pos/sessions/${sessionId}/closing`).then((r) => r.data),
 
   getActiveSession: (): Promise<ActivePosSession | null> =>
     apiClient.get('/pos/sessions/active').then((r) => r.data),

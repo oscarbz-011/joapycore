@@ -380,6 +380,29 @@ describe('POS payment methods settings', () => {
 });
 
 describe('sale screen header and closing', () => {
+  it('lists the withdrawals of the session and warns about the pending ones', async () => {
+    const { PosSessionOutflows } = await import('@/components/pos/pos-session-outflows');
+    const html = render(PosSessionOutflows, {
+      outflows: [
+        { kind: 'WITHDRAWAL', reason: 'Retiro parcial', amount: 30_000, status: 'APPROVED' },
+        { kind: 'EXPENSE', reason: 'Bolsas', amount: 5_000, status: 'PENDING' },
+      ],
+    });
+
+    expect(html).toContain('Retiro parcial');
+    expect(html).toMatch(/Gs\.\s30\.000/);
+    expect(html).toContain('Pendiente de aprobación');
+    expect(html).toContain('resolvelos antes de cerrar la caja');
+  });
+
+  it('says when nothing left the cash register', async () => {
+    const { PosSessionOutflows } = await import('@/components/pos/pos-session-outflows');
+    const html = render(PosSessionOutflows, { outflows: [] });
+
+    expect(html).toContain('No hubo retiros ni gastos en esta sesión');
+    expect(html).not.toContain('pendientes de aprobación');
+  });
+
   it('shows only the cash register and its cashier', () => {
     state.data = { 'pos-active-session': makeSession(POS_SERIES), 'pos-payment-methods': METHODS };
     const html = render(PosPage, {});

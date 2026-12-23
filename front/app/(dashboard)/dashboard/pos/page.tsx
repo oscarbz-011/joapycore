@@ -35,6 +35,7 @@ import {
 } from '@/lib/pos-receipt';
 import { PosCatalog } from '@/components/pos/pos-catalog';
 import { PosCheckout, type PaymentLine } from '@/components/pos/pos-checkout';
+import { PosSessionOutflows } from '@/components/pos/pos-session-outflows';
 import { PosSessionSalesSummary } from '@/components/pos/pos-session-sales-summary';
 import { PosTicket } from '@/components/pos/pos-ticket';
 import { PosViewSwitch } from '@/components/pos/pos-view-switch';
@@ -190,6 +191,11 @@ function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: 
   const [keep, setKeep] = useState<number | null>(null);
   const [depositAccountId, setDepositAccountId] = useState<string | null>(null);
   const keepFor = (counted: Decimal.Value) => keep ?? defaultKeep(session.openingCash, counted);
+  const preview = useQuery({
+    queryKey: ['pos-closing', session.id],
+    queryFn: () => posApi.closingPreview(session.id),
+  });
+  const till = preview.data;
 
   const closeMutation = useMutation({
     mutationFn: (dto: { count: CashCountInput; counted: number }) => {
@@ -244,10 +250,28 @@ function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: 
       ) : (
         <>
         <PosSessionSalesSummary sessionId={session.id} />
+        {till && <PosSessionOutflows outflows={till.outflows} />}
+        {preview.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {apiErrorMessage(preview.error, 'No se pudo calcular lo esperado en la caja')}
+          </p>
+        )}
+        {preview.isLoading ? (
+          <p className="text-sm text-muted-foreground">Calculando lo esperado en la caja…</p>
+        ) : (
         <CashCountForm
           currency={POS_CURRENCY}
-          expected={null}
-          summary={[{ label: 'Saldo inicial', value: session.openingCash }]}
+          expected={till?.expectedCash ?? null}
+          summary={
+            till
+              ? [
+                  { label: 'Saldo inicial', value: till.openingCash },
+                  { label: '(+) Entradas en efectivo', value: till.cashIn },
+                  { label: '(−) Retiros y salidas', value: till.cashOut },
+                  { label: 'Esperado en caja', value: till.expectedCash, strong: true },
+                ]
+              : [{ label: 'Saldo inicial', value: session.openingCash }]
+          }
           extraProblem={(counted) => (tillAccount ? depositProblem(counted, keepFor(counted), depositAccountId) : null)}
           submitLabel="Cerrar caja"
           pendingLabel="Cerrando…"
@@ -272,6 +296,7 @@ function CloseSessionScreen({ session, onBack }: { session: PosSession; onBack: 
             ) : null
           }
         </CashCountForm>
+        )}
         </>
       )}
     </div>
