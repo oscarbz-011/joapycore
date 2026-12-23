@@ -26,6 +26,7 @@ import {
   PosSourcesRepository,
 } from '../repositories/pos-sources.repository';
 import { PosSessionsRepository } from '../repositories/pos-sessions.repository';
+import { PosSettingsService } from './pos-settings.service';
 
 // La venta y su factura se guardan juntas; en una máquina lenta pueden
 // pasar los 5 s que Prisma da por defecto a una transacción interactiva.
@@ -58,6 +59,7 @@ export class PosSalesService {
     private readonly posSessionsRepository: PosSessionsRepository,
     private readonly sources: PosSourcesRepository,
     private readonly eventEmitter: EventBus,
+    private readonly settings: PosSettingsService,
   ) {}
 
   /**
@@ -76,6 +78,10 @@ export class PosSalesService {
       );
     }
     const { terminal } = session;
+    await this.settings.assertAllowed(
+      tenantId,
+      dto.payments.map((p) => p.paymentMethod),
+    );
     if (!terminal.invoiceSeriesId) {
       throw new UnprocessableEntityException(
         `La caja ${terminal.name} no tiene una serie de facturas. Configurala en Cajas.`,

@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PosSalesService } from './pos-sales.service';
+import { PosSettingsService } from './pos-settings.service';
 
 const tx = { marker: 'tx' };
 
@@ -56,6 +57,7 @@ const dto = {
 };
 
 describe('PosSalesService', () => {
+  let posSettings: { findByTenant: jest.Mock };
   let salesGateway: { createPosSaleInTransaction: jest.Mock };
   let billing: {
     issuePosInvoice: jest.Mock;
@@ -135,6 +137,7 @@ describe('PosSalesService', () => {
       }),
     };
     eventEmitter = { emit: jest.fn() };
+    posSettings = { findByTenant: jest.fn().mockResolvedValue(null) };
     service = new PosSalesService(
       salesGateway as any,
       billing as any,
@@ -143,6 +146,7 @@ describe('PosSalesService', () => {
       sessions as any,
       sales as any,
       eventEmitter as any,
+      new PosSettingsService(posSettings as any),
     );
   });
 
@@ -153,6 +157,17 @@ describe('PosSalesService', () => {
       await expect(
         service.create('tenant-1', dto, 'cashier-1'),
       ).rejects.toThrow('No tenés una sesión de caja abierta');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('does not take a payment method the company has not enabled for the POS', async () => {
+      posSettings.findByTenant.mockResolvedValue({
+        paymentMethods: ['CASH', 'QR'],
+      });
+
+      await expect(
+        service.create('tenant-1', dto, 'cashier-1'),
+      ).rejects.toThrow('El POS no acepta Tarjeta');
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 

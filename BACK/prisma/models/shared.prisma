@@ -16,6 +16,7 @@ enum PaymentMethod {
   PAGO_EXPRESS
   AQUI_PAGO
   CHECK
+  QR
 }
 
 enum AdvancePaymentMode {
