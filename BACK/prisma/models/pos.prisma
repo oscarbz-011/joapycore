@@ -82,12 +82,18 @@ model PosSession {
 }
 
 // Medios de pago que ofrece el POS de la empresa; sin fila valen los de fábrica.
-model PosSettings {
-  id             String          @id @default(uuid())
-  tenantId       String          @unique @map("tenant_id")
-  paymentMethods PaymentMethod[] @default([CASH, QR, CARD]) @map("payment_methods")
-  createdAt      DateTime        @default(now()) @map("created_at")
-  updatedAt      DateTime        @updatedAt @map("updated_at")
+/// Medio de pago que ofrece el POS de una empresa: el tipo define la factura y la cuenta de Tesorería.
+model PosPaymentMethod {
+  id        String        @id @default(uuid())
+  tenantId  String        @map("tenant_id")
+  name      String
+  type      PaymentMethod
+  isActive  Boolean       @default(true) @map("is_active")
+  position  Int           @default(0)
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
 
-  @@map("pos_settings")
+  @@unique([tenantId, name])
+  @@index([tenantId, isActive])
+  @@map("pos_payment_methods")
 }

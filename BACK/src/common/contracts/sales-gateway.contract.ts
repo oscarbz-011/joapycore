@@ -7,6 +7,8 @@ export interface QuickSaleInput {
   payments: Array<{
     amount: number;
     paymentMethod: PaymentMethod;
+    /** Nombre del medio de pago del POS, si la venta viene de caja. */
+    methodName?: string;
     reference?: string;
     financialAccountId?: string;
   }>;

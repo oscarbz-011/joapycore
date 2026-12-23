@@ -2,7 +2,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsArray,
-  IsEnum,
   IsInt,
   IsNumber,
   IsOptional,
@@ -13,7 +12,6 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { PaymentMethod } from '@prisma/client';
 import { SaleOrderItemDto } from '../../../common/contracts/sale-order-item.dto';
 
 export class PosPaymentEntryDto {
@@ -22,9 +20,9 @@ export class PosPaymentEntryDto {
   @IsPositive()
   amount!: number;
 
-  @ApiProperty({ enum: PaymentMethod })
-  @IsEnum(PaymentMethod)
-  paymentMethod!: PaymentMethod;
+  @ApiProperty({ description: 'Medio de pago del POS de la empresa' })
+  @IsUUID('all', { message: 'Elegí un medio de pago' })
+  methodId!: string;
 
   @ApiPropertyOptional({ description: 'Referencia o número de comprobante' })
   @IsOptional()
