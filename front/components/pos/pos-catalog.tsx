@@ -138,7 +138,9 @@ export function PosCatalog({
                     <span className={cn('font-semibold text-primary', touch ? 'text-base' : 'text-sm')}>
                       {formatGs(product.salePrice ?? 0)}
                     </span>
-                    <span className="text-xs font-normal text-muted-foreground">Stock {formatQty(product.stock)}</span>
+                    <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">
+                      Stock {formatQty(product.stock)}
+                    </span>
                   </span>
                 </Button>
               </li>
