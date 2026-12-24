@@ -48,6 +48,8 @@ import { localISODate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { NumericField } from '@/components/numeric-input';
+import { numberFromText, textFromNumber } from '@/lib/numeric-format';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -218,13 +220,10 @@ function EditItemDialog({
           <div className="grid grid-cols-2 gap-3 border-t border-border pt-3">
             <div className="space-y-1.5">
               <Label htmlFor="catalog-item-min">Cantidad mínima</Label>
-              <Input
+              <NumericField
                 id="catalog-item-min"
-                type="number"
-                min={1}
-                step={1}
-                value={minQuantity}
-                onChange={(e) => setMinQuantity(e.target.value)}
+                value={numberFromText(minQuantity)}
+                onChange={(n) => setMinQuantity(textFromNumber(n))}
                 placeholder="Sin mínimo"
               />
             </div>

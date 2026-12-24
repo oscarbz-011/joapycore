@@ -2,8 +2,9 @@
 
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import type { TierRow } from '@/lib/commercial-terms';
+import { NumericField } from '@/components/numeric-input';
+import { numberFromText, textFromNumber } from '@/lib/numeric-format';
 
 /**
  * Editor de tramos "desde X → valor": descuentos por total de la orden o
@@ -42,25 +43,19 @@ export function TierRows({
           </div>
           {rows.map((row, index) => (
             <div key={index} className="grid grid-cols-[1fr_1fr_2rem] items-center gap-2">
-              <Input
-                type="number"
-                min={0}
-                step="any"
-                inputMode="decimal"
+              <NumericField
+                decimals={4}
                 aria-label={`${fromLabel}, tramo ${index + 1}`}
-                value={row.from}
+                value={numberFromText(row.from)}
                 disabled={disabled}
-                onChange={(e) => patch(index, { from: e.target.value })}
+                onChange={(n) => patch(index, { from: textFromNumber(n) })}
               />
-              <Input
-                type="number"
-                min={0}
-                step="any"
-                inputMode="decimal"
+              <NumericField
+                decimals={4}
                 aria-label={`${valueLabel}, tramo ${index + 1}`}
-                value={row.value}
+                value={numberFromText(row.value)}
                 disabled={disabled}
-                onChange={(e) => patch(index, { value: e.target.value })}
+                onChange={(n) => patch(index, { value: textFromNumber(n) })}
               />
               <Button
                 type="button"
