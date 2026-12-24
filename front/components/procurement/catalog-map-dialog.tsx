@@ -252,7 +252,6 @@ function NewProduct({
           <LookupSelect
             label="Categoría"
             required
-            emptyLabel="— Seleccionar —"
             items={categories}
             loading={loadingCategories}
             value={form.categoryId}
@@ -265,7 +264,6 @@ function NewProduct({
         <div className="sm:col-span-2">
           <LookupSelect
             label="Marca"
-            emptyLabel="Sin marca"
             items={brands}
             value={form.brandId}
             onChange={(id) => set('brandId', id)}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeLookups, findLookupByName } from './inventory-lookup';
+import { activeLookups, findLookupByName, lookupMatches, resolveNewLookup } from './inventory-lookup';
 
 const brands = [
   { id: 'b-1', name: 'SAMSUNG', isActive: true },
@@ -34,5 +34,35 @@ describe('activeLookups', () => {
       'b-2',
       'b-3',
     ]);
+  });
+});
+
+describe('resolveNewLookup', () => {
+  const items = [
+    { id: 'b-1', name: 'COLON', isActive: true },
+    { id: 'b-2', name: 'KURUPI', isActive: false },
+  ];
+
+  it('creates a name that is not in the list', () => {
+    expect(resolveNewLookup(items, 'Yemita', 'Marca')).toEqual({ action: 'create' });
+  });
+
+  it('selects the active one that already has the name', () => {
+    expect(resolveNewLookup(items, ' colon ', 'Marca')).toEqual({ action: 'select', id: 'b-1' });
+  });
+
+  it('points to where to reactivate a deactivated one instead of selecting it', () => {
+    expect(resolveNewLookup(items, 'kurupi', 'Marca')).toEqual({
+      action: 'inactive',
+      message: 'La marca KURUPI existe pero está dada de baja. Reactivala en Inventario → Marcas.',
+    });
+  });
+});
+
+describe('lookupMatches', () => {
+  it('finds by part of the name whatever the case or accents', () => {
+    expect(lookupMatches(brands[2], 'electrodomesticos')).toBe(true);
+    expect(lookupMatches(brands[0], 'sams')).toBe(true);
+    expect(lookupMatches(brands[1], 'sams')).toBe(false);
   });
 });

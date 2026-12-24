@@ -215,7 +215,6 @@ export function CompareOrderDialog({
                   </div>
                   <LookupSelect
                     label="Categoría"
-                    emptyLabel="Sin categoría por ahora"
                     items={categories}
                     loading={loadingCategories}
                     value={form.categoryId}
