@@ -333,7 +333,6 @@ function ProductModal({
                 <LookupSelect
                   label="Categoría"
                   required
-                  emptyLabel="— Seleccionar —"
                   items={categories}
                   value={form.categoryId ?? ''}
                   onChange={(id) => set('categoryId', id)}
@@ -344,7 +343,6 @@ function ProductModal({
                 <LookupSelect
                   label="Marca"
                   required
-                  emptyLabel="— Seleccionar —"
                   items={brands}
                   value={form.brandId ?? ''}
                   onChange={(id) => set('brandId', id)}

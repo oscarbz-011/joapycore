@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeLookups, findLookupByName, resolveNewLookup } from './inventory-lookup';
+import { activeLookups, findLookupByName, lookupMatches, resolveNewLookup } from './inventory-lookup';
 
 const brands = [
   { id: 'b-1', name: 'SAMSUNG', isActive: true },
@@ -56,5 +56,13 @@ describe('resolveNewLookup', () => {
       action: 'inactive',
       message: 'La marca KURUPI existe pero está dada de baja. Reactivala en Inventario → Marcas.',
     });
+  });
+});
+
+describe('lookupMatches', () => {
+  it('finds by part of the name whatever the case or accents', () => {
+    expect(lookupMatches(brands[2], 'electrodomesticos')).toBe(true);
+    expect(lookupMatches(brands[0], 'sams')).toBe(true);
+    expect(lookupMatches(brands[1], 'sams')).toBe(false);
   });
 });

@@ -26,6 +26,11 @@ export function findLookupByName<T extends Lookup>(
   return items.find((item) => normalize(item.name) === wanted);
 }
 
+/** Búsqueda del selector: sin importar mayúsculas, tildes ni espacios. */
+export function lookupMatches(item: Lookup, query: string): boolean {
+  return normalize(item.name).includes(normalize(query));
+}
+
 export function activeLookups<T extends Lookup>(
   items: readonly T[],
   selectedId: string,
