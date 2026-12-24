@@ -21,6 +21,7 @@ import {
   type InterestComponentFrequency,
 } from "../../../../../lib/api/settings";
 import { CreditRatingSettings } from "@/components/settings/credit-rating-settings";
+import { fieldCls } from "@/lib/field-styles";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -127,7 +128,7 @@ function AddPlanForm({
             onChange={(e) =>
               setInstallments(e.target.value ? Number(e.target.value) : "")
             }
-            className="w-20 rounded-lg border border-border px-2.5 py-1.5 text-sm focus:border-ring focus:outline-none"
+            className={fieldCls('w-20 px-3')}
           />
         </div>
         {isDuplicate && (
@@ -150,7 +151,7 @@ function AddPlanForm({
             placeholder="15"
             value={rate}
             onChange={(e) => setRate(e.target.value)}
-            className="w-full rounded-lg border border-border py-1.5 pl-3 pr-8 text-sm focus:border-ring focus:outline-none"
+            className={fieldCls('w-full pl-3 pr-8')}
           />
           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground/60">
             %
@@ -252,7 +253,7 @@ function PlanRow({
                   if (e.key === "Enter") commitEdit();
                   if (e.key === "Escape") setEditing(false);
                 }}
-                className="w-full rounded-md border border-border py-0.5 pl-2 pr-6 text-xs focus:border-ring focus:outline-none"
+                className={fieldCls('h-7 w-full pl-2.5 pr-6 text-xs')}
               />
               <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground/60">
                 %
@@ -432,7 +433,7 @@ function AddComponentForm({
               placeholder="10"
               value={percentage}
               onChange={(e) => setPercentage(e.target.value)}
-              className="w-full rounded-lg border border-border py-1.5 pl-3 pr-8 text-sm focus:border-ring focus:outline-none"
+              className={fieldCls('w-full pl-3 pr-8')}
             />
             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground/60">
               %
@@ -548,7 +549,7 @@ function ComponentRow({
                     if (e.key === "Enter") commitEdit();
                     if (e.key === "Escape") setEditing(false);
                   }}
-                  className="w-full rounded-md border border-border py-0.5 pl-2 pr-6 text-xs focus:border-ring focus:outline-none"
+                  className={fieldCls('h-7 w-full pl-2.5 pr-6 text-xs')}
                 />
                 <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground/60">
                   %
