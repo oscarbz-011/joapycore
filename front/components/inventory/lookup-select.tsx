@@ -15,7 +15,7 @@ import {
 import { apiErrorMessage } from '@/lib/api/api-error';
 import {
   activeLookups,
-  findLookupByName,
+  resolveNewLookup,
   type Lookup,
 } from '@/lib/inventory-lookup';
 import { usePermission } from '@/lib/permissions';
@@ -79,10 +79,14 @@ export function LookupSelect({
   function add() {
     if (!name.trim() || mutation.isPending) return;
     // Si ya existe, alcanza con elegirla.
-    const existing = findLookupByName(items, name);
-    if (existing) {
-      onChange(existing.id);
+    const resolved = resolveNewLookup(items, name, label);
+    if (resolved.action === 'select') {
+      onChange(resolved.id);
       close();
+      return;
+    }
+    if (resolved.action === 'inactive') {
+      setError(resolved.message);
       return;
     }
     setError('');

@@ -57,6 +57,7 @@ import {
 import { cn } from '@/lib/utils';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { LookupSelect } from '@/components/inventory/lookup-select';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -329,42 +330,28 @@ function ProductModal({
             <div>
               <p className="mb-3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground/60">Clasificación</p>
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label className="mb-1 text-[12px]">Categoría *</Label>
-                  <Select
-                    value={form.categoryId || null}
-                    onValueChange={(v) => set('categoryId', v ?? '')}
-                  >
-                    <SelectTrigger className="w-full">
-                      <span className={cn('flex flex-1 text-left text-sm', !form.categoryId && 'text-muted-foreground')}>
-                        {form.categoryId ? categories.find((c) => c.id === form.categoryId)?.name : '— Seleccionar —'}
-                      </span>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {categories.filter((c) => c.isActive).map((c) => (
-                        <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label className="mb-1 text-[12px]">Marca *</Label>
-                  <Select
-                    value={form.brandId || null}
-                    onValueChange={(v) => set('brandId', v ?? '')}
-                  >
-                    <SelectTrigger className="w-full">
-                      <span className={cn('flex flex-1 text-left text-sm', !form.brandId && 'text-muted-foreground')}>
-                        {form.brandId ? brands.find((b) => b.id === form.brandId)?.name : '— Seleccionar —'}
-                      </span>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {brands.filter((b) => b.isActive).map((b) => (
-                        <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                <LookupSelect
+                  label="Categoría"
+                  required
+                  emptyLabel="— Seleccionar —"
+                  items={categories}
+                  value={form.categoryId ?? ''}
+                  onChange={(id) => set('categoryId', id)}
+                  create={inventoryApi.createCategory}
+                  managePermission="inventory:categories:manage"
+                  queryKey={['inventory-categories']}
+                />
+                <LookupSelect
+                  label="Marca"
+                  required
+                  emptyLabel="— Seleccionar —"
+                  items={brands}
+                  value={form.brandId ?? ''}
+                  onChange={(id) => set('brandId', id)}
+                  create={inventoryApi.createBrand}
+                  managePermission="inventory:brands:manage"
+                  queryKey={['inventory-brands']}
+                />
                 <div>
                   <Label htmlFor="product-unit" className="mb-1 text-[12px]">Unidad de medida</Label>
                   <UnitSelect id="product-unit" value={form.unitCode ?? DEFAULT_UNIT_CODE} onChange={(code) => set('unitCode', code)} />
