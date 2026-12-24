@@ -373,7 +373,7 @@ export default function MovementsPage() {
           <SelectTrigger className="w-56">
             <span className="min-w-0 flex-1 truncate text-left text-sm">{reasonFilter ? REASON_LABELS[reasonFilter as MovementReason] : 'Todos los motivos'}</span>
           </SelectTrigger>
-          <SelectContent className="w-auto min-w-[9rem]">
+          <SelectContent>
             <SelectItem value="all">Todos los motivos</SelectItem>
             {(Object.keys(REASON_LABELS) as MovementReason[]).map((r) => (
               <SelectItem key={r} value={r}>{REASON_LABELS[r]}</SelectItem>

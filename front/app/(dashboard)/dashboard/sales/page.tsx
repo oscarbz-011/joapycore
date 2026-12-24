@@ -1614,7 +1614,7 @@ export default function SalesPage() {
                 : "Todos los estados"}
             </span>
           </SelectTrigger>
-          <SelectContent className="w-auto min-w-[11rem]">
+          <SelectContent>
             <SelectItem value="all">Todos los estados</SelectItem>
             <SelectItem value="QUOTED">Presupuesto</SelectItem>
             <SelectItem value="PENDING">Pendiente</SelectItem>

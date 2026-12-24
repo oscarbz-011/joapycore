@@ -116,7 +116,7 @@ function FiltersBar({
         <SelectTrigger>
           <span className="min-w-0 flex-1 truncate text-left text-sm">{filters.module ? (MODULE_LABELS[filters.module] ?? filters.module) : 'Todos los módulos'}</span>
         </SelectTrigger>
-        <SelectContent className="w-auto min-w-[9rem]">
+        <SelectContent>
           <SelectItem value="all">Todos los módulos</SelectItem>
           {MODULE_OPTIONS.map((m) => (
             <SelectItem key={m} value={m}>{MODULE_LABELS[m] ?? m}</SelectItem>

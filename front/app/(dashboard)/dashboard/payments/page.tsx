@@ -459,7 +459,7 @@ export default function PaymentsPage() {
                 : "Activas (sin pagadas)"}
             </span>
           </SelectTrigger>
-          <SelectContent className="w-auto min-w-[9rem]">
+          <SelectContent>
             <SelectItem value="all">Activas (sin pagadas)</SelectItem>
             <SelectItem value="PENDING">Pendiente</SelectItem>
             <SelectItem value="PARTIAL">Parcial</SelectItem>
@@ -490,7 +490,7 @@ export default function PaymentsPage() {
               {typeFilter ? AR_TYPE_LABELS[typeFilter] : "Contado y crédito"}
             </span>
           </SelectTrigger>
-          <SelectContent className="w-auto min-w-[9rem]">
+          <SelectContent>
             <SelectItem value="all">Contado y crédito</SelectItem>
             <SelectItem value="CASH">Solo contado</SelectItem>
             <SelectItem value="CREDIT">Solo crédito</SelectItem>

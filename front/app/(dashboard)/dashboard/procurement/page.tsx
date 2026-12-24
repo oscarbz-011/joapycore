@@ -553,7 +553,7 @@ export default function ProcurementPage() {
               {statusFilter ? PURCHASE_ORDER_STATUS_LABEL[statusFilter] : 'Todos los estados'}
             </span>
           </SelectTrigger>
-          <SelectContent className="w-auto min-w-[10rem]">
+          <SelectContent>
             <SelectItem value="all">Todos los estados</SelectItem>
             {PURCHASE_ORDER_STATUSES.map((status) => (
               <SelectItem key={status} value={status}>

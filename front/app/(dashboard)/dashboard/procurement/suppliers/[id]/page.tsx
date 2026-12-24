@@ -667,7 +667,7 @@ export default function SupplierDetailPage() {
                   {FILTER_LABEL[mapFilter]}
                 </span>
               </SelectTrigger>
-              <SelectContent className="w-auto min-w-[12rem]">
+              <SelectContent>
                 <SelectItem value="all">Todos los ítems</SelectItem>
                 <SelectItem value="unmapped">Solo sin mapear</SelectItem>
                 <SelectItem value="expired">Precio vencido</SelectItem>

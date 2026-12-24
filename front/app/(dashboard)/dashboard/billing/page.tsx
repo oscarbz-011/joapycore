@@ -256,7 +256,7 @@ export default function BillingPage() {
                   {kindFilter === 'SALE' ? 'Venta' : kindFilter === 'INTEREST' ? 'Intereses' : 'Todos los tipos'}
                 </span>
               </SelectTrigger>
-              <SelectContent className="w-auto min-w-[9rem]">
+              <SelectContent>
                 <SelectItem value="all">Todos los tipos</SelectItem>
                 <SelectItem value="SALE">Venta</SelectItem>
                 <SelectItem value="INTEREST">Intereses</SelectItem>
@@ -268,7 +268,7 @@ export default function BillingPage() {
                   {statusFilter ? STATUS_LABEL[statusFilter as InvoiceStatus] : 'Todos los estados'}
                 </span>
               </SelectTrigger>
-              <SelectContent className="w-auto min-w-[9rem]">
+              <SelectContent>
                 <SelectItem value="all">Todos los estados</SelectItem>
                 <SelectItem value="PENDING">Borrador</SelectItem>
                 <SelectItem value="ISSUED">Emitida</SelectItem>

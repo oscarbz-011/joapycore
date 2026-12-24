@@ -463,7 +463,7 @@ export default function PayablesPage() {
               {statusFilter ? AP_STATUS_LABELS[statusFilter] : 'Todos los estados'}
             </span>
           </SelectTrigger>
-          <SelectContent className="w-auto min-w-[9rem]">
+          <SelectContent>
             <SelectItem value="all">Todos los estados</SelectItem>
             <SelectItem value="PENDING">Pendiente</SelectItem>
             <SelectItem value="PARTIAL">Parcial</SelectItem>

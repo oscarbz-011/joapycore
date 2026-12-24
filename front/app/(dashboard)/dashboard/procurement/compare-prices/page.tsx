@@ -336,7 +336,7 @@ function SearchCell({
             {results.length === 1 ? 'Único resultado' : `Cambiar (${results.length} resultados)`}
           </span>
         </SelectTrigger>
-        <SelectContent className="max-w-md">
+        <SelectContent>
           {results.map((item) => (
             <SelectItem key={item.id} value={item.id}>
               {item.description}

@@ -746,7 +746,7 @@ export default function InventoryPage() {
                 {categoryFilter ? categories.find((c) => c.id === categoryFilter)?.name : 'Todas las categorías'}
               </span>
             </SelectTrigger>
-            <SelectContent className="w-auto min-w-[12rem]">
+            <SelectContent>
               <SelectItem value="all">Todas las categorías</SelectItem>
               {categories.filter((c) => c.isActive).map((c) => (
                 <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
@@ -762,7 +762,7 @@ export default function InventoryPage() {
                 {brandFilter ? brands.find((b) => b.id === brandFilter)?.name : 'Todas las marcas'}
               </span>
             </SelectTrigger>
-            <SelectContent className="w-auto min-w-[10rem]">
+            <SelectContent>
               <SelectItem value="all">Todas las marcas</SelectItem>
               {brands.filter((b) => b.isActive).map((b) => (
                 <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
@@ -780,7 +780,7 @@ export default function InventoryPage() {
                 {statusFilter ? PRODUCT_STATUS_LABEL[statusFilter] : 'Todos los estados'}
               </span>
             </SelectTrigger>
-            <SelectContent className="w-auto min-w-[10rem]">
+            <SelectContent>
               <SelectItem value="all">Todos los estados</SelectItem>
               {(Object.keys(PRODUCT_STATUS_LABEL) as ProductStatus[]).map((s) => (
                 <SelectItem key={s} value={s}>{PRODUCT_STATUS_LABEL[s]}</SelectItem>
@@ -799,7 +799,7 @@ export default function InventoryPage() {
                   {kindFilter ? PRODUCT_KIND_LABEL[kindFilter] : 'Todos los tipos'}
                 </span>
               </SelectTrigger>
-              <SelectContent className="w-auto min-w-[10rem]">
+              <SelectContent>
                 <SelectItem value="all">Todos los tipos</SelectItem>
                 {(Object.keys(PRODUCT_KIND_LABEL) as ProductKind[]).map((k) => (
                   <SelectItem key={k} value={k}>{PRODUCT_KIND_LABEL[k]}</SelectItem>
