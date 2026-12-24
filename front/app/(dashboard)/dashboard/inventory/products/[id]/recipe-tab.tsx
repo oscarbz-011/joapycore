@@ -12,9 +12,9 @@ import { NumericInput } from '../../../../../../components/numeric-input';
 import { inventoryApi } from '../../../../../../lib/api/inventory';
 import { productionApi } from '../../../../../../lib/api/production';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { usePermission } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 const NUM_CLS =
   'h-9 w-full min-w-0 rounded-3xl border border-transparent bg-input/50 px-3 text-sm outline-none transition-[color,box-shadow,background-color] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30';
@@ -246,22 +246,7 @@ export function RecipeTab({ productId, unitCode }: { productId: string; unitCode
         <div className="space-y-3 rounded-xl border border-border bg-card p-4">
           <p className="text-xs font-semibold text-muted-foreground">Agregar componente</p>
           <div className="flex gap-2">
-            <Select
-              value={componentId || 'none'}
-              onValueChange={(v) => setComponentId(v && v !== 'none' ? v : '')}
-            >
-              <SelectTrigger className="flex-1">
-                <span className="min-w-0 flex-1 truncate text-left text-sm">
-                  {available.find((p) => p.id === componentId)?.name ?? 'Seleccionar producto…'}
-                </span>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Seleccionar producto…</SelectItem>
-                {available.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchSelect className="flex-1" items={available} value={componentId} onChange={(id) => setComponentId(id)} getKey={(p) => p.id} getLabel={(p) => p.name} placeholder="Buscar producto..." ariaLabel="Componente" />
             <NumericInput
               value={quantity}
               onChange={setQuantity}

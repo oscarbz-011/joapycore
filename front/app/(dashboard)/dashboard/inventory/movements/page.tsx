@@ -28,6 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { cn } from '@/lib/utils';
 import { TablePagination } from '@/components/table-pagination';
 import { useServerList } from '@/lib/use-server-list';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -121,35 +122,24 @@ function NewMovementModal({ onClose }: { onClose: () => void }) {
         >
           <div className="space-y-1.5">
             <Label>Producto *</Label>
-            <Select
-              value={form.productId || 'none'}
-              onValueChange={(value) => {
-                const productId = value && value !== 'none' ? value : '';
-                const selected = products.find((item) => item.id === productId);
+            <SearchSelect
+              items={products}
+              value={form.productId}
+              onChange={(productId, selected) =>
                 setForm((current) => ({
                   ...current,
                   productId,
                   isSerialized: selected?.isSerialized ?? false,
                   quantity: 0,
                   serialNumbers: [],
-                }));
-              }}
-            >
-              <SelectTrigger className="w-full">
-                <span className="flex-1 text-left text-sm truncate">
-                  {products.find((p) => p.id === form.productId) ? `${products.find((p) => p.id === form.productId)!.name}${products.find((p) => p.id === form.productId)!.model ? ` — ${products.find((p) => p.id === form.productId)!.model}` : ''}` : '— Seleccionar —'}
-                </span>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">— Seleccionar —</SelectItem>
-                {products.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}{p.model ? ` — ${p.model}` : ''}
-                    {p.isSerialized ? ' · Serializado' : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                }))
+              }
+              getKey={(p) => p.id}
+              getLabel={(p) => `${p.name}${p.model ? ` — ${p.model}` : ''}`}
+              getDescription={(p) => (p.isSerialized ? 'Serializado' : null)}
+              placeholder="Buscar producto..."
+              ariaLabel="Producto"
+            />
             {product?.isSerialized && (
               <p className="text-xs text-muted-foreground/60">
                 La cantidad se calculará según los números de serie ingresados.

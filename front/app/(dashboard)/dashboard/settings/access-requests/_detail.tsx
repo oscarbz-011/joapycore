@@ -37,6 +37,7 @@ import {
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { rolesApi } from '@/lib/api/roles';
 import { useHeldPermissions } from '@/lib/permissions';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 const SECTION = 'rounded-xl border border-border bg-card p-6';
 const TITLE = 'mb-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60';
@@ -279,21 +280,7 @@ function AccountSection({
             <Label htmlFor="access-user">
               Cuenta a vincular <span className="text-destructive">*</span>
             </Label>
-            <Select value={userId || 'none'} onValueChange={(v) => onUserId(v && v !== 'none' ? v : '')}>
-              <SelectTrigger id="access-user" className="w-full">
-                <span className="flex-1 truncate text-left text-sm">
-                  {linked ? `${fullName(linked)} · ${linked.email}` : '— Elegí una cuenta —'}
-                </span>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">— Elegí una cuenta —</SelectItem>
-                {linkable.map((u) => (
-                  <SelectItem key={u.id} value={u.id}>
-                    {fullName(u)} · {u.email}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchSelect items={linkable} value={userId} onChange={(id) => onUserId(id)} getKey={(u) => u.id} getLabel={(u) => fullName(u)} getDescription={(u) => u.email} placeholder="Buscar cuenta..." ariaLabel="Cuenta" />
             <p className="text-xs text-muted-foreground">
               Cuentas activas de la empresa que no tienen legajo. Conserva su contraseña y lo que ya podía hacer; se
               le suma lo que elijas abajo.

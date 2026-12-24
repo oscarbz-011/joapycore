@@ -66,6 +66,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 // Una columna por dato; fuera del componente para no reordenar en cada render.
 type OrderSortKey =
@@ -208,15 +209,7 @@ function CreateOrderModal({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
               <Label>Proveedor *</Label>
-              <Select value={supplierId || 'none'} onValueChange={(v) => changeSupplier(v && v !== 'none' ? v : '')}>
-                <SelectTrigger className="w-full">
-                  <span className="flex-1 text-left text-sm truncate">{supplier?.name ?? '— Seleccionar —'}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">— Seleccionar —</SelectItem>
-                  {suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <SearchSelect items={suppliers} value={supplierId} onChange={(id) => changeSupplier(id)} getKey={(s) => s.id} getLabel={(s) => s.name} placeholder="Buscar proveedor..." ariaLabel="Proveedor" />
             </div>
             <div className="space-y-1">
               <Label>Tipo de compra *</Label>
@@ -348,17 +341,7 @@ function CreateOrderModal({
                             </p>
                           </>
                         ) : (
-                          <Select value={item.productId || 'none'} onValueChange={(v) => handleProductChange(item.key, v && v !== 'none' ? v : '')}>
-                            <SelectTrigger className="w-full" aria-label="Producto">
-                              <span className="flex-1 text-left text-sm truncate">{item.productName || '— Seleccionar producto —'}</span>
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">— Seleccionar producto —</SelectItem>
-                              {products.map((p) => (
-                                <SelectItem key={p.id} value={p.id}>{p.name}{p.model ? ` (${p.model})` : ''}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <SearchSelect items={products} value={item.productId} onChange={(id) => handleProductChange(item.key, id)} getKey={(p) => p.id} getLabel={(p) => `${p.name}${p.model ? ` (${p.model})` : ''}`} placeholder="Buscar producto..." ariaLabel="Producto" />
                         )}
                       </div>
                       <div className="w-20">

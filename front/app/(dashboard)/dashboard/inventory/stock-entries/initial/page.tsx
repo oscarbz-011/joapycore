@@ -19,6 +19,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -143,19 +144,7 @@ export default function InitialStockPage() {
         >
           <div className="space-y-1">
             <Label>Producto *</Label>
-            <Select value={form.productId || 'none'} onValueChange={(v) => set('productId', v && v !== 'none' ? v : '')}>
-              <SelectTrigger className="w-full">
-                <span className="flex-1 text-left text-sm truncate">
-                  {product ? `${product.name}${product.model ? ` (${product.model})` : ''}` : '— Seleccionar producto —'}
-                </span>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">— Seleccionar producto —</SelectItem>
-                {products.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>{p.name}{p.model ? ` (${p.model})` : ''}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchSelect items={products} value={form.productId} onChange={(id) => set('productId', id)} getKey={(p) => p.id} getLabel={(p) => `${p.name}${p.model ? ` (${p.model})` : ''}`} placeholder="Buscar producto..." ariaLabel="Producto" />
           </div>
 
           <div className="grid grid-cols-2 gap-4">

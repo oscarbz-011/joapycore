@@ -36,6 +36,7 @@ import {
 import { cn } from '@/lib/utils';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 const EMPTY_STOCK: StockResult = { warehouses: [], items: [] };
 
@@ -146,50 +147,8 @@ export default function StockPage() {
             ))}
           </SelectContent>
         </Select>
-        <Select
-          value={categoryId || 'all'}
-          onValueChange={(value) =>
-            setCategoryId(value === 'all' ? '' : (value ?? ''))
-          }
-        >
-          <SelectTrigger className="w-48">
-            <span className="min-w-0 flex-1 truncate text-left text-sm">
-              {categoryId
-                ? categories.find((category) => category.id === categoryId)?.name
-                : 'Todas las categorías'}
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todas las categorías</SelectItem>
-            {categories.map((category) => (
-              <SelectItem key={category.id} value={category.id}>
-                {category.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          value={brandId || 'all'}
-          onValueChange={(value) =>
-            setBrandId(value === 'all' ? '' : (value ?? ''))
-          }
-        >
-          <SelectTrigger className="w-40">
-            <span className="min-w-0 flex-1 truncate text-left text-sm">
-              {brandId
-                ? brands.find((brand) => brand.id === brandId)?.name
-                : 'Todas las marcas'}
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todas las marcas</SelectItem>
-            {brands.map((brand) => (
-              <SelectItem key={brand.id} value={brand.id}>
-                {brand.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchSelect className="w-48" items={categories} value={categoryId} onChange={(id) => setCategoryId(id)} getKey={(c) => c.id} getLabel={(c) => c.name} placeholder="Todas las categorías" ariaLabel="Categoría" />
+        <SearchSelect className="w-40" items={brands} value={brandId} onChange={(id) => setBrandId(id)} getKey={(b) => b.id} getLabel={(b) => b.name} placeholder="Todas las marcas" ariaLabel="Marca" />
         <Button
           variant={onlyRestock ? 'default' : 'outline'}
           aria-pressed={onlyRestock}
