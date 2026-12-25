@@ -12,6 +12,7 @@ import { pendingChangesLabel, permissionChanges } from '../../../../../lib/permi
 import { Button } from '@/components/ui/button';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { fieldCls } from '@/lib/field-styles';
 
 function CreateRoleModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
@@ -39,7 +40,7 @@ function CreateRoleModal({ onClose }: { onClose: () => void }) {
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && name.trim() && createMutation.mutate()}
           placeholder="Ej: Vendedor, Administrativo..."
-          className="w-full rounded-lg border border-border bg-card text-foreground px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
+          className={fieldCls('w-full px-3')}
         />
         {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">

@@ -215,6 +215,11 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
           depositAccountId: vault,
         }),
       );
+      // Desde que el depósito del cierre queda por confirmar, la bóveda recién lo recibe al confirmarlo.
+      const [returned] = await asA(() => deposits.list(tenantA, 'PENDING'));
+      await asA(() =>
+        deposits.confirm(tenantA, supervisor, returned?.id ?? '', {}),
+      );
       await asA(() =>
         cash.open(tenantA, ana.id, {
           accountId: caja01,

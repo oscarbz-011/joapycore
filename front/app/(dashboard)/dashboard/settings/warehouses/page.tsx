@@ -11,6 +11,7 @@ import { warehousesApi, type Warehouse as WarehouseType, type CreateWarehousePay
 import { branchesApi, type Branch } from '../../../../../lib/api/branches';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { fieldCls } from '@/lib/field-styles';
 
 // ── Warehouse form (side panel) ───────────────────────────────────────────────
 
@@ -50,7 +51,7 @@ function WarehouseForm({
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['warehouses'] }); onClose(); },
   });
 
-  const inp = 'w-full rounded-lg border border-border bg-card text-foreground px-3 py-2 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring/30';
+  const inp = fieldCls('w-full px-3');
   const lbl = 'block text-xs font-medium text-muted-foreground mb-1';
 
   return (

@@ -12,6 +12,7 @@ import { PasswordEmailNotice } from '@/components/password-email-notice';
 import { offeredRoles } from '@/lib/account-policy';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { useHeldPermissions, usePermission } from '@/lib/permissions';
+import { fieldCls } from '@/lib/field-styles';
 
 // ── Username preview ──────────────────────────────────────────────────────────
 
@@ -39,7 +40,7 @@ interface Props {
 }
 
 const inputClass =
-  'w-full rounded-lg border border-border bg-card text-foreground px-3 py-2 text-sm placeholder:text-muted-foreground/60 outline-none transition focus:border-ring focus:ring-2 focus:ring-ring/30';
+  fieldCls('w-full px-3');
 const labelClass = 'mb-1.5 block text-xs font-medium text-muted-foreground';
 
 export function CreateUserModal({ onClose }: Props) {

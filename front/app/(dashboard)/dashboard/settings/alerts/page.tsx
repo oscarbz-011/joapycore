@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CreditCard, Package } from 'lucide-react';
 import { alertsApi, type AlertChannel, type AlertConfig, type AlertType } from '../../../../../lib/api/alerts';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { fieldCls } from '@/lib/field-styles';
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -72,7 +73,7 @@ function AlertCard({ type, config }: { type: AlertType; config?: AlertConfig }) 
     }
   }
 
-  const inputCls = 'rounded-lg border border-border bg-card text-foreground px-3 py-1.5 text-sm focus:border-ring focus:outline-none w-28';
+  const inputCls = fieldCls('w-28 px-3');
 
   return (
     <div className={`rounded-xl border bg-card p-5 transition-opacity ${!isActive ? 'opacity-60' : ''}`}>

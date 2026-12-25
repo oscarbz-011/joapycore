@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Info, Save, Tag } from 'lucide-react';
 import { settingsApi, type MarkupMethod } from '../../../../../lib/api/settings';
 import { NumericInput } from '../../../../../components/numeric-input';
+import { fieldCls } from '@/lib/field-styles';
 
 function fmt(n: number) {
   return n.toLocaleString('es-PY', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -117,7 +118,7 @@ export default function PricingSettingsPage() {
                 onChange={setMarkup}
                 decimals={method === 'PERCENTAGE' ? 2 : 0}
                 placeholder={method === 'PERCENTAGE' ? '25' : '5000'}
-                className="w-full rounded-lg border border-border py-2 pl-3 pr-10 text-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className={fieldCls('w-full pl-3 pr-10')}
               />
               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground/60">
                 {method === 'PERCENTAGE' ? '%' : 'Gs.'}
@@ -138,7 +139,7 @@ export default function PricingSettingsPage() {
                   <NumericInput
                     value={previewCost}
                     onChange={setPreviewCost}
-                    className="w-full rounded-lg border border-border bg-card py-2 pl-3 pr-10 text-sm focus:border-ring focus:outline-none"
+                    className={fieldCls('w-full pl-3 pr-10')}
                   />
                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground/60">Gs.</span>
                 </div>

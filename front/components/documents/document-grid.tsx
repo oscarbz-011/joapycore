@@ -206,7 +206,7 @@ export function DocumentGrid({ mode }: { mode: 'document' | 'template' }) {
                 {typeFilter ? TYPE_LABELS[typeFilter] : 'Todos los tipos'}
               </span>
             </SelectTrigger>
-            <SelectContent className="w-auto min-w-[10rem]">
+            <SelectContent>
               <SelectItem value="all">Todos los tipos</SelectItem>
               {DOC_TYPES.map((t) => (
                 <SelectItem key={t} value={t}>

@@ -24,6 +24,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { HrNav } from '../_nav';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 const TYPE_LABEL: Record<LeaveType, string> = {
   VACATION: 'Vacaciones',
@@ -146,17 +147,7 @@ export default function LeavesPage() {
           </SelectContent>
         </Select>
 
-        <Select value={employeeId} onValueChange={(v) => v && setEmployeeId(v)}>
-          <SelectTrigger className="w-60">
-            <span className="min-w-0 flex-1 truncate text-left text-sm">{employeeName(employeeId)}</span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Todos los empleados</SelectItem>
-            {employees.map((e) => (
-              <SelectItem key={e.id} value={e.id}>{e.firstName} {e.lastName}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchSelect className="w-60" items={employees} value={employeeId === ALL ? '' : employeeId} onChange={(id) => setEmployeeId(id || ALL)} getKey={(e) => e.id} getLabel={(e) => `${e.firstName} ${e.lastName}`} placeholder="Todos los empleados" ariaLabel="Empleado" />
       </div>
 
       {employeeId !== ALL && (
@@ -421,19 +412,7 @@ function NewLeaveDialog({
         >
           <div className="space-y-1.5">
             <Label>Empleado</Label>
-            <Select value={employeeId || 'none'} onValueChange={(v) => setEmployeeId(v && v !== 'none' ? v : '')}>
-              <SelectTrigger className="w-full">
-                <span className="min-w-0 flex-1 truncate text-left text-sm">
-                  {selected ? `${selected.firstName} ${selected.lastName}` : 'Seleccionar empleado…'}
-                </span>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Seleccionar empleado…</SelectItem>
-                {employees.map((e) => (
-                  <SelectItem key={e.id} value={e.id}>{e.firstName} {e.lastName}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchSelect items={employees} value={employeeId} onChange={(id) => setEmployeeId(id)} getKey={(e) => e.id} getLabel={(e) => `${e.firstName} ${e.lastName}`} placeholder="Buscar empleado..." ariaLabel="Empleado" />
           </div>
 
           <div className="space-y-1.5">

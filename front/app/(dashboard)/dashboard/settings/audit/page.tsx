@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, X, Search } from 'lucide-react';
 import { auditApi, type AuditLog, type AuditFilters } from '../../../../../lib/api/audit';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { fieldCls } from '@/lib/field-styles';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -97,7 +98,7 @@ function FiltersBar({
   onChange: (f: AuditFilters) => void;
 }) {
   const inputCls =
-    'rounded-lg border border-border bg-card text-foreground px-3 py-1.5 text-sm focus:border-ring focus:outline-none';
+    fieldCls('px-3');
 
   return (
     <div className="flex flex-wrap gap-2">
@@ -115,7 +116,7 @@ function FiltersBar({
         <SelectTrigger>
           <span className="min-w-0 flex-1 truncate text-left text-sm">{filters.module ? (MODULE_LABELS[filters.module] ?? filters.module) : 'Todos los módulos'}</span>
         </SelectTrigger>
-        <SelectContent className="w-auto min-w-[9rem]">
+        <SelectContent>
           <SelectItem value="all">Todos los módulos</SelectItem>
           {MODULE_OPTIONS.map((m) => (
             <SelectItem key={m} value={m}>{MODULE_LABELS[m] ?? m}</SelectItem>

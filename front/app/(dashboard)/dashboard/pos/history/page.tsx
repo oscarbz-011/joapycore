@@ -14,6 +14,7 @@ import { Card } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { fieldCls } from '@/lib/field-styles';
 
 const PAYMENT_METHOD_LABELS: Record<PosPaymentMethod, string> = {
   CASH: 'Efectivo',
@@ -84,7 +85,7 @@ export default function PosHistoryPage() {
   );
 
   const selectCls =
-    'rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring/30';
+    fieldCls('px-3');
 
   return (
     <div>

@@ -29,6 +29,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ModuleIcon } from '@/components/modules/module-icon';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { fieldCls } from '@/lib/field-styles';
 
 type Catalog = Record<string, CatalogModule>;
 
@@ -584,7 +585,7 @@ export default function ModulesPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar módulo..."
-            className="w-full rounded-lg border border-border bg-card py-2 pl-8 pr-8 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring/30"
+            className={fieldCls('w-full pl-8 pr-8')}
           />
           {search && (
             <button
@@ -601,7 +602,7 @@ export default function ModulesPage() {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-          className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring/30"
+          className={fieldCls('px-3')}
         >
           <option value="all">Todos los estados</option>
           <option value="active">Activos</option>

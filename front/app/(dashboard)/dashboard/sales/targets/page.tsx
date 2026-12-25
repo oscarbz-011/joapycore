@@ -30,8 +30,8 @@ import { NumericInput } from '@/components/numeric-input';
 import { SortableHeader } from '@/components/sortable-header';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 const NUM_CLS =
   'h-9 w-full min-w-0 rounded-3xl border border-transparent bg-input/50 px-3 text-sm outline-none transition-[color,box-shadow,background-color] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30';
@@ -305,21 +305,7 @@ function AddSellerTarget({
     <div className="space-y-3 rounded-2xl border-2 border-dashed border-border bg-muted/30 p-4">
       <p className="text-sm font-medium">Meta para un vendedor que todavía no vendió este mes</p>
       <div className="flex flex-wrap gap-2">
-        <Select value={userId || 'none'} onValueChange={(value) => setUserId(value && value !== 'none' ? value : '')}>
-          <SelectTrigger className="min-w-56 flex-1">
-            <span className="flex-1 truncate text-left text-sm">
-              {chosen ? `${chosen.firstName} ${chosen.lastName}` : 'Elegir vendedor…'}
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">Elegir vendedor…</SelectItem>
-            {available.map((user) => (
-              <SelectItem key={user.id} value={user.id}>
-                {user.firstName} {user.lastName}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchSelect className="min-w-56 flex-1" items={available} value={userId} onChange={(id) => setUserId(id)} getKey={(u) => u.id} getLabel={(u) => `${u.firstName} ${u.lastName}`} placeholder="Buscar vendedor..." ariaLabel="Vendedor" />
         <div className="relative w-40">
           <NumericInput
             aria-label="Meta en millones de guaraníes"

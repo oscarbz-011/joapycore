@@ -28,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 const PAGE_SIZE = 25;
 const STATUSES = Object.keys(ROUTE_STATUS_LABELS) as DeliveryRouteStatus[];
@@ -112,24 +113,7 @@ export default function DeliveryRoutesPage() {
         {canPlan && (
           <div className="space-y-1.5">
             <Label htmlFor="route-driver">Repartidor</Label>
-            <Select
-              value={driverId || 'all'}
-              onValueChange={(value) => filter(setDriverId)(value && value !== 'all' ? value : '')}
-            >
-              <SelectTrigger id="route-driver" className="w-full">
-                <span className="flex-1 truncate text-left text-sm">
-                  {driver ? `${driver.firstName} ${driver.lastName}` : 'Todos'}
-                </span>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                {couriers.map((courier) => (
-                  <SelectItem key={courier.id} value={courier.id}>
-                    {courier.firstName} {courier.lastName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchSelect items={couriers} value={driverId} onChange={(id) => filter(setDriverId)(id)} getKey={(c) => c.id} getLabel={(c) => `${c.firstName} ${c.lastName}`} placeholder="Todos" ariaLabel="Repartidor" />
           </div>
         )}
         <div className="space-y-1.5">

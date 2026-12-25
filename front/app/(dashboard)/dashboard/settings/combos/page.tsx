@@ -21,8 +21,9 @@ import {
 import { inventoryApi, type Product } from '../../../../../lib/api/inventory';
 import { SearchSelect } from '../../components/search-select';
 import { NumericInput } from '../../../../../components/numeric-input';
+import { fieldCls } from '@/lib/field-styles';
 
-const NUM_CLS = 'h-9 w-full min-w-0 rounded-lg border border-border bg-card px-3 text-sm outline-none focus:border-ring';
+const NUM_CLS = fieldCls('w-full min-w-0 px-3');
 
 function fmtPrice(n: number) {
   return `Gs. ${Math.round(n).toLocaleString('es-PY')}`;

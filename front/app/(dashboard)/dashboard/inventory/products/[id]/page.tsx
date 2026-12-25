@@ -33,8 +33,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -706,17 +706,7 @@ export default function ProductDetailPage() {
             <div className="rounded-xl border border-border bg-card p-4 space-y-3">
               <p className="text-xs font-semibold text-muted-foreground">Agregar proveedor</p>
               <div className="flex gap-2">
-                <Select value={selectedSupplierId || 'none'} onValueChange={(v) => setSelectedSupplierId(v && v !== 'none' ? v : '')}>
-                  <SelectTrigger className="flex-1">
-                    <span className="flex-1 text-left text-sm truncate">{availableSuppliers.find((s) => s.id === selectedSupplierId)?.name ?? 'Seleccionar proveedor…'}</span>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Seleccionar proveedor…</SelectItem>
-                    {availableSuppliers.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchSelect className="flex-1" items={availableSuppliers} value={selectedSupplierId} onChange={(id) => setSelectedSupplierId(id)} getKey={(s) => s.id} getLabel={(s) => s.name} placeholder="Buscar proveedor..." ariaLabel="Proveedor" />
                 <NumericInput
                   value={supplierCostPrice}
                   onChange={setSupplierCostPrice}

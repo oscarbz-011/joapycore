@@ -10,10 +10,10 @@ import { useTableSort } from '../../../../../lib/use-table-sort';
 import { SortableHeader } from '@/components/sortable-header';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -86,19 +86,7 @@ export default function BatchesPage() {
       </div>
 
       <div className="mb-4">
-        <Select value={productId || 'all'} onValueChange={(v) => setProductId(v && v !== 'all' ? v : '')}>
-          <SelectTrigger className="w-64">
-            <span className="min-w-0 flex-1 truncate text-left text-sm">
-              {productId ? products.find((p) => p.id === productId)?.name : 'Todos los productos'}
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos los productos</SelectItem>
-            {lotManagedProducts.map((p) => (
-              <SelectItem key={p.id} value={p.id}>{p.name}{p.model ? ` (${p.model})` : ''}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchSelect className="w-64" items={lotManagedProducts} value={productId} onChange={(id) => setProductId(id)} getKey={(p) => p.id} getLabel={(p) => `${p.name}${p.model ? ` (${p.model})` : ''}`} placeholder="Todos los productos" ariaLabel="Producto" />
       </div>
 
       {isLoading ? (

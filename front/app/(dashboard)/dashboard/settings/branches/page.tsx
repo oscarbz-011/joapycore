@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, X, Star, Building2, MapPin, Phone, LayoutGrid, List } from 'lucide-react';
 import { branchesApi, type Branch, type CreateBranchPayload } from '../../../../../lib/api/branches';
 import { Button } from '@/components/ui/button';
+import { fieldCls } from '@/lib/field-styles';
 
 // ── Form state ────────────────────────────────────────────────────────────────
 
@@ -83,7 +84,7 @@ function BranchForm({ initial, onClose }: { initial?: Branch; onClose: () => voi
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['branches'] }); onClose(); },
   });
 
-  const inp = 'w-full rounded-lg border border-border bg-card text-foreground px-3 py-2 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring/30';
+  const inp = fieldCls('w-full px-3');
   const lbl = 'block text-xs font-medium text-muted-foreground mb-1';
 
   return (
