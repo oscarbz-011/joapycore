@@ -138,6 +138,11 @@ export class TreasuryConfigService {
         'La cuenta no existe o está inactiva',
       );
     }
+    if (account.type === 'PETTY_CASH') {
+      throw new UnprocessableEntityException(
+        'La caja chica no recibe cobros ni paga compras: elegí otra cuenta',
+      );
+    }
     if (account.currency !== base) {
       throw new UnprocessableEntityException(
         `Los cobros y pagos son en ${base}: la cuenta por defecto tiene que ser en esa moneda`,
