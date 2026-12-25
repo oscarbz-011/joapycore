@@ -37,6 +37,8 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { TablePagination } from '@/components/table-pagination';
 import { usePagination } from '@/lib/use-pagination';
+import { NumericInput } from '@/components/numeric-input';
+import { numberFromText, textFromNumber } from '@/lib/numeric-format';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -232,12 +234,11 @@ function RouteDetailPanel({
 
                       {(resultForm.result === 'COLLECTED' || resultForm.result === 'PARTIAL') && (
                         <>
-                          <input
-                            type="number"
+                          <NumericInput
                             placeholder="Monto cobrado"
                             className={NUM_CLS}
-                            value={resultForm.collectedAmount}
-                            onChange={(e) => setResultForm((f) => ({ ...f, collectedAmount: e.target.value }))}
+                            value={numberFromText(resultForm.collectedAmount)}
+                            onChange={(n) => setResultForm((f) => ({ ...f, collectedAmount: textFromNumber(n) }))}
                           />
                           <Select value={resultForm.paymentMethod} onValueChange={(v) => v && setResultForm((f) => ({ ...f, paymentMethod: v }))}>
                             <SelectTrigger className="w-full">

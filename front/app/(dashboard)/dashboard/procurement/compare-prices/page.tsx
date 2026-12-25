@@ -45,6 +45,8 @@ import {
 import { advancePercentLabel } from '@/lib/advance';
 import { leadTimeLabel, paymentTermLabel } from '@/lib/suppliers';
 import { cn } from '@/lib/utils';
+import { NumericField } from '@/components/numeric-input';
+import { numberFromText, textFromNumber } from '@/lib/numeric-format';
 
 const gs = (n: number) => 'Gs. ' + new Intl.NumberFormat('es-PY').format(Math.round(n));
 const plain = (n: number) =>
@@ -662,14 +664,11 @@ export default function CompareSuppliersPage() {
                 </div>
                 <div className="space-y-1.5">
                   {index === 0 && <Label htmlFor={`need-qty-${row.key}`}>Cantidad</Label>}
-                  <Input
+                  <NumericField
                     id={`need-qty-${row.key}`}
-                    type="number"
-                    min={1}
-                    step={1}
                     aria-label={`Cantidad, fila ${index + 1}`}
-                    value={row.quantity}
-                    onChange={(e) => patch(row.key, { quantity: e.target.value })}
+                    value={numberFromText(row.quantity)}
+                    onChange={(n) => patch(row.key, { quantity: textFromNumber(n) })}
                   />
                 </div>
                 <Button
