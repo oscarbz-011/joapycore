@@ -33,7 +33,11 @@ describe('PosSessionsService', () => {
     close: jest.Mock;
     linkCashSession: jest.Mock;
   };
-  let cashSessions: { openForPos: jest.Mock; closeForPos: jest.Mock };
+  let cashSessions: {
+    openForPos: jest.Mock;
+    previewForPos: jest.Mock;
+    closeForPos: jest.Mock;
+  };
   const tx = { tx: true };
   let posTerminalsService: { findOne: jest.Mock };
   let eventEmitter: { emit: jest.Mock };
@@ -54,6 +58,7 @@ describe('PosSessionsService', () => {
     };
     cashSessions = {
       openForPos: jest.fn().mockResolvedValue({ id: 'till-1' }),
+      previewForPos: jest.fn(),
       closeForPos: jest.fn(),
     };
     posTerminalsService = {
@@ -353,6 +358,86 @@ describe('PosSessionsService', () => {
       );
 
       expect(result).toMatchObject({ expectedCash: 600_000, status: 'CLOSED' });
+    });
+  });
+
+  describe('closingPreview', () => {
+    it('adds the cash sales to the opening when there is no treasury till', async () => {
+      posSessionsRepository.findById.mockResolvedValue(
+        makeSession({ openingCash: 100_000 }),
+      );
+      sources.sumCashPayments.mockResolvedValue({
+        _sum: { amount: 155_000 },
+      });
+
+      await expect(
+        service.closingPreview('tenant-1', 'session-1'),
+      ).resolves.toEqual({
+        openingCash: 100_000,
+        cashIn: 155_000,
+        cashOut: 0,
+        expectedCash: 255_000,
+        outflows: [],
+      });
+      expect(sources.sumCashPayments).toHaveBeenCalledWith(
+        'tenant-1',
+        'session-1',
+      );
+    });
+
+    it('shows the withdrawals of the treasury till', async () => {
+      posSessionsRepository.findById.mockResolvedValue(
+        makeSession({ openingCash: 100_000, cashSessionId: 'till-1' }),
+      );
+      cashSessions.previewForPos.mockResolvedValue({
+        opening: 100_000,
+        cashIn: 155_000,
+        cashOut: 30_000,
+        expected: 225_000,
+        outflows: [
+          {
+            kind: 'WITHDRAWAL',
+            reason: 'Retiro parcial',
+            amount: 30_000,
+            status: 'APPROVED',
+          },
+        ],
+      });
+
+      const preview = await service.closingPreview('tenant-1', 'session-1');
+
+      expect(cashSessions.previewForPos).toHaveBeenCalledWith(
+        'tenant-1',
+        'till-1',
+      );
+      expect(preview).toMatchObject({
+        cashOut: 30_000,
+        expectedCash: 225_000,
+        outflows: [{ reason: 'Retiro parcial', amount: 30_000 }],
+      });
+      expect(sources.sumCashPayments).not.toHaveBeenCalled();
+    });
+
+    it('does not preview a closed session', async () => {
+      posSessionsRepository.findById.mockResolvedValue(
+        makeSession({ status: 'CLOSED' }),
+      );
+
+      await expect(
+        service.closingPreview('tenant-1', 'session-1'),
+      ).rejects.toThrow('Esta sesión ya está cerrada');
+    });
+
+    it('does not find a session of another company', async () => {
+      posSessionsRepository.findById.mockResolvedValue(null);
+
+      await expect(
+        service.closingPreview('tenant-2', 'session-1'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(posSessionsRepository.findById).toHaveBeenCalledWith(
+        'tenant-2',
+        'session-1',
+      );
     });
   });
 

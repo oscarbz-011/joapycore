@@ -96,3 +96,33 @@ export function installmentPaidOn(
   if (inst.paymentDate) return formatDatePY(inst.paymentDate, 'utc');
   return inst.paidAt ? formatDatePY(inst.paidAt, 'local') : '—';
 }
+
+export interface InstallmentChargeLine {
+  id: string;
+  name: string;
+  amount: number;
+  /** null mientras está pendiente. */
+  collected: { receiptNumber: string; on: string } | null;
+}
+
+/** Recargos de la cuota: primero los ya cobrados, después los pendientes. */
+export function installmentChargeLines(
+  inst: Pick<Installment, 'interestCharges' | 'receiptItems'>,
+): InstallmentChargeLine[] {
+  const collected = (inst.receiptItems ?? []).map((item) => ({
+    id: item.id,
+    name: item.componentName ?? 'Recargo',
+    amount: Number(item.amountApplied),
+    collected: {
+      receiptNumber: item.receipt.receiptNumber,
+      on: formatDatePY(item.receipt.issuedAt, 'local'),
+    },
+  }));
+  const pending = (inst.interestCharges ?? []).map((charge) => ({
+    id: charge.id,
+    name: charge.component.name,
+    amount: Number(charge.amount),
+    collected: null,
+  }));
+  return [...collected, ...pending];
+}

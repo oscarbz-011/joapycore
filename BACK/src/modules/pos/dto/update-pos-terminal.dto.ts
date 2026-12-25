@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { PosPrintFormat } from '@prisma/client';
+import { PosPrintFormat, PosViewMode } from '@prisma/client';
 import {
   IsBoolean,
   IsEnum,
@@ -46,6 +46,16 @@ export class UpdatePosTerminalDto {
   @IsOptional()
   @IsEnum(PosPrintFormat)
   printFormat?: PosPrintFormat;
+
+  @ApiPropertyOptional({
+    enum: PosViewMode,
+    description: 'Vista fija del POS en esta caja; null = automática',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsEnum(PosViewMode)
+  viewMode?: PosViewMode | null;
 
   @ApiPropertyOptional({
     description: 'Informe de durabilidad del papel térmico (archivo subido)',

@@ -10,6 +10,6 @@ export const posManifest = defineModule({
   isStable: false,
   category: 'Punto de Venta',
   depends: ['sales', 'inventory', 'billing'],
-  owns: ['PosTerminal', 'PosSession'],
+  owns: ['PosTerminal', 'PosSession', 'PosPaymentMethod'],
   rowScopes: [POS_SESSIONS_SCOPE],
 });

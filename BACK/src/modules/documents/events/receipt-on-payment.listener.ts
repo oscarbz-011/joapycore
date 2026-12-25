@@ -26,6 +26,7 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   BANK_TRANSFER: 'Transferencia',
   PAGO_EXPRESS: 'PagoExpress',
   AQUI_PAGO: 'AquíPago',
+  QR: 'QR',
 };
 
 function formatMoney(value: unknown): string {

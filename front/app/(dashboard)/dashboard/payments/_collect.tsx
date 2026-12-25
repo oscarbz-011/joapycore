@@ -4,8 +4,13 @@ import { Fragment, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { Installment } from "@/lib/api/finance";
 import { formatDatePY } from "@/lib/date";
-import { chargesTotalOf, outstandingOf } from "@/lib/finance-distribute";
-import { installmentPaidOn, isPayable, type Selection } from "@/lib/receivable-collect";
+import { chargesTotalOf, collectedChargesTotalOf, outstandingOf } from "@/lib/finance-distribute";
+import {
+  installmentChargeLines,
+  installmentPaidOn,
+  isPayable,
+  type Selection,
+} from "@/lib/receivable-collect";
 import { cn } from "@/lib/utils";
 import { ReceiptButton } from "@/components/receipt-button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -99,8 +104,9 @@ export function InstallmentsTable({
       </TableHeader>
       <TableBody>
         {installments.map((inst) => {
-          const charges = inst.interestCharges ?? [];
-          const chargesTotal = chargesTotalOf(inst);
+          const charges = installmentChargeLines(inst);
+          const pendingCharges = chargesTotalOf(inst);
+          const chargesTotal = pendingCharges + collectedChargesTotalOf(inst);
           const payable = isPayable(inst);
           const chosen = selection[inst.id];
           const showCharges = open.has(inst.id);
@@ -135,8 +141,12 @@ export function InstallmentsTable({
                     <button
                       type="button"
                       aria-expanded={showCharges}
+                      aria-label={`Recargos de la cuota ${inst.number}: ${formatPrice(chargesTotal)}`}
                       onClick={() => toggleCharges(inst.id)}
-                      className="inline-flex items-center gap-1 text-destructive underline-offset-4 hover:underline"
+                      className={cn(
+                        "inline-flex items-center gap-1 underline-offset-4 hover:underline",
+                        pendingCharges > 0 && "text-destructive",
+                      )}
                     >
                       {formatPrice(chargesTotal)}
                       <ChevronDown
@@ -173,9 +183,14 @@ export function InstallmentsTable({
                   <TableCell colSpan={11}>
                     <ul className="ml-10 space-y-0.5 text-xs text-muted-foreground">
                       {charges.map((charge) => (
-                        <li key={charge.id} className="flex max-w-sm justify-between gap-4">
-                          <span>{charge.component.name}</span>
-                          <span className="tabular-nums">{formatPrice(Number(charge.amount))}</span>
+                        <li key={charge.id} className="grid max-w-xl grid-cols-[1fr_auto_14rem] gap-4">
+                          <span>{charge.name}</span>
+                          <span className="text-right tabular-nums">{formatPrice(charge.amount)}</span>
+                          <span className={cn(!charge.collected && "text-destructive")}>
+                            {charge.collected
+                              ? `Cobrado el ${charge.collected.on} · Recibo ${charge.collected.receiptNumber}`
+                              : "Pendiente"}
+                          </span>
                         </li>
                       ))}
                     </ul>

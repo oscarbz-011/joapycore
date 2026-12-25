@@ -25,8 +25,15 @@ import { Textarea } from '@/components/ui/textarea';
 import { treasuryApi } from '@/lib/api/treasury';
 import { tillAccountOptions } from '@/lib/treasury';
 import { useActiveModules } from '@/lib/use-active-modules';
+import { POS_VIEW_MODE_LABELS, type PosViewMode } from '@/lib/pos-view-mode';
 
 const FORMATS: PosPrintFormat[] = ['A4', 'HALF_LETTER', 'THERMAL_80', 'THERMAL_58'];
+const AUTO_VIEW = 'auto';
+
+function viewModeLabel(mode: PosViewMode | null): string {
+  return mode ? `Siempre ${POS_VIEW_MODE_LABELS[mode].toLowerCase()}` : 'Automática';
+}
+
 const SECTION_LABEL = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground/60';
 
 export function PosTerminalForm({ terminal, onDone }: Readonly<{ terminal: PosTerminal; onDone: () => void }>) {
@@ -36,6 +43,7 @@ export function PosTerminalForm({ terminal, onDone }: Readonly<{ terminal: PosTe
   const [form, setForm] = useState<TerminalInvoicingForm>(() => terminalToInvoicingForm(terminal));
   const [reportName, setReportName] = useState(terminal.thermalPaperReport?.originalName ?? null);
   const [error, setError] = useState('');
+  const [viewMode, setViewMode] = useState<PosViewMode | null>(terminal.viewMode ?? null);
   const [accountId, setAccountId] = useState<string | null>(terminal.financialAccountId ?? null);
   const { hasModule } = useActiveModules();
   const treasuryActive = hasModule('treasury');
@@ -74,6 +82,7 @@ export function PosTerminalForm({ terminal, onDone }: Readonly<{ terminal: PosTe
         printFormat: form.printFormat,
         thermalPaperReportFileId: form.thermalPaperReportFileId,
         thermalPaperConservation: form.thermalPaperConservation.trim() || null,
+        viewMode,
         ...(treasuryActive ? { financialAccountId: accountId } : {}),
       }),
     onSuccess: async () => {
@@ -186,6 +195,28 @@ export function PosTerminalForm({ terminal, onDone }: Readonly<{ terminal: PosTe
             </div>
           </section>
         )}
+
+        <section className="space-y-4 p-6">
+          <p className={SECTION_LABEL}>Pantalla del POS</p>
+          <div className="space-y-1.5">
+            <Label>Vista</Label>
+            <Select value={viewMode ?? AUTO_VIEW} onValueChange={(v) => v && setViewMode(v === AUTO_VIEW ? null : (v as PosViewMode))}>
+              <SelectTrigger className="w-full md:w-80" aria-label="Vista del POS">
+                <span className="flex-1 truncate text-left text-sm">{viewModeLabel(viewMode)}</span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={AUTO_VIEW}>{viewModeLabel(null)}</SelectItem>
+                <SelectItem value="TOUCH">{viewModeLabel('TOUCH')}</SelectItem>
+                <SelectItem value="DESKTOP">{viewModeLabel('DESKTOP')}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {viewMode
+                ? 'El cajero no puede cambiarla en esta caja.'
+                : 'Se adapta al equipo (pantalla táctil o mouse y teclado) y el cajero la puede cambiar.'}
+            </p>
+          </div>
+        </section>
 
         <section className="space-y-4 p-6">
           <p className={SECTION_LABEL}>Impresión</p>

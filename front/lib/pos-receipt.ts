@@ -143,7 +143,7 @@ export function receiptHtml(receipt: PosReceipt): string {
   ].join('');
 
   const payments = [
-    ...receipt.payments.map((p) => line(paymentMethodLabel(p.paymentMethod), gs(p.amount))),
+    ...receipt.payments.map((p) => line(p.methodName ?? paymentMethodLabel(p.paymentMethod), gs(p.amount))),
     receipt.change > 0 ? line('Vuelto', gs(receipt.change)) : '',
   ].join('');
 

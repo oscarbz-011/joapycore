@@ -70,6 +70,15 @@ export class PosSessionsController {
     return this.posSessionsService.open(tenantId, dto, user.sub);
   }
 
+  @Get(':id/closing')
+  @Permissions('pos:session:close')
+  @ApiOperation({
+    summary: 'Lo esperado en la caja antes del arqueo de cierre',
+  })
+  closingPreview(@CurrentTenant() tenantId: string, @Param('id') id: string) {
+    return this.posSessionsService.closingPreview(tenantId, id);
+  }
+
   @Post(':id/close')
   @HttpCode(HttpStatus.OK)
   @Permissions('pos:session:close')
