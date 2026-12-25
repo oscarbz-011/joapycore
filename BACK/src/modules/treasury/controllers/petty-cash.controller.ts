@@ -379,6 +379,17 @@ export class PettyCashController {
     return this.pettyCash.submitSettlement(tenantId, actor(user), id);
   }
 
+  @Get(':id/sources')
+  @AnyPermission(...OPERATE)
+  @ApiOperation({ summary: 'Cuentas desde donde se repone el fondo' })
+  sources(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.pettyCash.replenishSources(tenantId, actor(user), id);
+  }
+
   @Get(':id/counts')
   @AnyPermission(...READ)
   @ApiOperation({ summary: 'Arqueos de una caja chica' })

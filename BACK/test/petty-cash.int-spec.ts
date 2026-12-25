@@ -439,6 +439,11 @@ describe('Caja chica (PostgreSQL)', () => {
     expect(after.gap).toBe('0');
   });
 
+  it('offers the other accounts of the same currency to replenish from', async () => {
+    const rows = await asA(() => petty.replenishSources(tenantA, sup, fundId));
+    expect(rows.map((r) => r.id)).toEqual([vault]);
+  });
+
   it('does not show one company the petty cash of another', async () => {
     await expect(
       asB(() => petty.fund(tenantB, outsider, fundId)),

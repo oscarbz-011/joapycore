@@ -579,6 +579,21 @@ export class PettyCashService {
     return this.files.getById(tenantId, expense.receiptFileId);
   }
 
+  /** Cuentas desde donde se puede reponer el fondo. */
+  async replenishSources(
+    tenantId: string,
+    actor: PettyCashActor,
+    fundId: string,
+  ) {
+    const fund = await this.visibleFund(tenantId, actor, fundId);
+    const rows = await this.sessions.counterparts(
+      tenantId,
+      fund.accountId,
+      fund.account.currency,
+    );
+    return rows.filter((a) => a.type !== 'PETTY_CASH');
+  }
+
   /** A quién se le puede dar un vale o confiar una caja chica. */
   activePeople(tenantId: string) {
     return this.sources.activePeople(tenantId);
