@@ -1,3 +1,4 @@
+import type { PosViewMode } from '../pos-view-mode';
 import type { CashCountInput, CashFundInput } from './treasury';
 import { apiClient } from './client';
 import type { BillingModality, FiscalReceipt } from './billing';
@@ -11,7 +12,13 @@ export type PosPaymentMethod = import('../payment-methods').PaymentMethod;
 // /pos/sales and /pos/sales/history additionally include salePayments,
 // which the generic SaleOrder type (sales.ts) doesn't declare.
 export interface PosSaleOrder extends SaleOrder {
-  salePayments: { id: string; amount: number; paymentMethod: PosPaymentMethod }[];
+  salePayments: {
+    id: string;
+    amount: number;
+    paymentMethod: PosPaymentMethod;
+    /** Nombre del medio de pago del POS con que se cobró. */
+    methodName?: string | null;
+  }[];
 }
 
 export type PosPrintFormat = 'THERMAL_58' | 'THERMAL_80' | 'A4' | 'HALF_LETTER';
@@ -27,6 +34,8 @@ export interface PosTerminal {
   thermalPaperConservation: string | null;
   /** Caja de Tesorería donde entra el efectivo que cobra la terminal. */
   financialAccountId?: string | null;
+  /** Vista fija del POS en esta caja; null = automática. */
+  viewMode?: PosViewMode | null;
   branch: { id: string; name: string };
   thermalPaperReport: { id: string; originalName: string } | null;
 }
@@ -69,6 +78,7 @@ export interface PosSession {
     thermalPaperConservation: string | null;
     /** Caja de Tesorería donde entra el efectivo. */
     financialAccountId?: string | null;
+    viewMode?: PosViewMode | null;
   };
   cashier: { id: string; firstName: string; lastName: string };
 }
@@ -76,6 +86,35 @@ export interface PosSession {
 /** La sesión abierta del cajero, con la serie con la que factura su caja. */
 export interface ActivePosSession extends PosSession {
   invoiceSeries: PosInvoiceSeries | null;
+}
+
+/** Medio de pago del POS de la empresa: el tipo define la factura y la cuenta de Tesorería. */
+export interface PosPaymentOption {
+  id: string;
+  name: string;
+  type: PosPaymentMethod;
+  isActive: boolean;
+  position: number;
+}
+
+export interface PosPaymentOptionPayload {
+  name?: string;
+  type?: PosPaymentMethod;
+  isActive?: boolean;
+}
+
+/** Cómo viene la caja antes del arqueo de cierre. */
+export interface PosClosingPreview {
+  openingCash: number;
+  cashIn: number;
+  cashOut: number;
+  expectedCash: number;
+  outflows: {
+    kind: 'WITHDRAWAL' | 'EXPENSE';
+    reason: string;
+    amount: number;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  }[];
 }
 
 export interface CreatePosTerminalPayload {
@@ -91,6 +130,7 @@ export interface UpdatePosTerminalPayload {
   thermalPaperReportFileId?: string | null;
   thermalPaperConservation?: string | null;
   financialAccountId?: string | null;
+  viewMode?: PosViewMode | null;
 }
 
 export interface OpenPosSessionPayload extends Pick<CashCountInput, 'count'> {
@@ -120,7 +160,7 @@ export interface CreatePosSaleItem {
 
 export interface CreatePosSalePayment {
   amount: number;
-  paymentMethod: PosPaymentMethod;
+  methodId: string;
   reference?: string;
 }
 
@@ -139,7 +179,7 @@ export interface PosReceipt extends FiscalReceipt {
   cashierName: string;
   printFormat: PosPrintFormat;
   paperConservation: string | null;
-  payments: { paymentMethod: PosPaymentMethod; amount: number }[];
+  payments: { paymentMethod: PosPaymentMethod; methodName?: string | null; amount: number }[];
   change: number;
 }
 
@@ -161,6 +201,18 @@ export const posApi = {
     apiClient.patch(`/pos/terminals/${id}`, dto).then((r) => r.data),
 
   // Sessions
+  listPaymentMethods: (): Promise<PosPaymentOption[]> =>
+    apiClient.get('/pos/payment-methods').then((r) => r.data),
+
+  createPaymentMethod: (dto: { name: string; type: PosPaymentMethod }): Promise<PosPaymentOption> =>
+    apiClient.post('/pos/payment-methods', dto).then((r) => r.data),
+
+  updatePaymentMethod: (id: string, dto: PosPaymentOptionPayload): Promise<PosPaymentOption> =>
+    apiClient.patch(`/pos/payment-methods/${id}`, dto).then((r) => r.data),
+
+  closingPreview: (sessionId: string): Promise<PosClosingPreview> =>
+    apiClient.get(`/pos/sessions/${sessionId}/closing`).then((r) => r.data),
+
   getActiveSession: (): Promise<ActivePosSession | null> =>
     apiClient.get('/pos/sessions/active').then((r) => r.data),
 

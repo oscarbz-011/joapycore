@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PosPrintFormat } from '@prisma/client';
+import { PosPrintFormat, PosViewMode } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 export interface CreatePosTerminalData {
@@ -13,6 +13,7 @@ export interface UpdatePosTerminalData {
   invoiceSeriesId?: string | null;
   financialAccountId?: string | null;
   printFormat?: PosPrintFormat;
+  viewMode?: PosViewMode | null;
   thermalPaperReportFileId?: string | null;
   thermalPaperConservation?: string | null;
 }

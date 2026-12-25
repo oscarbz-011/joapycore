@@ -96,6 +96,24 @@ describe('PosTerminalsService', () => {
     );
   });
 
+  it('fixes the POS view of the cash register and lets it go back to automatic', async () => {
+    await service.update('tenant-1', 'terminal-1', { viewMode: 'TOUCH' });
+    await service.update('tenant-1', 'terminal-1', { viewMode: null });
+
+    expect(repo.update).toHaveBeenNthCalledWith(
+      1,
+      'tenant-1',
+      'terminal-1',
+      expect.objectContaining({ viewMode: 'TOUCH' }),
+    );
+    expect(repo.update).toHaveBeenNthCalledWith(
+      2,
+      'tenant-1',
+      'terminal-1',
+      expect.objectContaining({ viewMode: null }),
+    );
+  });
+
   it('assigns an invoice series of the branch of the cash register', async () => {
     await service.update('tenant-1', 'terminal-1', {
       invoiceSeriesId: 'series-1',

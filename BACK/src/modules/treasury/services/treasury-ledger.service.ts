@@ -26,6 +26,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   PAGO_EXPRESS: 'Pago Express',
   AQUI_PAGO: 'Aquí Pago',
   CHECK: 'cheque',
+  QR: 'QR',
 };
 
 @Injectable()

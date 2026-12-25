@@ -147,6 +147,7 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   PAGO_EXPRESS: "PagoExpress",
   AQUI_PAGO: "AquíPago",
   CHECK: "Cheque",
+  QR: "QR",
 };
 
 const TEXTAREA_CLS =

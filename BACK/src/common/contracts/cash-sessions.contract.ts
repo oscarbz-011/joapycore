@@ -25,6 +25,20 @@ export interface PosTillClosing {
   difference: MoneyValue;
 }
 
+/** Cómo viene la caja antes del arqueo de cierre. */
+export interface PosTillPreview {
+  opening: MoneyValue;
+  cashIn: MoneyValue;
+  cashOut: MoneyValue;
+  expected: MoneyValue;
+  outflows: {
+    kind: 'WITHDRAWAL' | 'EXPENSE';
+    reason: string;
+    amount: MoneyValue;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  }[];
+}
+
 export interface CashSessions {
   /**
    * Null si la empresa no tiene Tesorería. Si el cajero ya tiene abierta esa
@@ -41,6 +55,12 @@ export interface CashSessions {
       fund?: TillFund;
     },
   ): Promise<{ id: string } | null>;
+
+  /** Null si la caja ya se cerró por otro camino. */
+  previewForPos(
+    tenantId: string,
+    sessionId: string,
+  ): Promise<PosTillPreview | null>;
 
   /** Null si la caja ya se cerró por otro camino. */
   closeForPos(

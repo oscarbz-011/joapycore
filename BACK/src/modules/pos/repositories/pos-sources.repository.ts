@@ -76,7 +76,9 @@ export class PosSourcesRepository {
       },
       select: {
         id: true,
-        salePayments: { select: { paymentMethod: true, amount: true } },
+        salePayments: {
+          select: { paymentMethod: true, methodName: true, amount: true },
+        },
         posSession: {
           select: {
             terminal: {

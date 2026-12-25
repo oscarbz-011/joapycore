@@ -22,6 +22,7 @@ const PAYMENT_METHOD_LABELS: Record<PosPaymentMethod, string> = {
   PAGO_EXPRESS: 'Pago Express',
   AQUI_PAGO: 'Aquí Pago',
   CHECK: 'Cheque',
+  QR: 'QR',
 };
 
 function formatPrice(n: number) {

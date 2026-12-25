@@ -14,6 +14,7 @@ import { SortableHeader } from '@/components/sortable-header';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { PosPaymentMethodsCard } from '@/components/pos/pos-payment-methods-card';
 
 const TERMINAL_SORT = {
   name: (t: PosTerminal) => t.name,
@@ -113,6 +114,8 @@ export default function PosTerminalsSettingsPage() {
           <TablePagination {...pagination.controls} label="cajas" className="border-t border-border px-4 py-3" />
         </Card>
       )}
+
+      <PosPaymentMethodsCard />
     </div>
   );
 }

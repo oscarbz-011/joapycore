@@ -1806,6 +1806,7 @@ export class SaleOrdersService implements SalesGateway {
           saleOrderId: created.id,
           amount: p.amount,
           paymentMethod: p.paymentMethod,
+          methodName: p.methodName ?? null,
           paymentDate: new Date(),
           reference: p.reference ?? null,
           collectedById: userId,

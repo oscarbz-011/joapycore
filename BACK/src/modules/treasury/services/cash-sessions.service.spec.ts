@@ -440,6 +440,47 @@ describe('CashSessionsService', () => {
       expect(closing?.difference.toString()).toBe('-10000');
     });
 
+    it('previews the POS till with its cash in, cash out and withdrawals', async () => {
+      const { service, sessions } = setup({
+        session: openSession({
+          openedFromPos: true,
+          openingDeclared: dec(100000),
+          account: {
+            id: 'acc-1',
+            name: 'Caja 01',
+            currency: 'PYG',
+            branchId: 'br-1',
+            balance: dec(225000),
+          },
+        }),
+      });
+      sessions.totals.mockResolvedValue({ in: dec(155000), out: dec(30000) });
+      sessions.outflowsOf.mockResolvedValue([
+        {
+          kind: 'WITHDRAWAL',
+          reason: 'Retiro parcial',
+          amount: dec(30000),
+          status: 'APPROVED',
+        },
+      ]);
+
+      const preview = await service.previewForPos('t-1', 'cs-1');
+
+      expect(sessions.findById).toHaveBeenCalledWith('t-1', 'cs-1');
+      expect(sessions.totals).toHaveBeenCalledWith('t-1', 'cs-1', 'acc-1');
+      expect(preview?.opening.toString()).toBe('100000');
+      expect(preview?.cashIn.toString()).toBe('155000');
+      expect(preview?.cashOut.toString()).toBe('30000');
+      expect(preview?.expected.toString()).toBe('225000');
+      expect(preview?.outflows).toHaveLength(1);
+    });
+
+    it('previews nothing when the till is already closed', async () => {
+      const { service } = setup({ session: openSession({ status: 'CLOSED' }) });
+
+      await expect(service.previewForPos('t-1', 'cs-1')).resolves.toBeNull();
+    });
+
     it('returns nothing to the POS when its till was already closed', async () => {
       const { service, sessions, tx } = setup({
         session: openSession({ status: 'CLOSED' }),

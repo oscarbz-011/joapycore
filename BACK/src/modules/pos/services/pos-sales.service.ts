@@ -26,6 +26,7 @@ import {
   PosSourcesRepository,
 } from '../repositories/pos-sources.repository';
 import { PosSessionsRepository } from '../repositories/pos-sessions.repository';
+import { PosPaymentMethodsService } from './pos-payment-methods.service';
 
 // La venta y su factura se guardan juntas; en una máquina lenta pueden
 // pasar los 5 s que Prisma da por defecto a una transacción interactiva.
@@ -58,6 +59,7 @@ export class PosSalesService {
     private readonly posSessionsRepository: PosSessionsRepository,
     private readonly sources: PosSourcesRepository,
     private readonly eventEmitter: EventBus,
+    private readonly paymentMethods: PosPaymentMethodsService,
   ) {}
 
   /**
@@ -76,13 +78,15 @@ export class PosSalesService {
       );
     }
     const { terminal } = session;
+    const payments = await this.paymentMethods.resolve(tenantId, dto.payments);
     if (!terminal.invoiceSeriesId) {
       throw new UnprocessableEntityException(
         `La caja ${terminal.name} no tiene una serie de facturas. Configurala en Cajas.`,
       );
     }
     const seriesId = terminal.invoiceSeriesId;
-    const { documentNumber, ...sale } = dto;
+    const { documentNumber, ...rest } = dto;
+    const sale = { ...rest, payments };
 
     let result: {
       saleOrderId: string;
@@ -105,7 +109,7 @@ export class PosSalesService {
             seriesId,
             documentNumber,
             anonymousBuyer: !dto.customerId,
-            paymentMethod: mainPaymentMethod(dto.payments),
+            paymentMethod: mainPaymentMethod(payments),
             issuedById: cashierId,
             at: new Date(),
           });
@@ -223,6 +227,7 @@ export class PosSalesService {
 
     const payments = sale.salePayments.map((p) => ({
       paymentMethod: p.paymentMethod,
+      methodName: p.methodName,
       amount: toNum(p.amount),
     }));
     const paid = sumMoney(payments.map((p) => p.amount));

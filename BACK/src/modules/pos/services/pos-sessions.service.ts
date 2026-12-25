@@ -222,6 +222,39 @@ export class PosSessionsService {
     return closed;
   }
 
+  /** Lo que el cajero ve en el arqueo de cierre: de dónde sale lo esperado. */
+  async closingPreview(tenantId: string, id: string) {
+    const session = await this.findOne(tenantId, id);
+    if (session.status !== 'OPEN') {
+      throw new UnprocessableEntityException('Esta sesión ya está cerrada');
+    }
+    const till = session.cashSessionId
+      ? await this.cashSessions.previewForPos(tenantId, session.cashSessionId)
+      : null;
+    if (till) {
+      return {
+        openingCash: money(till.opening).toNumber(),
+        cashIn: money(till.cashIn).toNumber(),
+        cashOut: money(till.cashOut).toNumber(),
+        expectedCash: money(till.expected).toNumber(),
+        outflows: till.outflows.map((o) => ({
+          ...o,
+          amount: money(o.amount).toNumber(),
+        })),
+      };
+    }
+    const opening = money(session.openingCash);
+    const cashSum = await this.sources.sumCashPayments(tenantId, session.id);
+    const cashIn = money(cashSum._sum.amount);
+    return {
+      openingCash: opening.toNumber(),
+      cashIn: cashIn.toNumber(),
+      cashOut: 0,
+      expectedCash: opening.plus(cashIn).toNumber(),
+      outflows: [],
+    };
+  }
+
   /** Sin caja de Tesorería, lo esperado es la apertura más lo cobrado en efectivo. */
   private async countPosCash(
     tenantId: string,

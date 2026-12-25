@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PosSalesService } from './pos-sales.service';
+import { PosPaymentMethodsService } from './pos-payment-methods.service';
 
 const tx = { marker: 'tx' };
 
@@ -50,12 +51,18 @@ function makeSession(terminal: Record<string, unknown> = {}) {
 const dto = {
   items: [{ productId: 'prod-1', quantity: 2, unitPrice: 110_000 }],
   payments: [
-    { amount: 50_000, paymentMethod: 'CARD' as const },
-    { amount: 200_000, paymentMethod: 'CASH' as const },
+    { amount: 50_000, methodId: 'pm-card' },
+    { amount: 200_000, methodId: 'pm-cash' },
   ],
 };
 
+const resolvedPayments = [
+  { amount: 50_000, paymentMethod: 'CARD', methodName: 'Bancard' },
+  { amount: 200_000, paymentMethod: 'CASH', methodName: 'Efectivo' },
+];
+
 describe('PosSalesService', () => {
+  let paymentMethods: { findActiveByIds: jest.Mock };
   let salesGateway: { createPosSaleInTransaction: jest.Mock };
   let billing: {
     issuePosInvoice: jest.Mock;
@@ -135,6 +142,12 @@ describe('PosSalesService', () => {
       }),
     };
     eventEmitter = { emit: jest.fn() };
+    paymentMethods = {
+      findActiveByIds: jest.fn().mockResolvedValue([
+        { id: 'pm-card', name: 'Bancard', type: 'CARD' },
+        { id: 'pm-cash', name: 'Efectivo', type: 'CASH' },
+      ]),
+    };
     service = new PosSalesService(
       salesGateway as any,
       billing as any,
@@ -143,6 +156,7 @@ describe('PosSalesService', () => {
       sessions as any,
       sales as any,
       eventEmitter as any,
+      new PosPaymentMethodsService(paymentMethods as any),
     );
   });
 
@@ -153,6 +167,21 @@ describe('PosSalesService', () => {
       await expect(
         service.create('tenant-1', dto, 'cashier-1'),
       ).rejects.toThrow('No tenés una sesión de caja abierta');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('does not take a payment method that is not active in the company POS', async () => {
+      paymentMethods.findActiveByIds.mockResolvedValue([
+        { id: 'pm-cash', name: 'Efectivo', type: 'CASH' },
+      ]);
+
+      await expect(
+        service.create('tenant-1', dto, 'cashier-1'),
+      ).rejects.toThrow('ya no está disponible en el POS');
+      expect(paymentMethods.findActiveByIds).toHaveBeenCalledWith('tenant-1', [
+        'pm-card',
+        'pm-cash',
+      ]);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
@@ -173,7 +202,7 @@ describe('PosSalesService', () => {
       expect(salesGateway.createPosSaleInTransaction).toHaveBeenCalledWith(
         tx,
         'tenant-1',
-        dto,
+        { ...dto, payments: resolvedPayments },
         'session-1',
         'cashier-1',
       );
