@@ -7,8 +7,21 @@ import {
   Patch,
   Post,
   Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Response } from 'express';
+import { memoryStorage } from 'multer';
+import { downloadHeaders } from '../../../common/utils/download-headers.util';
+import { FilesService } from '../../../files/files.service';
 import { CurrentTenant } from '../../../common/decorators/current-tenant.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import {
@@ -33,7 +46,10 @@ import {
   UpdateExpenseCategoryDto,
   UpdatePettyCashFundDto,
 } from '../dto/petty-cash.dto';
-import { PettyCashService } from '../services/petty-cash.service';
+import {
+  PettyCashService,
+  RECEIPT_MAX_BYTES,
+} from '../services/petty-cash.service';
 
 const actor = (user: JwtPayload) => ({
   id: user.sub,
@@ -55,7 +71,10 @@ const OPERATE = [
 @RequiredModule('treasury')
 @Controller('treasury/petty-cash')
 export class PettyCashController {
-  constructor(private readonly pettyCash: PettyCashService) {}
+  constructor(
+    private readonly pettyCash: PettyCashService,
+    private readonly files: FilesService,
+  ) {}
 
   @Get('settings')
   @AnyPermission(...READ, 'treasury:manage')
@@ -103,6 +122,53 @@ export class PettyCashController {
     @Body() dto: UpdateExpenseCategoryDto,
   ) {
     return this.pettyCash.updateCategory(tenantId, user.sub, id, dto);
+  }
+
+  @Get('people')
+  @AnyPermission(...READ)
+  @ApiOperation({ summary: 'Usuarios activos que pueden recibir un vale' })
+  people(@CurrentTenant() tenantId: string) {
+    return this.pettyCash.activePeople(tenantId);
+  }
+
+  @Post('receipts')
+  @AnyPermission(...OPERATE)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: RECEIPT_MAX_BYTES },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Subir la foto de un comprobante de caja chica' })
+  uploadReceipt(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.pettyCash.uploadReceipt(tenantId, actor(user), file);
+  }
+
+  @Get('expenses/:id/receipt')
+  @AnyPermission(...READ)
+  @ApiOperation({ summary: 'Ver la foto del comprobante de un gasto' })
+  async receipt(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const record = await this.pettyCash.receipt(tenantId, actor(user), id);
+    if (record.bucket !== 'local') {
+      return res.redirect(302, await this.files.getSignedDownloadUrl(record));
+    }
+    const buffer = await this.files.getFileBuffer(record);
+    const headers = downloadHeaders(record.mimeType, record.originalName);
+    res.setHeader('Content-Disposition', headers.contentDisposition);
+    res.setHeader('Content-Type', headers.contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    res.send(buffer);
   }
 
   @Get('approvals')

@@ -29,6 +29,15 @@ export class TreasurySourcesRepository {
     });
   }
 
+  /** Usuarios activos de la empresa, solo con su nombre. */
+  activePeople(tenantId: string) {
+    return this.prisma.user.findMany({
+      where: { tenantId, status: 'ACTIVE', deletedAt: null },
+      select: { id: true, firstName: true, lastName: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+  }
+
   findBranch(tenantId: string, id: string) {
     return this.prisma.branch.findFirst({
       where: { id, tenantId },

@@ -22,7 +22,10 @@ import {
 import { money, sumMoney, type Money } from '../../../common/money/money';
 import { startOfBusinessDay } from '../../../common/utils/business-date.util';
 import { rucProblem } from '../../../common/utils/ruc.util';
-import { FilesService } from '../../../files/files.service';
+import {
+  FilesService,
+  type UploadableFile,
+} from '../../../files/files.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { roundIn } from '../currencies';
 import { dateOnly } from '../dates';
@@ -67,6 +70,9 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
 export const SHORTAGE_CATEGORY = 'Faltantes';
 
 const HOUR_MS = 60 * 60 * 1000;
+export const RECEIPT_ENTITY = 'petty-cash-receipt';
+export const RECEIPT_MAX_BYTES = 10 * 1024 * 1024;
+const RECEIPT_MIME = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/;
 
 const canApprove = (actor: PettyCashActor) =>
   actor.permissions.includes('treasury:petty-cash:approve');
@@ -376,7 +382,12 @@ export class PettyCashService {
     const amount = roundIn(currency, dto.amount);
     const fiscal = this.fiscal(currency, amount, dto, settings.photoRequired);
     if (dto.receiptFileId) {
-      await this.files.getById(tenantId, dto.receiptFileId);
+      const file = await this.files.getById(tenantId, dto.receiptFileId);
+      if (file.entityType !== RECEIPT_ENTITY) {
+        throw new UnprocessableEntityException(
+          'La foto del comprobante se sube desde la caja chica',
+        );
+      }
     }
     const date = dateOnly(dto.date);
     if (date > startOfBusinessDay(new Date())) {
@@ -529,6 +540,48 @@ export class PettyCashService {
       amount: expense.amount.toString(),
     });
     return (await this.shapeExpenses(tenantId, [expense]))[0];
+  }
+
+  /** La foto del comprobante, antes de guardar el gasto. */
+  async uploadReceipt(
+    tenantId: string,
+    actor: PettyCashActor,
+    file: UploadableFile | undefined,
+  ) {
+    if (!file) {
+      throw new UnprocessableEntityException('Elegí la foto del comprobante');
+    }
+    if (!RECEIPT_MIME.test(file.mimetype)) {
+      throw new UnprocessableEntityException(
+        'El comprobante va como foto (JPG, PNG, WEBP o HEIC) o PDF',
+      );
+    }
+    if (file.size > RECEIPT_MAX_BYTES) {
+      throw new UnprocessableEntityException(
+        'La foto del comprobante no puede pasar de 10 MB',
+      );
+    }
+    const record = await this.files.upload(tenantId, actor.id, file, {
+      module: 'treasury',
+      entityType: RECEIPT_ENTITY,
+    });
+    return { id: record.id, originalName: record.originalName };
+  }
+
+  /** El archivo del comprobante de un gasto que la persona puede ver. */
+  async receipt(tenantId: string, actor: PettyCashActor, expenseId: string) {
+    const expense = await this.repo.findExpense(tenantId, expenseId);
+    if (!expense) throw new NotFoundException('Gasto no encontrado');
+    await this.visibleFund(tenantId, actor, expense.fundId);
+    if (!expense.receiptFileId) {
+      throw new NotFoundException('Este gasto no tiene foto del comprobante');
+    }
+    return this.files.getById(tenantId, expense.receiptFileId);
+  }
+
+  /** A quién se le puede dar un vale o confiar una caja chica. */
+  activePeople(tenantId: string) {
+    return this.sources.activePeople(tenantId);
   }
 
   async pendingApprovals(tenantId: string) {

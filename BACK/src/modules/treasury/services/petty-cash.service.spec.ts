@@ -233,3 +233,78 @@ describe('PettyCashService.createExpense', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
+
+describe('PettyCashService receipts', () => {
+  const build = (fileRecord: Record<string, unknown> = {}) => {
+    const files = {
+      upload: jest
+        .fn()
+        .mockResolvedValue({ id: 'file-1', originalName: 'ticket.jpg' }),
+      getById: jest.fn().mockResolvedValue({ id: 'file-9', ...fileRecord }),
+    };
+    const repo = {
+      findFund: jest.fn().mockResolvedValue(fund),
+      findCategory: jest.fn(),
+    };
+    const settings = { find: jest.fn().mockResolvedValue(null) };
+    const service = new PettyCashService(
+      {} as never,
+      repo as never,
+      {} as never,
+      settings as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      files as never,
+      { emit: jest.fn() } as never,
+    );
+    return { service, files };
+  };
+  const file = (mimetype: string, size = 1_000) => ({
+    buffer: Buffer.from('x'),
+    originalname: 'ticket.jpg',
+    mimetype,
+    size,
+  });
+
+  it('stores photos and PDFs of receipts under petty cash', async () => {
+    const { service, files } = build();
+    await expect(
+      service.uploadReceipt('t1', custodian, file('image/jpeg')),
+    ).resolves.toEqual({ id: 'file-1', originalName: 'ticket.jpg' });
+    expect(files.upload).toHaveBeenCalledWith(
+      't1',
+      custodian.id,
+      expect.anything(),
+      { module: 'treasury', entityType: 'petty-cash-receipt' },
+    );
+  });
+
+  it('refuses other file types, oversized files and a missing file', async () => {
+    const { service, files } = build();
+    await expect(
+      service.uploadReceipt('t1', custodian, file('text/html')),
+    ).rejects.toThrow('JPG, PNG, WEBP o HEIC');
+    await expect(
+      service.uploadReceipt(
+        't1',
+        custodian,
+        file('image/png', 11 * 1024 * 1024),
+      ),
+    ).rejects.toThrow('10 MB');
+    await expect(
+      service.uploadReceipt('t1', custodian, undefined),
+    ).rejects.toThrow('Elegí la foto');
+    expect(files.upload).not.toHaveBeenCalled();
+  });
+
+  it('only links a file uploaded as a petty cash receipt', async () => {
+    const { service } = build({ entityType: 'employee' });
+    await expect(
+      service.createExpense('t1', custodian, fund.id, {
+        ...invoice(),
+        receiptFileId: 'file-9',
+      }),
+    ).rejects.toThrow('se sube desde la caja chica');
+  });
+});
