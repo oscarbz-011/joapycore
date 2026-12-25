@@ -30,6 +30,7 @@ import { usePermission } from '@/lib/permissions';
 import { useTableSort } from '@/lib/use-table-sort';
 import { usePagination } from '@/lib/use-pagination';
 import { NumericInput } from '@/components/numeric-input';
+import { PettyCashSettingsCard } from '@/components/treasury/petty-cash/petty-cash-settings-card';
 import { SortableHeader } from '@/components/sortable-header';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
@@ -72,6 +73,7 @@ export default function TreasurySettingsPage() {
           <CurrenciesCard settings={settingsQuery.data} />
           <DefaultsCard baseCurrency={settingsQuery.data.baseCurrency} />
           <CashCard />
+          <PettyCashSettingsCard />
         </>
       )}
     </div>
