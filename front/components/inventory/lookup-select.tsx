@@ -2,20 +2,15 @@
 
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select';
+import { SearchSelect } from '@/app/(dashboard)/dashboard/components/search-select';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import {
   activeLookups,
-  findLookupByName,
+  lookupMatches,
+  resolveNewLookup,
   type Lookup,
 } from '@/lib/inventory-lookup';
 import { usePermission } from '@/lib/permissions';
@@ -24,8 +19,6 @@ interface LookupSelectProps {
   /** "Categoría", "Marca": rotula el campo y los textos de alta. */
   label: string;
   required?: boolean;
-  /** Texto de la opción vacía ("— Seleccionar —", "Sin marca"). */
-  emptyLabel: string;
   items: readonly Lookup[];
   loading?: boolean;
   value: string;
@@ -41,7 +34,6 @@ interface LookupSelectProps {
 export function LookupSelect({
   label,
   required,
-  emptyLabel,
   items,
   loading,
   value,
@@ -58,8 +50,6 @@ export function LookupSelect({
   const [error, setError] = useState('');
 
   const lower = label.toLowerCase();
-  const selected = items.find((item) => item.id === value);
-
   function close() {
     setAdding(false);
     setName('');
@@ -76,13 +66,22 @@ export function LookupSelect({
     onError: (err) => setError(apiErrorMessage(err, `No se pudo crear la ${lower}`)),
   });
 
+  function startAdding(query: string) {
+    setName(query.trim());
+    setAdding(true);
+  }
+
   function add() {
     if (!name.trim() || mutation.isPending) return;
     // Si ya existe, alcanza con elegirla.
-    const existing = findLookupByName(items, name);
-    if (existing) {
-      onChange(existing.id);
+    const resolved = resolveNewLookup(items, name, label);
+    if (resolved.action === 'select') {
+      onChange(resolved.id);
       close();
+      return;
+    }
+    if (resolved.action === 'inactive') {
+      setError(resolved.message);
       return;
     }
     setError('');
@@ -91,22 +90,10 @@ export function LookupSelect({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <Label>
-          {label}
-          {required ? ' *' : ''}
-        </Label>
-        {canManage && !adding && !disabled && (
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="inline-flex items-center gap-1 rounded text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-          >
-            <Plus size={12} aria-hidden />
-            Nueva
-          </button>
-        )}
-      </div>
+      <Label>
+        {label}
+        {required ? ' *' : ''}
+      </Label>
 
       {adding ? (
         <>
@@ -155,24 +142,21 @@ export function LookupSelect({
           )}
         </>
       ) : (
-        <Select
-          value={value || 'none'}
-          onValueChange={(next) => onChange(next && next !== 'none' ? next : '')}
-        >
-          <SelectTrigger className="w-full" aria-label={label} disabled={disabled}>
-            <span className="min-w-0 flex-1 truncate text-left text-sm">
-              {selected?.name ?? (loading ? 'Cargando...' : emptyLabel)}
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">{emptyLabel}</SelectItem>
-            {activeLookups(items, value).map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchSelect
+          items={activeLookups(items, value)}
+          value={value}
+          onChange={(id) => onChange(id)}
+          getKey={(item) => item.id}
+          getLabel={(item) => item.name}
+          filterFn={lookupMatches}
+          placeholder={loading ? 'Cargando...' : `Buscar ${lower}...`}
+          emptyMessage={canManage ? 'No se encontró. Podés crearla abajo.' : 'No se encontró.'}
+          onCreate={canManage ? startAdding : undefined}
+          createLabel={` Crear ${lower} nueva`}
+          required={required}
+          disabled={disabled}
+          ariaLabel={label}
+        />
       )}
     </div>
   );

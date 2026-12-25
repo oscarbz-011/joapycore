@@ -15,7 +15,8 @@ interface SearchSelectProps<T> {
   filterFn: (item: T, query: string) => boolean;
   placeholder?: string;
   emptyMessage?: string;
-  onCreate?: () => void;
+  /** Recibe lo que se estaba buscando, para no tener que tipearlo de nuevo. */
+  onCreate?: (query: string) => void;
   createLabel?: string;
   disabled?: boolean;
   required?: boolean;
@@ -26,6 +27,8 @@ interface SearchSelectProps<T> {
   onEnter?: (query: string) => boolean;
   /** Sigue abierto después de elegir, para cargar varios seguidos. */
   stayOpen?: boolean;
+  /** Nombre accesible del campo cuando su rótulo no está asociado. */
+  ariaLabel?: string;
 }
 
 export function SearchSelect<T>({
@@ -44,6 +47,7 @@ export function SearchSelect<T>({
   required,
   onEnter,
   stayOpen,
+  ariaLabel,
 }: SearchSelectProps<T>) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -96,6 +100,7 @@ export function SearchSelect<T>({
         aria-expanded={open}
         aria-controls={listboxId}
         aria-haspopup="listbox"
+        aria-label={ariaLabel}
         onClick={() => !disabled && setOpen(true)}
         className={cn(
           'flex items-center gap-2 w-full rounded-lg border px-3 py-2 text-sm transition-colors',
@@ -112,6 +117,7 @@ export function SearchSelect<T>({
               ref={inputRef}
               className="flex-1 outline-none bg-transparent text-foreground placeholder:text-muted-foreground/60"
               placeholder={placeholder}
+              aria-label={ariaLabel}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -188,7 +194,7 @@ export function SearchSelect<T>({
             <div className="border-t border-border">
               <button
                 type="button"
-                onMouseDown={onCreate}
+                onMouseDown={() => onCreate(query)}
                 className="flex items-center gap-1.5 w-full px-3 py-2 text-sm text-muted-foreground hover:bg-muted/20 hover:text-foreground"
               >
                 <Plus size={14} />
