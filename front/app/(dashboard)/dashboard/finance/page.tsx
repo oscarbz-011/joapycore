@@ -9,7 +9,7 @@ import { ChevronDown, ChevronRight, AlertCircle, AlertTriangle } from 'lucide-re
 import { financeApi, Loan, Installment } from '../../../../lib/api/finance';
 import { openPdf } from '../../../../lib/open-pdf';
 import { daysOverdue } from '../../../../lib/overdue';
-import { chargesTotalOf, outstandingOf } from '../../../../lib/finance-distribute';
+import { chargesTotalOf, collectedChargesTotalOf, outstandingOf } from '../../../../lib/finance-distribute';
 import { formatDatePY, todayISODate } from '../../../../lib/date';
 import { ContractCard } from '../../../../components/contract-card';
 import { NumericInput } from '../../../../components/numeric-input';
@@ -199,6 +199,7 @@ function InstallmentRow({ inst, branchId }: { inst: Installment; branchId: strin
   const accent = overdueDays > 0 ? 'destructive' : inst.status === 'PENDING' ? 'warn' : null;
   const charges = inst.interestCharges ?? [];
   const chargesTotal = chargesTotalOf(inst);
+  const collectedCharges = collectedChargesTotalOf(inst);
 
   return (
     <div>
@@ -227,6 +228,9 @@ function InstallmentRow({ inst, branchId }: { inst: Installment; branchId: strin
           {formatPrice(Math.ceil(Number(inst.amount)))}
           {chargesTotal > 0 && (
             <span className="ml-1 text-destructive">+{formatPrice(Math.ceil(chargesTotal))} mora</span>
+          )}
+          {collectedCharges > 0 && (
+            <span className="ml-1 text-muted-foreground">+{formatPrice(collectedCharges)} recargos cobrados</span>
           )}
         </span>
         {Number(inst.paidAmount) > 0 && (

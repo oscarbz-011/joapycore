@@ -117,6 +117,55 @@ describe('Cobro de cuotas de varias ventas de un cliente (PostgreSQL)', () => {
     expect(loans[1].installments).toHaveLength(3);
   });
 
+  it('returns the surcharges already collected on each installment', async () => {
+    const sale = await creditSale(customerId, 2);
+    const [first] = sale.installments;
+    await prisma.paymentReceipt.create({
+      data: {
+        tenantId,
+        loanId: sale.id,
+        customerId,
+        establecimiento: '001',
+        puntoExpedicion: '001',
+        sequential: 1,
+        receiptNumber: '001-001-0000001',
+        totalAmount: 112_000,
+        paymentMethod: 'CASH',
+        items: {
+          create: [
+            {
+              tenantId,
+              installmentId: first.id,
+              installmentNumber: 1,
+              amountApplied: 100_000,
+            },
+            {
+              tenantId,
+              installmentId: first.id,
+              installmentNumber: 1,
+              amountApplied: 12_000,
+              kind: 'INTEREST_COMPONENT',
+              componentName: 'Interés moratorio',
+            },
+          ],
+        },
+      },
+    });
+
+    const [loan] = await service.findActiveByCustomer(tenantId, customerId);
+
+    expect(
+      loan.installments[0].receiptItems.map((item) => ({
+        name: item.componentName,
+        amount: Number(item.amountApplied),
+        receipt: item.receipt.receiptNumber,
+      })),
+    ).toEqual([
+      { name: 'Interés moratorio', amount: 12_000, receipt: '001-001-0000001' },
+    ]);
+    expect(loan.installments[1].receiptItems).toEqual([]);
+  });
+
   it('collects installments of two sales in one receipt and closes the sale it pays off', async () => {
     const first = await creditSale(customerId, 1);
     const second = await creditSale(customerId, 3);

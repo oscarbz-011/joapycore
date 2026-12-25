@@ -15,6 +15,10 @@ export function chargesTotalOf(inst: Installment): number {
   return sumMoney((inst.interestCharges ?? []).map((c) => c.amount)).toNumber();
 }
 
+export function collectedChargesTotalOf(inst: Installment): number {
+  return sumMoney((inst.receiptItems ?? []).map((c) => c.amountApplied)).toNumber();
+}
+
 export function outstandingOf(inst: Installment): number {
   return money(inst.amount).minus(inst.paidAmount).plus(chargesTotalOf(inst)).toNumber();
 }

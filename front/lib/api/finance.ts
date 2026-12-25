@@ -11,6 +11,14 @@ export interface InstallmentInterestCharge {
   component: { name: string };
 }
 
+/** Recargo ya cobrado, tal como quedó en el recibo. */
+export interface InstallmentCollectedCharge {
+  id: string;
+  amountApplied: number | string;
+  componentName: string | null;
+  receipt: { receiptNumber: string; issuedAt: string };
+}
+
 export interface Installment {
   id: string;
   loanId: string;
@@ -27,6 +35,7 @@ export interface Installment {
   // Cargos de interés/mora vigentes (todavía no cobrados) — solo presente
   // cuando el endpoint los incluye (getLoan/getLoanByOrder).
   interestCharges?: InstallmentInterestCharge[];
+  receiptItems?: InstallmentCollectedCharge[];
 }
 
 export interface LoanOrderItem {
