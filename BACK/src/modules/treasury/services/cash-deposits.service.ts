@@ -178,7 +178,11 @@ export class CashDepositsService {
     const found = await this.deposits.findById(tenantId, id, tx);
     if (!found) throw new NotFoundException('Depósito no encontrado');
     if (found.status !== 'PENDING') throw this.alreadyResolved();
-    if (found.sentById === actor.id) {
+    // El Owner puede confirmar o rechazar lo que él mismo envió.
+    if (
+      found.sentById === actor.id &&
+      !(await this.sources.isOwner(tenantId, actor.id, tx))
+    ) {
       throw new ForbiddenException(
         'Otra persona tiene que confirmar el depósito que enviaste',
       );

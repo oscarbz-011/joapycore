@@ -31,6 +31,7 @@ describe('CashDepositsService', () => {
     opts: {
       deposit?: ReturnType<typeof depositRow> | null;
       claimed?: boolean;
+      owner?: boolean;
     } = {},
   ) => {
     const tx = {};
@@ -58,6 +59,7 @@ describe('CashDepositsService', () => {
         { id: 'u-2', firstName: 'Ana', lastName: 'Gómez' },
       ]),
       baseCurrency: jest.fn().mockResolvedValue('PYG'),
+      isOwner: jest.fn().mockResolvedValue(opts.owner ?? false),
     };
     const ledger = { post: jest.fn().mockResolvedValue({ id: 'mov-9' }) };
     const accounts = { rateFor: jest.fn().mockResolvedValue(dec(1)) };
@@ -70,7 +72,7 @@ describe('CashDepositsService', () => {
       accounts as never,
       events as never,
     );
-    return { service, deposits, ledger, events, tx };
+    return { service, deposits, ledger, events, tx, sources };
   };
 
   it('takes the cash out of the till when sending, outside any session', async () => {
@@ -175,6 +177,24 @@ describe('CashDepositsService', () => {
       service.confirm('t-1', { id: 'u-1' }, 'dep-1', {}),
     ).rejects.toThrow('Otra persona');
     expect(deposits.claim).not.toHaveBeenCalled();
+  });
+
+  it('lets the Owner confirm a deposit they sent', async () => {
+    const { service, deposits, ledger, sources, tx } = setup({ owner: true });
+    await service.confirm('t-1', { id: 'u-1' }, 'dep-1', {});
+    expect(sources.isOwner).toHaveBeenCalledWith('t-1', 'u-1', tx);
+    expect(deposits.claim).toHaveBeenCalled();
+    expect(ledger.post).toHaveBeenCalledWith(
+      tx,
+      't-1',
+      expect.objectContaining({ accountId: 'vault', direction: 'IN' }),
+    );
+  });
+
+  it('lets the Owner reject a deposit they sent', async () => {
+    const { service, deposits } = setup({ owner: true });
+    await service.reject('t-1', { id: 'u-1' }, 'dep-1', 'No llegó');
+    expect(deposits.claim).toHaveBeenCalled();
   });
 
   it('resolves a deposit only once', async () => {

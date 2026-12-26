@@ -38,6 +38,19 @@ export class TreasurySourcesRepository {
     });
   }
 
+  /** El Owner es quien tiene el rol de sistema, igual que en PermissionsResolver. */
+  async isOwner(
+    tenantId: string,
+    userId: string,
+    client: PrismaClientOrTx = this.prisma,
+  ): Promise<boolean> {
+    const found = await client.userRole.findFirst({
+      where: { tenantId, userId, role: { tenantId, isSystem: true } },
+      select: { userId: true },
+    });
+    return found !== null;
+  }
+
   findBranch(tenantId: string, id: string) {
     return this.prisma.branch.findFirst({
       where: { id, tenantId },
