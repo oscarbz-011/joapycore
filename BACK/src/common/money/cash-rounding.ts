@@ -103,3 +103,25 @@ export function issueRounding(input: {
     { amount: input.total, paymentMethod: input.paymentMethod },
   ]);
 }
+
+/**
+ * Redondeo de un cobro de cuotas o de una cuenta por cobrar. En efectivo se
+ * descuenta hasta el múltiplo de 50 solo si el cobro salda lo elegido; un
+ * abono parcial en efectivo tiene que poder darse con monedas.
+ */
+export function collectionRounding(input: {
+  amount: MoneyValue;
+  paymentMethod: string;
+  settles: boolean;
+}): Money {
+  if (input.paymentMethod !== 'CASH') return money(0);
+  const rest = money(input.amount).mod(CASH_STEP);
+  if (rest.isZero()) return money(0);
+  if (!input.settles) {
+    const below = money(input.amount).minus(rest);
+    throw new UnprocessableEntityException(
+      `En efectivo el monto tiene que ser múltiplo de Gs. 50 (por ejemplo Gs. ${gs(below)})`,
+    );
+  }
+  return rest;
+}

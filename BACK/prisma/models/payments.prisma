@@ -29,7 +29,9 @@ model PaymentRecord {
   id                   String        @id @default(uuid())
   tenantId             String        @map("tenant_id")
   accountsReceivableId String        @map("accounts_receivable_id")
+  // Lo cobrado; la cuenta se salda por amount + rounding (redondeo del efectivo).
   amount               Decimal       @db.Decimal(23, 8)
+  rounding             Decimal       @default(0) @db.Decimal(23, 8)
   paymentMethod        PaymentMethod @map("payment_method")
   financialAccountId String? @map("financial_account_id")
   paymentDate          DateTime      @map("payment_date")
