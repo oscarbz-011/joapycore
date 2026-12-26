@@ -180,7 +180,7 @@ export class PaymentsService {
     const rounding = collectionRounding({
       amount: dto.amount,
       paymentMethod: dto.paymentMethod,
-      settles: money(dto.amount).equals(remaining),
+      settles: isSettledInGuaranies(dto.amount, remaining),
     });
     const received = money(dto.amount).minus(rounding);
 
