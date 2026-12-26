@@ -111,7 +111,42 @@ export function cashRounding(total: MoneyValue, payments: readonly PaymentPart[]
   return cashDue.mod(CASH_STEP);
 }
 
+/**
+ * Redondeo al cobrar cuotas o cuentas por cobrar, igual que el backend: en
+ * efectivo baja al múltiplo de 50 solo si salda lo elegido; un abono parcial
+ * en efectivo tiene que poder darse con monedas.
+ */
+export function collectionRounding(
+  amount: MoneyValue,
+  method: string,
+  settles: boolean,
+): { rounding: Decimal; problem: string | null } {
+  if (method !== "CASH") return { rounding: ZERO, problem: null };
+  const rest = money(amount).mod(CASH_STEP);
+  if (rest.isZero()) return { rounding: ZERO, problem: null };
+  if (settles) return { rounding: rest, problem: null };
+  const below = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 0 }).format(
+    money(amount).minus(rest).toNumber(),
+  );
+  return {
+    rounding: ZERO,
+    problem: `En efectivo el monto tiene que ser múltiplo de Gs. 50 (por ejemplo Gs. ${below})`,
+  };
+}
+
 /** Lo que hay que cobrar: el total menos el redondeo del efectivo. */
 export function amountToPay(total: MoneyValue, payments: readonly PaymentPart[]): Decimal {
   return money(total).minus(cashRounding(total, payments));
+}
+
+/** Redondeo de un cobro que sale en uno o varios recibos: cada recibo se redondea solo. */
+export function receiptsRounding(
+  receipts: readonly { amount: MoneyValue; settles: boolean }[],
+  method: string,
+): { rounding: Decimal; problem: string | null } {
+  const each = receipts.map((r) => collectionRounding(r.amount, method, r.settles));
+  return {
+    rounding: sumMoney(each.map((r) => r.rounding)),
+    problem: each.find((r) => r.problem)?.problem ?? null,
+  };
 }

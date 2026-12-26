@@ -1,5 +1,5 @@
 "use client";
-import { sumMoney } from "@/lib/money";
+import { receiptsRounding, sumMoney } from "@/lib/money";
 
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -49,7 +49,18 @@ export function PayCustomerInstallmentsModal({
   const [error, setError] = useState("");
   // Un solo cobro entra en una sola cuenta, aunque salgan varios recibos.
   const account = useTreasuryAccount(method, items[0]?.loan.saleOrder.branchId ?? null);
-  const change = useCashChange(total);
+  const separate = severalProducts && separateReceipts;
+  const cash = receiptsRounding(
+    separate
+      ? groups.map((group) => ({
+          amount: sumMoney(group.map((item) => item.amount)),
+          settles: group.every((item) => item.isFull),
+        }))
+      : [{ amount: total, settles: items.every((item) => item.isFull) }],
+    method,
+  );
+  const rounding = cash.rounding.toNumber();
+  const change = useCashChange(total - rounding);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -59,7 +70,7 @@ export function PayCustomerInstallmentsModal({
         paymentReference: reference.trim() || undefined,
         paymentDate: date,
         notes: notes.trim() || undefined,
-        separateReceipts: severalProducts && separateReceipts,
+        separateReceipts: separate,
         financialAccountId: account.financialAccountId,
       }),
     onSuccess: ({ receipts }) => {
@@ -169,7 +180,15 @@ export function PayCustomerInstallmentsModal({
             </Select>
           </div>
 
-          {method === "CASH" && <CashChangeField id="customer-cash-received" state={change} />}
+          {method === "CASH" && (
+            <CashChangeField
+              id="customer-cash-received"
+              state={change}
+              total={total}
+              rounding={rounding}
+              problem={cash.problem}
+            />
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="pay-reference">Referencia / Comprobante</Label>
@@ -203,7 +222,13 @@ export function PayCustomerInstallmentsModal({
             </Button>
             <Button
               type="submit"
-              disabled={mutation.isPending || items.length === 0 || account.blocked || (method === "CASH" && change.short > 0)}
+              disabled={
+                mutation.isPending ||
+                items.length === 0 ||
+                account.blocked ||
+                !!cash.problem ||
+                (method === "CASH" && change.short > 0)
+              }
             >
               {mutation.isPending ? "Registrando…" : "Confirmar cobro"}
             </Button>
