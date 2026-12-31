@@ -36,7 +36,7 @@ overrides:
   multer@<2.5.0: ^2.5.0
   mysql2@<3.25.0: ^3.25.0
   unzipper@<0.12.4: ^0.12.5
-  ws@>=8.0.0 <8.23.0: ^8.23.0
+  ws@>=8.0.0 <8.23.2: ^8.23.2
   zod@>=4.0.0 <4.6.6: ^4.6.6
 
 # domutils <4.1.0: el arreglo solo existe en domutils 4, que es solo ESM y Jest no
