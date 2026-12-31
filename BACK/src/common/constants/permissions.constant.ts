@@ -107,6 +107,7 @@ export const PERMISSIONS = [
   'treasury:move',
   'treasury:cash:operate',
   'treasury:cash:approve',
+  'treasury:cash:assign',
   // Branches
   'branches:read',
   'branches:manage',

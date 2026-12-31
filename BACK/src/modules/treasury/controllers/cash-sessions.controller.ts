@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -18,6 +20,7 @@ import {
 import { RequiredModule } from '../../../common/decorators/required-module.decorator';
 import type { JwtPayload } from '../../../common/types/jwt-payload.interface';
 import {
+  AssignCashierDto,
   CashDepositsQueryDto,
   CashOutflowDto,
   ConfirmCashDepositDto,
@@ -30,6 +33,7 @@ import {
 } from '../dto/cash-sessions.dto';
 import { CashDepositsService } from '../services/cash-deposits.service';
 import { CashSessionsService } from '../services/cash-sessions.service';
+import { CashierAssignmentsService } from '../services/cashier-assignments.service';
 
 const actor = (user: JwtPayload) => ({
   id: user.sub,
@@ -44,7 +48,50 @@ export class CashSessionsController {
   constructor(
     private readonly cash: CashSessionsService,
     private readonly deposits: CashDepositsService,
+    private readonly cashiers: CashierAssignmentsService,
   ) {}
+
+  @Get('cashiers')
+  @Permissions('treasury:cash:assign')
+  @ApiOperation({ summary: 'Los cajeros y la caja en la que opera cada uno' })
+  cashierList(@CurrentTenant() tenantId: string) {
+    return this.cashiers.list(tenantId);
+  }
+
+  @Get('cashiers/me')
+  @AnyPermission('treasury:read', 'treasury:cash:operate')
+  @ApiOperation({ summary: 'La caja que tiene asignada el usuario' })
+  myRegister(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.cashiers.mine(tenantId, user.sub);
+  }
+
+  @Put('cashiers/:userId')
+  @Permissions('treasury:cash:assign')
+  @ApiOperation({
+    summary: 'Asignar o cambiar la caja de un cajero (con su caja cerrada)',
+  })
+  assignCashier(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: AssignCashierDto,
+  ) {
+    return this.cashiers.assign(tenantId, user.sub, userId, dto.accountId);
+  }
+
+  @Delete('cashiers/:userId')
+  @Permissions('treasury:cash:assign')
+  @ApiOperation({ summary: 'Quitarle la caja a un cajero' })
+  unassignCashier(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: JwtPayload,
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ) {
+    return this.cashiers.unassign(tenantId, user.sub, userId);
+  }
 
   @Get('settings')
   @AnyPermission('treasury:read', 'treasury:cash:operate')

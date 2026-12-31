@@ -18,5 +18,6 @@ export const treasuryManifest = defineModule({
     'CashSession',
     'CashOutflow',
     'CashDeposit',
+    'CashierAssignment',
   ],
 });
