@@ -3,6 +3,8 @@ import {
   amountToPay,
   cashRounding,
   chargedUnitPrice,
+  collectionRounding,
+  receiptsRounding,
   roundGuaranies,
   saleAmounts,
   splitInstallments,
@@ -82,5 +84,49 @@ describe("cash rounding", () => {
     expect(cashRounding(15_483, [card(15_483)]).toNumber()).toBe(0);
     expect(cashRounding(15_483, [card(10_000), cash(0)]).toNumber()).toBe(33);
     expect(amountToPay(15_483, [card(10_020), cash(0)]).toNumber()).toBe(15_470);
+  });
+});
+
+describe("collection rounding", () => {
+  const r = (amount: number, method: string, settles: boolean) => {
+    const out = collectionRounding(amount, method, settles);
+    return [out.rounding.toNumber(), out.problem];
+  };
+
+  it("rounds down to 50 a cash payoff of what was chosen", () => {
+    expect(r(304_858, "CASH", true)).toEqual([8, null]);
+  });
+
+  it("charges the exact amount by card or transfer", () => {
+    expect(r(304_858, "CARD", true)).toEqual([0, null]);
+    expect(r(304_858, "BANK_TRANSFER", false)).toEqual([0, null]);
+  });
+
+  it("takes a partial cash payment in round figures as it is", () => {
+    expect(r(100_000, "CASH", false)).toEqual([0, null]);
+  });
+
+  it("explains that a partial cash payment has to be payable in coins", () => {
+    expect(r(100_008, "CASH", false)).toEqual([
+      0,
+      "En efectivo el monto tiene que ser múltiplo de Gs. 50 (por ejemplo Gs. 100.000)",
+    ]);
+  });
+});
+
+describe("receipts rounding", () => {
+  it("rounds each receipt by itself and reports the first problem", () => {
+    const out = receiptsRounding(
+      [
+        { amount: 304_858, settles: true },
+        { amount: 100_010, settles: true },
+      ],
+      "CASH",
+    );
+    expect(out.rounding.toNumber()).toBe(18);
+    expect(out.problem).toBeNull();
+    expect(
+      receiptsRounding([{ amount: 100_008, settles: false }], "CASH").problem,
+    ).toMatch(/múltiplo de Gs. 50/);
   });
 });

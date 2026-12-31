@@ -16,6 +16,7 @@ import {
   TREASURY_LEDGER,
   type TreasuryLedger,
 } from '../../../common/contracts/treasury-ledger.contract';
+import { collectionRounding } from '../../../common/money/cash-rounding';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccountsReceivableRepository } from '../repositories/accounts-receivable.repository';
 import { PaymentRecordsRepository } from '../repositories/payment-records.repository';
@@ -175,6 +176,13 @@ export class PaymentsService {
         `El monto (${dto.amount}) supera el saldo pendiente (${remaining.toString()})`,
       );
     }
+    // dto.amount salda la cuenta; en efectivo se cobra sin el redondeo.
+    const rounding = collectionRounding({
+      amount: dto.amount,
+      paymentMethod: dto.paymentMethod,
+      settles: isSettledInGuaranies(dto.amount, remaining),
+    });
+    const received = money(dto.amount).minus(rounding);
 
     // Single transaction: PaymentRecord + atomic AR increment + status update.
     // Using increment instead of read-modify-write prevents race conditions when
@@ -187,7 +195,7 @@ export class PaymentsService {
       const paymentDate = new Date(dto.paymentDate);
       const moved = await this.treasury.record(tx, tenantId, {
         direction: 'IN',
-        amount: dto.amount,
+        amount: received,
         paymentMethod: dto.paymentMethod,
         branchId: ar.invoice.saleOrder?.branchId,
         accountId: dto.financialAccountId,
@@ -205,7 +213,8 @@ export class PaymentsService {
           id: paymentId,
           tenantId,
           accountsReceivableId: arId,
-          amount: dto.amount,
+          amount: received,
+          rounding,
           paymentMethod: dto.paymentMethod,
           paymentDate,
           reference: dto.reference,

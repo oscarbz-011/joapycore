@@ -893,6 +893,45 @@ describe('LoansService', () => {
       saleOrder: { id: ORDER_ID, orderDate: new Date(), branchId: null },
     };
 
+    it('rounds a cash amount that ends right where an installment is paid off', async () => {
+      loansRepo.findById.mockResolvedValue(mockLoanWithBranch as never);
+      installmentsRepo.findPendingByLoan.mockResolvedValue([
+        {
+          id: 'inst-1',
+          number: 1,
+          amount: 304_858,
+          paidAmount: new Prisma.Decimal(0),
+          status: 'OVERDUE',
+        },
+        {
+          id: 'inst-2',
+          number: 2,
+          amount: 304_858,
+          paidAmount: new Prisma.Decimal(0),
+          status: 'PENDING',
+        },
+      ] as never);
+      installmentsRepo.findByLoan.mockResolvedValue([
+        { id: 'inst-1', status: 'PAID' },
+        { id: 'inst-2', status: 'PENDING' },
+      ] as never);
+
+      await service.payByAmount(TENANT, LOAN_ID, {
+        amount: 304_858,
+        paymentMethod: 'CASH',
+      });
+      const data = paymentReceiptCreateMock.mock.calls[0][0].data;
+      expect(data.totalAmount.toString()).toBe('304850');
+      expect(data.rounding.toString()).toBe('8');
+
+      await expect(
+        service.payByAmount(TENANT, LOAN_ID, {
+          amount: 304_859,
+          paymentMethod: 'CASH',
+        }),
+      ).rejects.toThrow('múltiplo de Gs. 50');
+    });
+
     it('splits a single payment across multiple pending installments in one receipt', async () => {
       loansRepo.findById.mockResolvedValue(mockLoanWithBranch as never);
       installmentsRepo.findPendingByLoan.mockResolvedValue([
@@ -1299,6 +1338,89 @@ describe('LoansService', () => {
 
       expect(loansRepo.updateStatus).toHaveBeenCalledTimes(1);
       expect(loansRepo.updateStatus).toHaveBeenCalledWith('loan-a', 'PAID');
+    });
+
+    describe('cash rounding', () => {
+      beforeEach(() => {
+        installmentsRepo.findPendingByIds.mockResolvedValue([
+          installment('a-1', 'loan-a', 1, { amount: 304_858 }),
+          installment('b-3', 'loan-b', 3, { amount: 100_010 }),
+        ] as never);
+      });
+
+      const collect = (
+        items: { installmentId: string; amount: number }[],
+        paymentMethod: 'CASH' | 'CARD' = 'CASH',
+        separateReceipts?: boolean,
+      ) =>
+        service.payCustomerInstallments(TENANT, 'customer-1', {
+          items,
+          paymentMethod,
+          separateReceipts,
+        });
+
+      it('collects a cash payoff rounded down to 50 and pays the installment in full', async () => {
+        await collect([{ installmentId: 'a-1', amount: 304_858 }]);
+
+        const data = paymentReceiptCreateMock.mock.calls[0][0].data;
+        expect(data.totalAmount.toString()).toBe('304850');
+        expect(data.rounding.toString()).toBe('8');
+        expect(data.items.create[0].amountApplied.toString()).toBe('304858');
+        expect(treasury.record.mock.calls[0][2].amount.toString()).toBe(
+          '304850',
+        );
+      });
+
+      it('rounds the sum once when several installments go on one receipt', async () => {
+        await collect([
+          { installmentId: 'a-1', amount: 304_858 },
+          { installmentId: 'b-3', amount: 100_010 },
+        ]);
+        const data = paymentReceiptCreateMock.mock.calls[0][0].data;
+        expect(data.totalAmount.toString()).toBe('404850');
+        expect(data.rounding.toString()).toBe('18');
+      });
+
+      it('rounds each receipt when they go separately', async () => {
+        await collect(
+          [
+            { installmentId: 'a-1', amount: 304_858 },
+            { installmentId: 'b-3', amount: 100_010 },
+          ],
+          'CASH',
+          true,
+        );
+        expect(
+          paymentReceiptCreateMock.mock.calls.map(([arg]) => [
+            arg.data.totalAmount.toString(),
+            arg.data.rounding.toString(),
+          ]),
+        ).toEqual([
+          ['304850', '8'],
+          ['100000', '10'],
+        ]);
+      });
+
+      it('charges the exact amount by card', async () => {
+        await collect([{ installmentId: 'a-1', amount: 304_858 }], 'CARD');
+        const data = paymentReceiptCreateMock.mock.calls[0][0].data;
+        expect(data.totalAmount.toString()).toBe('304858');
+        expect(data.rounding.toString()).toBe('0');
+      });
+
+      it('rejects a partial cash payment that cannot be given in coins', async () => {
+        await expect(
+          collect([{ installmentId: 'a-1', amount: 100_008 }]),
+        ).rejects.toThrow('múltiplo de Gs. 50');
+        expect(paymentReceiptCreateMock).not.toHaveBeenCalled();
+      });
+
+      it('takes a partial cash payment in round figures as it is', async () => {
+        await collect([{ installmentId: 'a-1', amount: 100_000 }]);
+        const data = paymentReceiptCreateMock.mock.calls[0][0].data;
+        expect(data.totalAmount.toString()).toBe('100000');
+        expect(data.rounding.toString()).toBe('0');
+      });
     });
 
     it.each([

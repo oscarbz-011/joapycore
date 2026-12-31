@@ -1,6 +1,6 @@
 "use client";
 import { formatQty } from '@/lib/quantity';
-import { money, roundGuaranies, sumMoney } from "@/lib/money";
+import { collectionRounding, money, roundGuaranies, sumMoney } from "@/lib/money";
 
 import { apiErrorMessage } from "@/lib/api/api-error";
 
@@ -516,7 +516,10 @@ export function RegisterPaymentModal({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const account = useTreasuryAccount(method, ar.invoice.saleOrder.branchId);
-  const change = useCashChange(amount);
+  // Salda la cuenta igual que la marca pagada el backend: menos de un guaraní pendiente.
+  const cash = collectionRounding(amount, method, remaining - amount < 1);
+  const rounding = cash.rounding.toNumber();
+  const change = useCashChange(amount - rounding);
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -612,7 +615,15 @@ export function RegisterPaymentModal({
             </Select>
           </div>
 
-          {method === "CASH" && <CashChangeField id="ar-cash-received" state={change} />}
+          {method === "CASH" && (
+            <CashChangeField
+              id="ar-cash-received"
+              state={change}
+              total={amount}
+              rounding={rounding}
+              problem={cash.problem}
+            />
+          )}
 
           <div className="space-y-1.5">
             <Label>Referencia / Comprobante</Label>
@@ -648,7 +659,10 @@ export function RegisterPaymentModal({
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={mutation.isPending || account.blocked || (method === "CASH" && change.short > 0)}>
+            <Button
+              type="submit"
+              disabled={mutation.isPending || account.blocked || !!cash.problem || (method === "CASH" && change.short > 0)}
+            >
               {mutation.isPending ? "Registrando..." : "Confirmar cobro"}
             </Button>
           </div>
@@ -686,7 +700,13 @@ export function PayInstallmentsModal({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const account = useTreasuryAccount(method, branchId);
-  const change = useCashChange(totalAmount);
+  const cash = collectionRounding(
+    totalAmount,
+    method,
+    items.every((i) => i.isFull),
+  );
+  const rounding = cash.rounding.toNumber();
+  const change = useCashChange(totalAmount - rounding);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -792,7 +812,15 @@ export function PayInstallmentsModal({
             </Select>
           </div>
 
-          {method === "CASH" && <CashChangeField id="inst-cash-received" state={change} />}
+          {method === "CASH" && (
+            <CashChangeField
+              id="inst-cash-received"
+              state={change}
+              total={totalAmount}
+              rounding={rounding}
+              problem={cash.problem}
+            />
+          )}
 
           <div className="space-y-1.5">
             <Label>Referencia / Comprobante</Label>
@@ -828,7 +856,10 @@ export function PayInstallmentsModal({
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={mutation.isPending || account.blocked || (method === "CASH" && change.short > 0)}>
+            <Button
+              type="submit"
+              disabled={mutation.isPending || account.blocked || !!cash.problem || (method === "CASH" && change.short > 0)}
+            >
               {mutation.isPending ? "Registrando..." : "Confirmar cobro"}
             </Button>
           </div>

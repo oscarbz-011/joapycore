@@ -284,6 +284,54 @@ describe('PaymentsService', () => {
       );
     });
 
+    it('collects a cash payoff rounded down to 50 and still settles the account', async () => {
+      arRepository.findById.mockResolvedValue(
+        makeAR({ amount: 304_858, paidAmount: 0 }),
+      );
+
+      await service.registerPayment('tenant-1', 'ar-1', {
+        ...baseDto,
+        amount: 304_858,
+      });
+
+      const [, , entry] = treasury.record.mock.calls[0];
+      expect(entry.amount.toString()).toBe('304850');
+      const record = paymentRecordsRepository.create.mock.calls[0][0];
+      expect(record.amount.toString()).toBe('304850');
+      expect(record.rounding.toString()).toBe('8');
+      expect(arRepository.incrementPaid).toHaveBeenCalledWith(
+        'ar-1',
+        304_858,
+        expect.anything(),
+      );
+    });
+
+    it('rejects a partial cash payment that cannot be given in coins', async () => {
+      arRepository.findById.mockResolvedValue(
+        makeAR({ amount: 304_858, paidAmount: 0 }),
+      );
+      await expect(
+        service.registerPayment('tenant-1', 'ar-1', {
+          ...baseDto,
+          amount: 100_008,
+        }),
+      ).rejects.toThrow('múltiplo de Gs. 50');
+      expect(treasury.record).not.toHaveBeenCalled();
+    });
+
+    it('charges the exact payoff by card', async () => {
+      arRepository.findById.mockResolvedValue(
+        makeAR({ amount: 304_858, paidAmount: 0 }),
+      );
+      await service.registerPayment('tenant-1', 'ar-1', {
+        ...baseDto,
+        amount: 304_858,
+        paymentMethod: 'CARD',
+      });
+      const [, , entry] = treasury.record.mock.calls[0];
+      expect(entry.amount.toString()).toBe('304858');
+    });
+
     it('does not register the payment when Treasury refuses', async () => {
       arRepository.findById.mockResolvedValue(makeAR());
       treasury.record.mockRejectedValue(
