@@ -92,6 +92,10 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     id: randomUUID(),
     permissions: ['treasury:cash:operate', 'treasury:cash:approve'],
   };
+  const owner = {
+    id: randomUUID(),
+    permissions: ['treasury:cash:operate', 'treasury:cash:approve'],
+  };
   const asA = <T>(fn: () => Promise<T>) => TenantContext.run(tenantA, fn);
   const asB = <T>(fn: () => Promise<T>) => TenantContext.run(tenantB, fn);
   let caja01: string;
@@ -207,6 +211,9 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     await prisma.financialAccountDefault.deleteMany({ where });
     await prisma.financialAccount.deleteMany({ where });
     await prisma.treasurySettings.deleteMany({ where });
+    await prisma.userRole.deleteMany({ where });
+    await prisma.user.deleteMany({ where });
+    await prisma.role.deleteMany({ where });
     await prisma.tenant.deleteMany({
       where: { id: { in: [tenantA, tenantB] } },
     });
@@ -435,15 +442,15 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
       });
     const marta = await user(cajero.id, 'Marta');
     const duena = await user(owner.id, 'Dueña');
-    const caja06 = (await createCash('Caja 06')).id;
-    const caja07 = (await createCash('Caja 07')).id;
+    const caja08 = (await createCash('Caja 08')).id;
+    const caja09 = (await createCash('Caja 09')).id;
 
-    await asA(() => cashiers.assign(tenantA, supervisor.id, marta.id, caja06));
+    await asA(() => cashiers.assign(tenantA, supervisor.id, marta.id, caja08));
     const opened = await asA(() =>
-      cash.open(tenantA, marta.id, { accountId: caja06, count: [] }),
+      cash.open(tenantA, marta.id, { accountId: caja08, count: [] }),
     );
     await expect(
-      asA(() => cashiers.assign(tenantA, supervisor.id, marta.id, caja07)),
+      asA(() => cashiers.assign(tenantA, supervisor.id, marta.id, caja09)),
     ).rejects.toThrow('tiene que cerrarla antes de cambiar de caja');
     await asA(() =>
       cash.close(tenantA, { id: marta.id, permissions: [] }, opened.id, {
@@ -451,16 +458,57 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
         keep: 0,
       }),
     );
-    await asA(() => cashiers.assign(tenantA, supervisor.id, marta.id, caja07));
+    await asA(() => cashiers.assign(tenantA, supervisor.id, marta.id, caja09));
     const rows = await asA(() => cashiers.list(tenantA));
     expect(rows.find((r) => r.id === marta.id)?.assignment?.account.name).toBe(
-      'Caja 07',
+      'Caja 09',
     );
 
     const ownerSession = await asA(() =>
-      cash.open(tenantA, duena.id, { accountId: caja06, count: [] }),
+      cash.open(tenantA, duena.id, { accountId: caja08, count: [] }),
     );
-    expect(ownerSession.account.name).toBe('Caja 06');
+    expect(ownerSession.account.name).toBe('Caja 08');
+  });
+
+  it('lets the Owner confirm the deposit they sent, but not a role from another company', async () => {
+    const ownerRole = await prisma.role.create({
+      data: { tenantId: tenantA, name: 'Owner', isSystem: true },
+    });
+    await prisma.user.create({
+      data: {
+        id: owner.id,
+        tenantId: tenantA,
+        email: `owner-${owner.id}@test.local`,
+        passwordHash: 'x',
+        firstName: 'Juan',
+        lastName: 'Owner',
+        userRoles: { create: { tenantId: tenantA, roleId: ownerRole.id } },
+      },
+    });
+    expect(await asA(() => sources.isOwner(tenantA, owner.id))).toBe(true);
+    expect(await asB(() => sources.isOwner(tenantB, owner.id))).toBe(false);
+    expect(await asA(() => sources.isOwner(tenantA, ana.id))).toBe(false);
+
+    const caja06 = (await createCash('Caja 06')).id;
+    const opened = await asA(() =>
+      cash.open(tenantA, owner.id, {
+        accountId: caja06,
+        ...fromVault(200_000),
+      }),
+    );
+    await asA(() =>
+      cash.close(tenantA, owner, opened.id, {
+        count: pyg(200_000),
+        keep: 0,
+        depositAccountId: vault,
+      }),
+    );
+    const sent = (await asA(() => deposits.list(tenantA, 'PENDING'))).find(
+      (d) => d.sessionId === opened.id,
+    );
+    const before = await balanceOf(vault);
+    await asA(() => deposits.confirm(tenantA, owner, sent?.id ?? '', {}));
+    expect(await balanceOf(vault)).toBe(before + 200_000);
   });
 
   it('keeps the till of one company out of reach of another', async () => {

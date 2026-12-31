@@ -31,4 +31,20 @@ export class TreasurySettingsRepository {
       update: data,
     });
   }
+
+  savePettyCash(
+    tenantId: string,
+    data: {
+      pettyCashEnabled?: boolean;
+      pettyCashMaxPerBranch?: number;
+      pettyCashPhotoRequired?: boolean;
+      pettyCashAdvanceHours?: number;
+    },
+  ) {
+    return this.prisma.treasurySettings.upsert({
+      where: { tenantId },
+      create: { tenantId, ...data },
+      update: data,
+    });
+  }
 }

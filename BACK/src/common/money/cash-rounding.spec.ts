@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   assertPaymentsCover,
   cashRounding,
+  collectionRounding,
   issueRounding,
   retainedAmounts,
 } from './cash-rounding';
@@ -132,5 +133,33 @@ describe('retainedAmounts', () => {
         [500, 'CASH'],
       ]),
     ).toEqual(['10000', '0']);
+  });
+});
+
+describe('collectionRounding', () => {
+  const r = (
+    amount: number | string,
+    paymentMethod: string,
+    settles: boolean,
+  ) => collectionRounding({ amount, paymentMethod, settles }).toString();
+
+  it('rounds down to 50 a cash collection that settles what was chosen', () => {
+    expect(r(304_858, 'CASH', true)).toBe('8');
+    expect(r('304858.33', 'CASH', true)).toBe('8.33');
+  });
+
+  it('charges exact amounts by card, transfer or cheque', () => {
+    expect(r(304_858, 'CARD', true)).toBe('0');
+    expect(r(304_858, 'BANK_TRANSFER', false)).toBe('0');
+  });
+
+  it('needs no rounding when the cash amount is already a multiple of 50', () => {
+    expect(r(100_000, 'CASH', false)).toBe('0');
+  });
+
+  it('rejects a partial cash payment that cannot be given in coins', () => {
+    expect(() => r(100_008, 'CASH', false)).toThrow(
+      'En efectivo el monto tiene que ser múltiplo de Gs. 50',
+    );
   });
 });

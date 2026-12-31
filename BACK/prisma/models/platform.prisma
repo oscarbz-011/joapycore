@@ -175,6 +175,12 @@ model Tenant {
   cashOutflows               CashOutflow[]
   cashDeposits               CashDeposit[]
   cashierAssignments         CashierAssignment[]
+  pettyCashFunds             PettyCashFund[]
+  expenseCategories          ExpenseCategory[]
+  pettyCashExpenses          PettyCashExpense[]
+  pettyCashAdvances          PettyCashAdvance[]
+  pettyCashSettlements       PettyCashSettlement[]
+  pettyCashCounts            PettyCashCount[]
 
   @@map("tenants")
 }

@@ -19,5 +19,11 @@ export const treasuryManifest = defineModule({
     'CashOutflow',
     'CashDeposit',
     'CashierAssignment',
+    'PettyCashFund',
+    'ExpenseCategory',
+    'PettyCashExpense',
+    'PettyCashAdvance',
+    'PettyCashSettlement',
+    'PettyCashCount',
   ],
 });

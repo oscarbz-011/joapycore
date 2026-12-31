@@ -189,6 +189,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { key: "treasury:cash:operate", label: "Abrir y cerrar su caja, cobrar en efectivo y registrar egresos" },
       { key: "treasury:cash:approve", label: "Aprobar egresos y cerrar cualquier caja" },
       { key: "treasury:cash:assign", label: "Asignar la caja en la que opera cada cajero" },
+      { key: "treasury:petty-cash:operate", label: "Operar la caja chica a su cargo: gastos, vales, rendición y arqueo" },
+      { key: "treasury:petty-cash:approve", label: "Aprobar gastos de caja chica y revisar rendiciones" },
     ],
   },
   {

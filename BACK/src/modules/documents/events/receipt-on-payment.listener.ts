@@ -118,11 +118,23 @@ export class ReceiptOnPaymentListener {
     const tableVariables: Record<string, PdfTableVariable> = {
       'recibo.items': {
         headers: ['Item', 'Concepto', 'Guaraníes'],
-        rows: receiptItemLabels(receipt.items).map(([item, concept], i) => [
-          item,
-          concept,
-          formatMoney(receipt.items[i].amountApplied),
-        ]),
+        rows: [
+          ...receiptItemLabels(receipt.items).map(([item, concept], i) => [
+            item,
+            concept,
+            formatMoney(receipt.items[i].amountApplied),
+          ]),
+          // El efectivo se redondea a 50 a favor del cliente (Res. SDCU 1670/2022).
+          ...(Number(receipt.rounding) > 0
+            ? [
+                [
+                  '',
+                  'Redondeo del efectivo',
+                  `-${formatMoney(receipt.rounding)}`,
+                ],
+              ]
+            : []),
+        ],
       },
     };
 

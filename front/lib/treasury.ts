@@ -27,6 +27,7 @@ export const ACCOUNT_TYPE_LABELS: Record<FinancialAccountType, string> = {
   BANK: 'Cuenta bancaria',
   CARD_SETTLEMENT: 'Liquidación de tarjetas',
   INVESTMENT: 'Inversión',
+  PETTY_CASH: 'Caja chica',
 };
 
 export const SOURCE_LABELS: Record<TreasurySource, string> = {
@@ -45,10 +46,15 @@ export const SOURCE_LABELS: Record<TreasurySource, string> = {
   CASH_OUTFLOW: 'Egreso de caja',
   CASH_FUND: 'Fondo de caja',
   CASH_DEPOSIT: 'Depósito de caja',
+  PETTY_CASH_EXPENSE: 'Gasto de caja chica',
+  PETTY_CASH_ADVANCE: 'Vale a rendir',
+  PETTY_CASH_RETURN: 'Devolución a caja chica',
+  PETTY_CASH_COUNT: 'Diferencia de arqueo de caja chica',
 };
 
 export const CASH_PATH = `${TREASURY_PATH}/cash`;
 export const DEPOSITS_PATH = `${TREASURY_PATH}/deposits`;
+export const PETTY_CASH_PATH = `${TREASURY_PATH}/petty-cash`;
 
 export const CASH_DEPOSIT_STATUS_LABELS: Record<CashDepositStatus, string> = {
   PENDING: 'Por confirmar',

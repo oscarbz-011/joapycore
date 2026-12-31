@@ -20,6 +20,7 @@ import {
   type Money,
   type MoneyValue,
 } from '../../../common/money/money';
+import { collectionRounding } from '../../../common/money/cash-rounding';
 import { saleAmounts } from '../../../common/money/sale-amounts';
 import { FinanceSourcesRepository } from '../repositories/finance-sources.repository';
 import { InstallmentsRepository } from '../repositories/installments.repository';
@@ -226,7 +227,9 @@ export class LoansService {
       customerId: string;
       branchId: string | null;
       items: ReceiptItemInput[];
+      /** Lo aplicado a las cuotas; se cobra esto menos el redondeo. */
       totalAmount: MoneyValue;
+      rounding?: MoneyValue;
       paymentMethod: PaymentMethod;
       paymentDate: Date;
       paymentReference?: string | null;
@@ -234,6 +237,8 @@ export class LoansService {
       financialAccountId?: string | null;
     },
   ) {
+    const rounding = money(params.rounding ?? 0);
+    const received = money(params.totalAmount).minus(rounding);
     let establecimiento = '001';
     let puntoExpedicion = '001';
     if (params.branchId) {
@@ -258,7 +263,7 @@ export class LoansService {
     const receiptId = randomUUID();
     const moved = await this.treasury.record(tx, tenantId, {
       direction: 'IN',
-      amount: params.totalAmount,
+      amount: received,
       paymentMethod: params.paymentMethod,
       branchId: params.branchId,
       accountId: params.financialAccountId,
@@ -281,7 +286,8 @@ export class LoansService {
         puntoExpedicion,
         sequential,
         receiptNumber,
-        totalAmount: money(params.totalAmount),
+        totalAmount: received,
+        rounding,
         paymentMethod: params.paymentMethod,
         paymentReference: params.paymentReference ?? null,
         collectedById: params.collectedById ?? null,
@@ -578,6 +584,11 @@ export class LoansService {
       );
     }
 
+    const rounding = collectionRounding({
+      amount: dto.amount,
+      paymentMethod: dto.paymentMethod,
+      settles: money(dto.amount).gte(ceiling),
+    });
     const paymentDate = dto.paymentDate
       ? new Date(dto.paymentDate)
       : new Date();
@@ -602,6 +613,7 @@ export class LoansService {
           branchId: installment.loan.saleOrder.branchId,
           items,
           totalAmount: dto.amount,
+          rounding,
           paymentMethod: dto.paymentMethod,
           paymentDate,
           paymentReference: dto.paymentReference,
@@ -695,6 +707,26 @@ export class LoansService {
         `El monto (${dto.amount}) supera el saldo pendiente total (${totalOutstanding.toString()})`,
       );
     }
+    // Salda lo elegido si termina justo al completar una cuota.
+    let reached = money(0);
+    const settlesAt = new Set<string>();
+    for (const i of pending) {
+      reached = reached.plus(
+        money(i.amount)
+          .minus(money(i.paidAmount))
+          .plus(
+            sumMoney(
+              (chargesByInstallment.get(i.id) ?? []).map((c) => c.amount),
+            ),
+          ),
+      );
+      settlesAt.add(reached.toString());
+    }
+    const rounding = collectionRounding({
+      amount: dto.amount,
+      paymentMethod: dto.paymentMethod,
+      settles: settlesAt.has(money(dto.amount).toString()),
+    });
 
     const paymentDate = dto.paymentDate
       ? new Date(dto.paymentDate)
@@ -725,6 +757,7 @@ export class LoansService {
         branchId: loan.saleOrder.branchId,
         items,
         totalAmount: dto.amount,
+        rounding,
         paymentMethod: dto.paymentMethod as PaymentMethod,
         paymentDate,
         paymentReference: dto.paymentReference,
@@ -776,6 +809,7 @@ export class LoansService {
       dto.items.map((i) => i.installmentId),
     );
 
+    let settles = true;
     for (const item of dto.items) {
       const inst = pendingById.get(item.installmentId);
       if (!inst) {
@@ -793,7 +827,13 @@ export class LoansService {
           `El monto para la cuota #${inst.number} (${item.amount}) supera su saldo (${outstanding.toString()})`,
         );
       }
+      if (money(item.amount).lt(outstanding)) settles = false;
     }
+    const rounding = collectionRounding({
+      amount: sumMoney(dto.items.map((i) => i.amount)),
+      paymentMethod: dto.paymentMethod,
+      settles,
+    });
 
     const paymentDate = dto.paymentDate
       ? new Date(dto.paymentDate)
@@ -822,6 +862,7 @@ export class LoansService {
         branchId: loan.saleOrder.branchId,
         items,
         totalAmount: sumMoney(dto.items.map((i) => i.amount)),
+        rounding,
         paymentMethod: dto.paymentMethod,
         paymentDate,
         paymentReference: dto.paymentReference,
@@ -869,6 +910,7 @@ export class LoansService {
     const pendingById = new Map(pending.map((i) => [i.id, i]));
     const chargesByInstallment = await this.getOpenCharges(ids);
 
+    const partialLoans = new Set<string>();
     for (const item of dto.items) {
       const inst = pendingById.get(item.installmentId);
       if (
@@ -890,6 +932,7 @@ export class LoansService {
           `El monto para la cuota #${inst.number} (${item.amount}) supera su saldo (${outstanding.toString()})`,
         );
       }
+      if (money(item.amount).lt(outstanding)) partialLoans.add(inst.loan.id);
     }
 
     const paymentDate = dto.paymentDate
@@ -903,6 +946,28 @@ export class LoansService {
     const branchOf = (loanId: string) =>
       pending.find((i) => i.loan.id === loanId)?.loan.saleOrder.branchId ??
       null;
+    // Cada recibo es un comprobante: con recibos separados se redondea cada uno.
+    const separate = !!dto.separateReceipts && loanIds.length > 1;
+    const roundingOf = (loanId: string | null) =>
+      collectionRounding({
+        amount: sumMoney(
+          dto.items
+            .filter(
+              (i) =>
+                loanId === null ||
+                pendingById.get(i.installmentId)!.loan.id === loanId,
+            )
+            .map((i) => i.amount),
+        ),
+        paymentMethod: dto.paymentMethod,
+        settles:
+          loanId === null ? partialLoans.size === 0 : !partialLoans.has(loanId),
+      });
+    const rounding = new Map<string | null, Money>(
+      (separate ? loanIds : [null]).map(
+        (id: string | null) => [id, roundingOf(id)] as const,
+      ),
+    );
 
     const receipts = await this.prisma.$transaction(async (tx) => {
       const byLoan = new Map<
@@ -937,7 +1002,7 @@ export class LoansService {
         collectedById: userId,
         financialAccountId: dto.financialAccountId,
       };
-      if (dto.separateReceipts && loanIds.length > 1) {
+      if (separate) {
         const created: Awaited<
           ReturnType<LoansService['createPaymentReceipt']>
         >[] = [];
@@ -950,6 +1015,7 @@ export class LoansService {
               branchId: branchOf(loanId),
               items: group.items,
               totalAmount: group.total,
+              rounding: rounding.get(loanId),
             }),
           );
         }
@@ -962,6 +1028,7 @@ export class LoansService {
           branchId: branchOf(loanIds[0]),
           items: loanIds.flatMap((loanId) => byLoan.get(loanId)!.items),
           totalAmount: sumMoney(dto.items.map((i) => i.amount)),
+          rounding: rounding.get(null),
         }),
       ];
     });
@@ -1024,6 +1091,13 @@ export class LoansService {
         `El adelanto (${dto.amount}) supera el saldo pendiente total (${totalOutstanding.toString()})`,
       );
     }
+    const rounding = collectionRounding({
+      amount: dto.amount,
+      paymentMethod: dto.paymentMethod,
+      settles:
+        dto.mode === 'REDUCE_INSTALLMENTS' &&
+        money(dto.amount).equals(totalOutstanding),
+    });
 
     const paymentDate = dto.paymentDate
       ? new Date(dto.paymentDate)
@@ -1061,6 +1135,7 @@ export class LoansService {
           branchId: loan.saleOrder.branchId,
           items,
           totalAmount: dto.amount,
+          rounding,
           paymentMethod: dto.paymentMethod,
           paymentDate,
           paymentReference: dto.reference,

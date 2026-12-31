@@ -3,6 +3,8 @@ enum FinancialAccountType {
   BANK
   CARD_SETTLEMENT
   INVESTMENT
+  /// Fondo fijo para gastos menores, con su responsable; se mueve solo por caja chica.
+  PETTY_CASH
 }
 
 enum TreasuryDirection {
@@ -30,6 +32,14 @@ enum TreasurySource {
   CASH_FUND
   /// Efectivo que sale de una caja al cerrarla y entra a otra cuenta cuando Tesorería lo confirma.
   CASH_DEPOSIT
+  /// Gasto pagado con la caja chica.
+  PETTY_CASH_EXPENSE
+  /// Vale entregado desde la caja chica a una persona, a rendir.
+  PETTY_CASH_ADVANCE
+  /// Efectivo que vuelve a la caja chica: vuelto de un vale o un gasto rechazado.
+  PETTY_CASH_RETURN
+  /// Diferencia entre lo contado y el saldo en un arqueo de caja chica.
+  PETTY_CASH_COUNT
 }
 
 enum CashSessionStatus {
@@ -89,6 +99,7 @@ model FinancialAccount {
   depositsOut  CashDeposit[]             @relation("CashDepositFrom")
   depositsIn   CashDeposit[]             @relation("CashDepositTo")
   cashiers     CashierAssignment[]
+  pettyCash    PettyCashFund?
 
   @@unique([tenantId, branchId, name])
   @@index([tenantId, isActive])
@@ -170,13 +181,18 @@ model ExchangeRate {
 }
 
 model TreasurySettings {
-  id                 String          @id @default(uuid())
-  tenantId           String          @unique @map("tenant_id")
+  id                     String          @id @default(uuid())
+  tenantId               String          @unique @map("tenant_id")
   /// Además de la moneda base de la empresa.
-  enabledCurrencies  String[]        @default([]) @map("enabled_currencies")
+  enabledCurrencies      String[]        @default([]) @map("enabled_currencies")
   /// Cobrar en efectivo pide tener la caja propia abierta.
-  requireCashSession Boolean         @default(true) @map("require_cash_session")
-  cashOutflowMode    CashOutflowMode @default(PERMISSION) @map("cash_outflow_mode")
+  requireCashSession     Boolean         @default(true) @map("require_cash_session")
+  cashOutflowMode        CashOutflowMode @default(PERMISSION) @map("cash_outflow_mode")
+  pettyCashEnabled       Boolean         @default(false) @map("petty_cash_enabled")
+  pettyCashMaxPerBranch  Int             @default(1) @map("petty_cash_max_per_branch")
+  pettyCashPhotoRequired Boolean         @default(false) @map("petty_cash_photo_required")
+  /// Plazo para rendir un vale desde que se entrega.
+  pettyCashAdvanceHours  Int             @default(48) @map("petty_cash_advance_hours")
 
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -308,4 +324,217 @@ model CashierAssignment {
   @@unique([tenantId, userId])
   @@index([tenantId, accountId])
   @@map("cashier_assignments")
+}
+
+enum PettyCashReceiptType {
+  INVOICE
+  TICKET
+  RECEIPT
+  NONE
+}
+
+enum PettyCashExpenseStatus {
+  /// Sin comprobante o sobre el tope: espera que otra persona lo apruebe; no salió plata.
+  PENDING_APPROVAL
+  /// Pagado, todavía sin rendir.
+  RECORDED
+  /// No se aprobó: no salió plata.
+  REJECTED
+  /// En una rendición presentada.
+  SUBMITTED
+  /// Aceptado en la rendición: se repone.
+  ACCEPTED
+  /// Rechazado en la rendición: el responsable tiene que devolverlo.
+  REFUSED
+  /// Rechazado en la rendición y ya devuelto a la caja chica.
+  RETURNED
+}
+
+enum PettyCashAdvanceStatus {
+  OPEN
+  SETTLED
+  /// Rendido con faltante: la diferencia la resolvió un supervisor.
+  CLOSED_WITH_DIFFERENCE
+}
+
+enum PettyCashSettlementStatus {
+  SUBMITTED
+  REVIEWED
+}
+
+/// La caja chica: una cuenta de Tesorería con fondo fijo y responsable. Siempre
+/// vale: saldo + gastos sin reponer + vales abiertos = fondo fijo.
+model PettyCashFund {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  accountId   String   @unique @map("account_id")
+  custodianId String   @map("custodian_id")
+  fixedAmount Decimal  @map("fixed_amount") @db.Decimal(23, 8)
+  /// Un gasto mayor pide aprobación.
+  expenseCap  Decimal? @map("expense_cap") @db.Decimal(23, 8)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant                @relation(fields: [tenantId], references: [id])
+  account     FinancialAccount      @relation(fields: [accountId], references: [id])
+  expenses    PettyCashExpense[]
+  advances    PettyCashAdvance[]
+  settlements PettyCashSettlement[]
+  counts      PettyCashCount[]
+
+  @@index([tenantId])
+  @@index([custodianId])
+  @@map("petty_cash_funds")
+}
+
+model ExpenseCategory {
+  id       String  @id @default(uuid())
+  tenantId String  @map("tenant_id")
+  name     String
+  isActive Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id])
+  expenses PettyCashExpense[]
+
+  @@unique([tenantId, name])
+  @@map("expense_categories")
+}
+
+/// Un gasto con su comprobante. Los datos fiscales quedan para el libro de compras.
+model PettyCashExpense {
+  id               String                 @id @default(uuid())
+  tenantId         String                 @map("tenant_id")
+  fundId           String                 @map("fund_id")
+  /// Si se pagó con un vale: la plata ya había salido al entregarlo.
+  advanceId        String?                @map("advance_id")
+  categoryId       String                 @map("category_id")
+  date             DateTime               @db.Date
+  amount           Decimal                @db.Decimal(23, 8)
+  description      String
+  supplierName     String?                @map("supplier_name")
+  supplierRuc      String?                @map("supplier_ruc")
+  receiptType      PettyCashReceiptType   @map("receipt_type")
+  receiptNumber    String?                @map("receipt_number")
+  timbrado         String?
+  taxed10          Decimal                @default(0) @map("taxed_10") @db.Decimal(23, 8)
+  taxed5           Decimal                @default(0) @map("taxed_5") @db.Decimal(23, 8)
+  exempt           Decimal                @default(0) @db.Decimal(23, 8)
+  receiptFileId    String?                @map("receipt_file_id")
+  status           PettyCashExpenseStatus
+  createdById      String                 @map("created_by_id")
+  decidedById      String?                @map("decided_by_id")
+  decidedAt        DateTime?              @map("decided_at")
+  decisionNote     String?                @map("decision_note")
+  settlementId     String?                @map("settlement_id")
+  reviewNote       String?                @map("review_note")
+  movementId       String?                @unique @map("movement_id")
+  returnMovementId String?                @unique @map("return_movement_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant     Tenant               @relation(fields: [tenantId], references: [id])
+  fund       PettyCashFund        @relation(fields: [fundId], references: [id])
+  advance    PettyCashAdvance?    @relation(fields: [advanceId], references: [id])
+  category   ExpenseCategory      @relation(fields: [categoryId], references: [id])
+  settlement PettyCashSettlement? @relation(fields: [settlementId], references: [id])
+
+  @@index([tenantId, status])
+  @@index([fundId, status])
+  @@index([advanceId])
+  @@index([settlementId])
+  @@map("petty_cash_expenses")
+}
+
+/// Plata que sale de la caja chica a nombre de una persona, que la rinde con
+/// comprobantes y el vuelto.
+model PettyCashAdvance {
+  id               String                 @id @default(uuid())
+  tenantId         String                 @map("tenant_id")
+  fundId           String                 @map("fund_id")
+  recipientId      String                 @map("recipient_id")
+  amount           Decimal                @db.Decimal(23, 8)
+  purpose          String
+  dueAt            DateTime               @map("due_at")
+  status           PettyCashAdvanceStatus @default(OPEN)
+  createdById      String                 @map("created_by_id")
+  movementId       String?                @unique @map("movement_id")
+  returnedAmount   Decimal?               @map("returned_amount") @db.Decimal(23, 8)
+  returnMovementId String?                @unique @map("return_movement_id")
+  /// Comprobantes + vuelto − entregado: negativo si faltó plata.
+  difference       Decimal?               @db.Decimal(23, 8)
+  settledById      String?                @map("settled_by_id")
+  settledAt        DateTime?              @map("settled_at")
+  settleNote       String?                @map("settle_note")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id])
+  fund     PettyCashFund      @relation(fields: [fundId], references: [id])
+  expenses PettyCashExpense[]
+
+  @@index([tenantId, status])
+  @@index([fundId, status])
+  @@index([recipientId, status])
+  @@map("petty_cash_advances")
+}
+
+/// El responsable presenta los gastos sin rendir; al revisarla se repone lo aceptado.
+model PettyCashSettlement {
+  id                  String                    @id @default(uuid())
+  tenantId            String                    @map("tenant_id")
+  fundId              String                    @map("fund_id")
+  number              Int
+  status              PettyCashSettlementStatus @default(SUBMITTED)
+  submittedById       String                    @map("submitted_by_id")
+  submittedAt         DateTime                  @default(now()) @map("submitted_at")
+  total               Decimal                   @db.Decimal(23, 8)
+  acceptedTotal       Decimal?                  @map("accepted_total") @db.Decimal(23, 8)
+  refusedTotal        Decimal?                  @map("refused_total") @db.Decimal(23, 8)
+  reviewedById        String?                   @map("reviewed_by_id")
+  reviewedAt          DateTime?                 @map("reviewed_at")
+  reviewNote          String?                   @map("review_note")
+  replenishAccountId  String?                   @map("replenish_account_id")
+  replenishTransferId String?                   @map("replenish_transfer_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id])
+  fund     PettyCashFund      @relation(fields: [fundId], references: [id])
+  expenses PettyCashExpense[]
+
+  @@unique([fundId, number])
+  @@index([tenantId, status])
+  @@map("petty_cash_settlements")
+}
+
+/// Arqueo: el efectivo contado contra el saldo; la diferencia ajusta el saldo.
+model PettyCashCount {
+  id            String  @id @default(uuid())
+  tenantId      String  @map("tenant_id")
+  fundId        String  @map("fund_id")
+  /// [{ kind, value, quantity }], como el arqueo de caja.
+  count         Json
+  counted       Decimal @db.Decimal(23, 8)
+  expected      Decimal @db.Decimal(23, 8)
+  difference    Decimal @db.Decimal(23, 8)
+  pendingTotal  Decimal @map("pending_total") @db.Decimal(23, 8)
+  advancesTotal Decimal @map("advances_total") @db.Decimal(23, 8)
+  note          String?
+  countedById   String  @map("counted_by_id")
+  movementId    String? @unique @map("movement_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id])
+  fund   PettyCashFund @relation(fields: [fundId], references: [id])
+
+  @@index([fundId, createdAt])
+  @@map("petty_cash_counts")
 }

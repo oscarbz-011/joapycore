@@ -29,7 +29,16 @@ export class TreasurySourcesRepository {
     });
   }
 
-  /** El Owner es quien tiene un rol de sistema, igual que en PermissionsResolver. */
+  /** Usuarios activos de la empresa, solo con su nombre. */
+  activePeople(tenantId: string) {
+    return this.prisma.user.findMany({
+      where: { tenantId, status: 'ACTIVE', deletedAt: null },
+      select: { id: true, firstName: true, lastName: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+  }
+
+  /** El Owner es quien tiene el rol de sistema, igual que en PermissionsResolver. */
   async isOwner(
     tenantId: string,
     userId: string,

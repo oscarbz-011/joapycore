@@ -202,6 +202,34 @@ describe('Cobro de cuotas de varias ventas de un cliente (PostgreSQL)', () => {
     expect(Number(openLoan.installments[0].paidAmount)).toBe(40_000);
   });
 
+  it('collects a cash payoff rounded down to 50 and leaves the installment fully paid', async () => {
+    const sale = await creditSale(customerId, 1);
+    await prisma.installment.update({
+      where: { id: sale.installments[0].id },
+      data: { amount: 304_858 },
+    });
+
+    const { receipts } = await service.payCustomerInstallments(
+      tenantId,
+      customerId,
+      {
+        items: [{ installmentId: sale.installments[0].id, amount: 304_858 }],
+        paymentMethod: 'CASH',
+      },
+    );
+
+    expect(Number(receipts[0].totalAmount)).toBe(304_850);
+    expect(Number(receipts[0].rounding)).toBe(8);
+    const paid = await prisma.installment.findUniqueOrThrow({
+      where: { id: sale.installments[0].id },
+    });
+    expect(paid.status).toBe('PAID');
+    expect(Number(paid.paidAmount)).toBe(304_858);
+    expect(
+      (await prisma.loan.findUniqueOrThrow({ where: { id: sale.id } })).status,
+    ).toBe('PAID');
+  });
+
   it('issues one numbered receipt per sale when asked', async () => {
     const first = await creditSale(customerId, 2);
     const second = await creditSale(customerId, 2);

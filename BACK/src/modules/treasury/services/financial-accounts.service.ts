@@ -25,6 +25,10 @@ import { TreasurySettingsRepository } from '../repositories/treasury-settings.re
 import { TreasurySourcesRepository } from '../repositories/treasury-sources.repository';
 import { TreasuryLedgerService } from './treasury-ledger.service';
 
+/** La caja chica solo se mueve con sus gastos, vales, rendiciones y arqueos. */
+export const PETTY_CASH_ONLY =
+  'La caja chica se maneja desde Tesorería → Caja chica';
+
 const isUniqueViolation = (error: unknown) =>
   (error as { code?: string }).code === 'P2002';
 
@@ -66,6 +70,9 @@ export class FinancialAccountsService {
     userId: string,
     dto: CreateFinancialAccountDto,
   ) {
+    if (dto.type === 'PETTY_CASH') {
+      throw new UnprocessableEntityException(PETTY_CASH_ONLY);
+    }
     const base = await this.sources.baseCurrency(tenantId);
     await this.assertCurrencyEnabled(tenantId, base, dto.currency);
     if (dto.branchId) await this.assertBranch(tenantId, dto.branchId);
@@ -144,6 +151,12 @@ export class FinancialAccountsService {
     dto: UpdateFinancialAccountDto,
   ) {
     const current = await this.findOne(tenantId, id);
+    if (
+      current.type === 'PETTY_CASH' &&
+      (dto.branchId !== undefined || dto.isActive !== undefined)
+    ) {
+      throw new UnprocessableEntityException(PETTY_CASH_ONLY);
+    }
     if (dto.branchId) await this.assertBranch(tenantId, dto.branchId);
     if (dto.name !== undefined || dto.branchId !== undefined) {
       await this.assertNameFree(
@@ -188,13 +201,20 @@ export class FinancialAccountsService {
     const date = dateOnly(dto.date);
     const transferId = randomUUID();
 
-    const result = await this.prisma.$transaction((tx) =>
-      this.transferIn(tx, tenantId, userId, {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const pair = await this.accounts.findManyById(tx, tenantId, [
+        dto.fromAccountId,
+        dto.toAccountId,
+      ]);
+      if (pair.some((a) => a.type === 'PETTY_CASH')) {
+        throw new UnprocessableEntityException(PETTY_CASH_ONLY);
+      }
+      return this.transferIn(tx, tenantId, userId, {
         ...dto,
         transferId,
         date,
-      }),
-    );
+      });
+    });
 
     this.audit(tenantId, userId, 'treasury.transfer.created', transferId, {
       fromAccountId: dto.fromAccountId,
@@ -287,6 +307,9 @@ export class FinancialAccountsService {
         throw new UnprocessableEntityException(
           'La cuenta no existe o está inactiva',
         );
+      }
+      if (account.type === 'PETTY_CASH') {
+        throw new UnprocessableEntityException(PETTY_CASH_ONLY);
       }
       const amount = roundIn(account.currency, dto.amount);
       const rate = await this.rateFor(tenantId, base, account.currency, date);
