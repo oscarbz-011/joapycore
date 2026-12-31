@@ -187,6 +187,10 @@ describe('CashSessionsService', () => {
       isActive: jest.fn().mockResolvedValue(opts.moduleActive ?? true),
     };
     const events = { emit: jest.fn() };
+    const cashiers = {
+      assertCanOpen: jest.fn().mockResolvedValue(undefined),
+      byAccount: jest.fn().mockResolvedValue(new Map()),
+    };
     const service = new CashSessionsService(
       prisma as never,
       sessions as never,
@@ -197,8 +201,18 @@ describe('CashSessionsService', () => {
       deposits as never,
       modules as never,
       events as never,
+      cashiers as never,
     );
-    return { service, sessions, ledger, accounts, deposits, events, tx };
+    return {
+      service,
+      sessions,
+      ledger,
+      accounts,
+      deposits,
+      events,
+      cashiers,
+      tx,
+    };
   };
 
   describe('abrir la caja', () => {
@@ -224,6 +238,24 @@ describe('CashSessionsService', () => {
         'audit.log',
         expect.objectContaining({ action: 'treasury.cash-session.opened' }),
       );
+    });
+
+    it('does not open a till that is not assigned to the cashier', async () => {
+      const { service, sessions, cashiers } = setup();
+      cashiers.assertCanOpen.mockRejectedValue(
+        new ForbiddenException('Tu caja es Caja 2: solo podés abrir esa'),
+      );
+
+      await expect(
+        service.open('t-1', 'u-1', { accountId: 'acc-1', count: pyg(500000) }),
+      ).rejects.toThrow('Tu caja es Caja 2');
+      expect(cashiers.assertCanOpen).toHaveBeenCalledWith(
+        expect.anything(),
+        't-1',
+        'u-1',
+        'acc-1',
+      );
+      expect(sessions.create).not.toHaveBeenCalled();
     });
 
     it('asks to explain a difference when the counted cash does not match', async () => {

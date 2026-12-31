@@ -42,6 +42,7 @@ import { CashSessionsRepository } from '../repositories/cash-sessions.repository
 import { TreasurySettingsRepository } from '../repositories/treasury-settings.repository';
 import { TreasurySourcesRepository } from '../repositories/treasury-sources.repository';
 import { CashDepositsService } from './cash-deposits.service';
+import { CashierAssignmentsService } from './cashier-assignments.service';
 import { FinancialAccountsService } from './financial-accounts.service';
 import { TreasuryLedgerService } from './treasury-ledger.service';
 
@@ -72,6 +73,7 @@ export class CashSessionsService implements CashSessions {
     private readonly deposits: CashDepositsService,
     private readonly modules: TenantModulesCache,
     private readonly eventEmitter: EventBus,
+    private readonly cashiers: CashierAssignmentsService,
   ) {}
 
   async getSettings(tenantId: string) {
@@ -101,9 +103,10 @@ export class CashSessionsService implements CashSessions {
 
   /** Las cajas (cuentas de efectivo activas) y quién tiene abierta cada una. */
   async registers(tenantId: string) {
-    const [accounts, open] = await Promise.all([
+    const [accounts, open, cashiers] = await Promise.all([
       this.sessions.cashAccounts(tenantId),
       this.sessions.findOpen(tenantId),
+      this.cashiers.byAccount(tenantId),
     ]);
     const people = await this.people(
       tenantId,
@@ -114,6 +117,7 @@ export class CashSessionsService implements CashSessions {
       return {
         ...account,
         balance: account.balance.toString(),
+        cashiers: cashiers.get(account.id) ?? [],
         session: session
           ? {
               id: session.id,
@@ -468,6 +472,7 @@ export class CashSessionsService implements CashSessions {
     },
   ) {
     const account = await this.lockCash(tx, tenantId, input.accountId);
+    await this.cashiers.assertCanOpen(tx, tenantId, input.userId, account.id);
     const taken = await this.sessions.findOpenByAccount(
       tx,
       tenantId,

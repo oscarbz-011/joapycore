@@ -8,6 +8,7 @@ import { TreasuryConfigController } from './controllers/treasury-config.controll
 import { TreasuryMovesController } from './controllers/treasury-moves.controller';
 import { CashDepositsRepository } from './repositories/cash-deposits.repository';
 import { CashSessionsRepository } from './repositories/cash-sessions.repository';
+import { CashierAssignmentsRepository } from './repositories/cashier-assignments.repository';
 import { ExchangeRatesRepository } from './repositories/exchange-rates.repository';
 import { FinancialAccountsRepository } from './repositories/financial-accounts.repository';
 import { PettyCashRepository } from './repositories/petty-cash.repository';
@@ -16,6 +17,7 @@ import { TreasurySettingsRepository } from './repositories/treasury-settings.rep
 import { TreasurySourcesRepository } from './repositories/treasury-sources.repository';
 import { CashDepositsService } from './services/cash-deposits.service';
 import { CashSessionsService } from './services/cash-sessions.service';
+import { CashierAssignmentsService } from './services/cashier-assignments.service';
 import { FinancialAccountsService } from './services/financial-accounts.service';
 import { PettyCashService } from './services/petty-cash.service';
 import { TreasuryBalanceCheckScheduler } from './services/treasury-balance-check.scheduler';
@@ -45,6 +47,8 @@ import { TreasuryLedgerService } from './services/treasury-ledger.service';
     CashDepositsRepository,
     CashDepositsService,
     CashSessionsService,
+    CashierAssignmentsRepository,
+    CashierAssignmentsService,
     PettyCashRepository,
     PettyCashService,
   ],

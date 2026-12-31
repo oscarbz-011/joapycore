@@ -98,6 +98,7 @@ model FinancialAccount {
   cashOutflows CashOutflow[]
   depositsOut  CashDeposit[]             @relation("CashDepositFrom")
   depositsIn   CashDeposit[]             @relation("CashDepositTo")
+  cashiers     CashierAssignment[]
   pettyCash    PettyCashFund?
 
   @@unique([tenantId, branchId, name])
@@ -305,6 +306,24 @@ model CashDeposit {
   @@index([tenantId, status])
   @@index([toAccountId, status])
   @@map("cash_deposits")
+}
+
+/// La caja en la que opera cada cajero: solo puede abrir esa. Una caja puede
+/// tener varios cajeros (turnos); el supervisor la cambia con la sesión cerrada.
+model CashierAssignment {
+  id           String   @id @default(uuid())
+  tenantId     String   @map("tenant_id")
+  userId       String   @map("user_id")
+  accountId    String   @map("account_id")
+  assignedById String?  @map("assigned_by_id")
+  assignedAt   DateTime @default(now()) @map("assigned_at")
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id])
+  account FinancialAccount @relation(fields: [accountId], references: [id])
+
+  @@unique([tenantId, userId])
+  @@index([tenantId, accountId])
+  @@map("cashier_assignments")
 }
 
 enum PettyCashReceiptType {

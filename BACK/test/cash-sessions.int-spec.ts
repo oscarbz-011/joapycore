@@ -2,8 +2,9 @@
  * Integración contra PostgreSQL real de las cajas de Tesorería: el efectivo
  * solo entra en la caja abierta de quien cobra, dos usuarios no abren la misma
  * caja, el cierre cuenta todo lo cobrado antes (también en paralelo), lo que se
- * deposita al cerrar entra a la cuenta recién cuando otro lo confirma y una
- * empresa no ve las cajas de otra.
+ * deposita al cerrar entra a la cuenta recién cuando otro lo confirma, cada
+ * cajero abre solo la caja que tiene asignada y una empresa no ve las cajas de
+ * otra.
  *
  * Correr con: pnpm test:int
  */
@@ -13,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { LedgerEntry } from '../src/common/contracts/treasury-ledger.contract';
 import { CashDepositsRepository } from '../src/modules/treasury/repositories/cash-deposits.repository';
 import { CashSessionsRepository } from '../src/modules/treasury/repositories/cash-sessions.repository';
+import { CashierAssignmentsRepository } from '../src/modules/treasury/repositories/cashier-assignments.repository';
 import { ExchangeRatesRepository } from '../src/modules/treasury/repositories/exchange-rates.repository';
 import { FinancialAccountsRepository } from '../src/modules/treasury/repositories/financial-accounts.repository';
 import { TreasuryMovementsRepository } from '../src/modules/treasury/repositories/treasury-movements.repository';
@@ -20,6 +22,7 @@ import { TreasurySettingsRepository } from '../src/modules/treasury/repositories
 import { TreasurySourcesRepository } from '../src/modules/treasury/repositories/treasury-sources.repository';
 import { CashDepositsService } from '../src/modules/treasury/services/cash-deposits.service';
 import { CashSessionsService } from '../src/modules/treasury/services/cash-sessions.service';
+import { CashierAssignmentsService } from '../src/modules/treasury/services/cashier-assignments.service';
 import { FinancialAccountsService } from '../src/modules/treasury/services/financial-accounts.service';
 import { TreasuryLedgerService } from '../src/modules/treasury/services/treasury-ledger.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -60,6 +63,14 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     accounts,
     events as never,
   );
+  const assignmentsRepo = new CashierAssignmentsRepository(prisma);
+  const cashiers = new CashierAssignmentsService(
+    prisma,
+    assignmentsRepo,
+    sessionsRepo,
+    sources,
+    events as never,
+  );
   const cash = new CashSessionsService(
     prisma,
     sessionsRepo,
@@ -70,6 +81,7 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     deposits,
     modules,
     events as never,
+    cashiers,
   );
 
   const tenantA = randomUUID();
@@ -133,6 +145,16 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
   const balanceOf = async (id: string) =>
     Number((await asA(() => accounts.findOne(tenantA, id))).balance);
 
+  /** Los cajeros de prueba no son usuarios reales: la asignación va directo. */
+  const assign = (userId: string, accountId: string) =>
+    asA(() =>
+      assignmentsRepo.upsert(prisma, tenantA, {
+        userId,
+        accountId,
+        assignedById: supervisor.id,
+      }),
+    );
+
   const createCash = (name: string) =>
     asA(() =>
       accounts.create(tenantA, supervisor.id, {
@@ -170,6 +192,9 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
         cashOutflowMode: 'APPROVAL',
       }),
     );
+    // Varios cajeros por caja: Ana y Luis comparten la Caja 01 hasta que Luis pasa a la 02.
+    await assign(ana.id, caja01);
+    await assign(luis.id, caja01);
   });
 
   afterAll(async () => {
@@ -178,6 +203,11 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     await prisma.cashDeposit.deleteMany({ where });
     await prisma.treasuryMovement.deleteMany({ where });
     await prisma.cashSession.deleteMany({ where });
+    await prisma.cashierAssignment.deleteMany({ where });
+    await prisma.userRole.deleteMany({ where });
+    await prisma.user.deleteMany({ where });
+    await prisma.rolePermission.deleteMany({ where });
+    await prisma.role.deleteMany({ where });
     await prisma.financialAccountDefault.deleteMany({ where });
     await prisma.financialAccount.deleteMany({ where });
     await prisma.treasurySettings.deleteMany({ where });
@@ -234,6 +264,7 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
         }),
       );
     }
+    await assign(luis.id, caja02);
     await asA(() =>
       cash.open(tenantA, luis.id, { accountId: caja02, ...fromVault(300_000) }),
     );
@@ -346,6 +377,7 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
 
   it('returns a rejected deposit to the till it left', async () => {
     const caja05 = (await createCash('Caja 05')).id;
+    await assign(supervisor.id, caja05);
     const opened = await asA(() =>
       cash.open(tenantA, supervisor.id, {
         accountId: caja05,
@@ -368,6 +400,74 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
     await expect(
       asA(() => deposits.confirm(tenantA, ana, pending.id, {})),
     ).rejects.toThrow('ya se resolvió');
+  });
+
+  it('opens only the till assigned to the cashier', async () => {
+    const stranger = randomUUID();
+
+    await expect(
+      asA(() => cash.open(tenantA, luis.id, { accountId: caja01, count: [] })),
+    ).rejects.toThrow('Tu caja es Caja 02: solo podés abrir esa');
+    await expect(
+      asA(() => cash.open(tenantA, stranger, { accountId: caja01, count: [] })),
+    ).rejects.toThrow('No tenés una caja asignada');
+    expect(
+      await asB(() => assignmentsRepo.findForUser(tenantB, luis.id)),
+    ).toBeNull();
+  });
+
+  it('lets a supervisor move a cashier only with the till closed, and the Owner open any', async () => {
+    const operate = await prisma.permission.findUniqueOrThrow({
+      where: { key: 'treasury:cash:operate' },
+    });
+    const cajero = await prisma.role.create({
+      data: { tenantId: tenantA, name: `Cajero ${tenantA}` },
+    });
+    await prisma.rolePermission.create({
+      data: { tenantId: tenantA, roleId: cajero.id, permissionId: operate.id },
+    });
+    const owner = await prisma.role.create({
+      data: { tenantId: tenantA, name: `Owner ${tenantA}`, isSystem: true },
+    });
+    const user = (role: string, name: string) =>
+      prisma.user.create({
+        data: {
+          tenantId: tenantA,
+          email: `${randomUUID()}@cajas.test`,
+          passwordHash: 'x',
+          firstName: name,
+          lastName: 'Prueba',
+          userRoles: { create: { tenantId: tenantA, roleId: role } },
+        },
+      });
+    const marta = await user(cajero.id, 'Marta');
+    const duena = await user(owner.id, 'Dueña');
+    const caja08 = (await createCash('Caja 08')).id;
+    const caja09 = (await createCash('Caja 09')).id;
+
+    await asA(() => cashiers.assign(tenantA, supervisor.id, marta.id, caja08));
+    const opened = await asA(() =>
+      cash.open(tenantA, marta.id, { accountId: caja08, count: [] }),
+    );
+    await expect(
+      asA(() => cashiers.assign(tenantA, supervisor.id, marta.id, caja09)),
+    ).rejects.toThrow('tiene que cerrarla antes de cambiar de caja');
+    await asA(() =>
+      cash.close(tenantA, { id: marta.id, permissions: [] }, opened.id, {
+        count: [],
+        keep: 0,
+      }),
+    );
+    await asA(() => cashiers.assign(tenantA, supervisor.id, marta.id, caja09));
+    const rows = await asA(() => cashiers.list(tenantA));
+    expect(rows.find((r) => r.id === marta.id)?.assignment?.account.name).toBe(
+      'Caja 09',
+    );
+
+    const ownerSession = await asA(() =>
+      cash.open(tenantA, duena.id, { accountId: caja08, count: [] }),
+    );
+    expect(ownerSession.account.name).toBe('Caja 08');
   });
 
   it('lets the Owner confirm the deposit they sent, but not a role from another company', async () => {
@@ -470,6 +570,7 @@ describe('Cajas de Tesorería (PostgreSQL)', () => {
 
   it('opens with a fund from outside Tesorería and remembers its origin', async () => {
     const caja03 = (await createCash('Caja 03')).id;
+    await assign(supervisor.id, caja03);
     const session = await asA(() =>
       cash.open(tenantA, supervisor.id, {
         accountId: caja03,

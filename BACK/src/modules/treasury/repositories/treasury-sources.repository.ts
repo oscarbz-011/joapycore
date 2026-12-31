@@ -44,11 +44,59 @@ export class TreasurySourcesRepository {
     userId: string,
     client: PrismaClientOrTx = this.prisma,
   ): Promise<boolean> {
-    const found = await client.userRole.findFirst({
+    const role = await client.userRole.findFirst({
       where: { tenantId, userId, role: { tenantId, isSystem: true } },
-      select: { userId: true },
+      select: { roleId: true },
     });
-    return found !== null;
+    return role !== null;
+  }
+
+  /** Usuarios activos que pueden operar una caja: por rol, permiso propio o Owner. */
+  cashiers(tenantId: string) {
+    return this.prisma.user.findMany({
+      where: {
+        tenantId,
+        status: 'ACTIVE',
+        deletedAt: null,
+        OR: [
+          {
+            userRoles: {
+              some: {
+                role: {
+                  OR: [
+                    { isSystem: true },
+                    {
+                      rolePermissions: {
+                        some: { permission: { key: 'treasury:cash:operate' } },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          {
+            userPermissions: {
+              some: { permission: { key: 'treasury:cash:operate' } },
+            },
+          },
+        ],
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        branch: { select: { id: true, name: true } },
+      },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+  }
+
+  findUser(tenantId: string, id: string) {
+    return this.prisma.user.findFirst({
+      where: { id, tenantId, deletedAt: null },
+      select: { id: true, firstName: true, lastName: true },
+    });
   }
 
   findBranch(tenantId: string, id: string) {

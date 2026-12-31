@@ -182,6 +182,17 @@ describe('JoapyCore API (e2e)', () => {
       .send({ accountId: 'no-es-un-id', declared: -1 })
       .expect(400);
     expect(JSON.stringify(invalid.body)).toContain('declared');
+
+    const mine = await request(http)
+      .get('/treasury/cash/cashiers/me')
+      .set('Authorization', auth)
+      .expect(200);
+    expect(mine.body).toEqual({ owner: true, account: null });
+    await request(http)
+      .put('/treasury/cash/cashiers/no-es-un-id')
+      .set('Authorization', auth)
+      .send({ accountId: 'tampoco' })
+      .expect(400);
   });
 
   it('validates the body and reports the reason', async () => {

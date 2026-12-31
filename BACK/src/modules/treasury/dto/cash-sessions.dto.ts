@@ -159,3 +159,9 @@ export class CashDepositsQueryDto {
   @IsEnum(CashDepositStatus)
   status?: CashDepositStatus;
 }
+
+export class AssignCashierDto {
+  @ApiProperty({ description: 'Caja en la que va a operar el cajero' })
+  @IsUUID()
+  accountId!: string;
+}
