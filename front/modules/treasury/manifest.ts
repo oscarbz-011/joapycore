@@ -1,4 +1,4 @@
-import { CASH_PATH, DEPOSITS_PATH, TREASURY_PATH } from '@/lib/treasury';
+import { CASH_PATH, DEPOSITS_PATH, PETTY_CASH_PATH, TREASURY_PATH } from '@/lib/treasury';
 import type { FrontModuleManifest } from '../types';
 
 export const treasuryManifest: FrontModuleManifest = {
@@ -9,6 +9,7 @@ export const treasuryManifest: FrontModuleManifest = {
     { section: 'tesoreria', label: 'Cuentas', href: TREASURY_PATH },
     { section: 'tesoreria', label: 'Cajas', href: CASH_PATH },
     { section: 'tesoreria', label: 'Depósitos', href: DEPOSITS_PATH },
+    { section: 'tesoreria', label: 'Caja chica', href: PETTY_CASH_PATH },
     { section: 'tesoreria', label: 'Cotizaciones', href: `${TREASURY_PATH}/rates` },
     { section: 'tesoreria', label: 'Configuración', href: `${TREASURY_PATH}/settings` },
   ],
@@ -19,6 +20,12 @@ export const treasuryManifest: FrontModuleManifest = {
       prefix: CASH_PATH,
       anyPermission: ['treasury:read', 'treasury:cash:operate', 'treasury:cash:approve'],
     },
+    {
+      prefix: PETTY_CASH_PATH,
+      anyPermission: ['treasury:read', 'treasury:petty-cash:operate', 'treasury:petty-cash:approve'],
+    },
+    { prefix: `${PETTY_CASH_PATH}/new`, anyPermission: ['treasury:manage'] },
+    { prefix: `${PETTY_CASH_PATH}/approvals`, anyPermission: ['treasury:petty-cash:approve'] },
     { prefix: DEPOSITS_PATH, anyPermission: ['treasury:read', 'treasury:move'] },
     { prefix: `${TREASURY_PATH}/transfer`, anyPermission: ['treasury:move'] },
     { prefix: `${TREASURY_PATH}/adjustment`, anyPermission: ['treasury:move'] },

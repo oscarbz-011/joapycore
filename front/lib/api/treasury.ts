@@ -1,7 +1,7 @@
 import { apiClient } from './client';
 import type { PaymentMethod } from '../payment-methods';
 
-export type FinancialAccountType = 'CASH' | 'BANK' | 'CARD_SETTLEMENT' | 'INVESTMENT';
+export type FinancialAccountType = 'CASH' | 'BANK' | 'CARD_SETTLEMENT' | 'INVESTMENT' | 'PETTY_CASH';
 export type TreasuryDirection = 'IN' | 'OUT';
 export type TreasurySource =
   | 'OPENING'
@@ -18,7 +18,11 @@ export type TreasurySource =
   | 'CASH_COUNT'
   | 'CASH_OUTFLOW'
   | 'CASH_FUND'
-  | 'CASH_DEPOSIT';
+  | 'CASH_DEPOSIT'
+  | 'PETTY_CASH_EXPENSE'
+  | 'PETTY_CASH_ADVANCE'
+  | 'PETTY_CASH_RETURN'
+  | 'PETTY_CASH_COUNT';
 
 // Los montos llegan como texto (Decimal) para no perder precisión.
 export interface FinancialAccount {
