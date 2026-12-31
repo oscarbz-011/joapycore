@@ -103,6 +103,21 @@ export function personName(person: { firstName: string; lastName: string } | nul
   return person ? `${person.firstName} ${person.lastName}`.trim() : '—';
 }
 
+export const CASHIERS_PATH = `${TREASURY_PATH}/cash/cashiers`;
+
+/** Cada cajero abre solo su caja; el Owner, cualquiera. */
+export function canOpenRegister(
+  registerId: string,
+  mine: { owner: boolean; account: { id: string } | null } | null | undefined,
+): boolean {
+  if (!mine) return false;
+  return mine.owner || mine.account?.id === registerId;
+}
+
+export function cashierNames(people: { firstName: string; lastName: string }[]): string {
+  return people.length === 0 ? '—' : people.map(personName).join(', ');
+}
+
 /** Lo contado frente a lo esperado: la diferencia, y si hace falta explicarla. */
 export function outflowProblem(
   form: { amount: number; reason: string },

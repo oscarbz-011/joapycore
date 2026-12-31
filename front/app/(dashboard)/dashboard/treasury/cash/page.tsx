@@ -3,14 +3,17 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { History, Wallet } from 'lucide-react';
+import { History, UserCog, Wallet } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api/api-error';
 import { treasuryApi, type CashOutflow, type CashRegister } from '@/lib/api/treasury';
 import { money } from '@/lib/money';
 import { usePermission } from '@/lib/permissions';
 import {
+  canOpenRegister,
   CASH_OUTFLOW_KIND_LABELS,
   CASH_PATH,
+  CASHIERS_PATH,
+  cashierNames,
   DEPOSITS_PATH,
   formatAmount,
   formatDateTime,
@@ -26,6 +29,7 @@ import { Card } from '@/components/ui/card';
 const REGISTER_SORT = {
   name: (r: CashRegister) => r.name,
   branch: (r: CashRegister) => r.branch?.name ?? '',
+  cashiers: (r: CashRegister) => cashierNames(r.cashiers),
   balance: (r: CashRegister) => money(r.balance).toNumber(),
   status: (r: CashRegister) => (r.session ? 1 : 0),
   openedBy: (r: CashRegister) => personName(r.session?.openedBy),
@@ -46,12 +50,20 @@ export default function CashRegistersPage() {
   const canOperate = usePermission('treasury:cash:operate');
   const canApprove = usePermission('treasury:cash:approve');
   const canConfirmDeposits = usePermission('treasury:move');
+  const canAssign = usePermission('treasury:cash:assign');
 
   const registersQuery = useQuery({ queryKey: ['cash-registers'], queryFn: treasuryApi.cashRegisters });
   const mineQuery = useQuery({ queryKey: ['cash-session-mine'], queryFn: treasuryApi.myCashSession });
   const mine = mineQuery.data ?? null;
+  const myRegisterQuery = useQuery({
+    queryKey: ['cash-register-mine'],
+    queryFn: treasuryApi.myCashRegister,
+    enabled: canOperate,
+  });
+  const myRegister = myRegisterQuery.data;
 
   const registers = registersQuery.data ?? [];
+  const assigned = registers.find((r) => r.id === myRegister?.account?.id) ?? null;
   const { sorted, sort, toggle } = useTableSort(registers, REGISTER_SORT);
   const pagination = usePagination(sorted);
 
@@ -64,9 +76,16 @@ export default function CashRegistersPage() {
             Abrí tu caja para cobrar en efectivo, registrá retiros y gastos, y cerrala con el arqueo.
           </p>
         </div>
-        <Button variant="outline" onClick={() => router.push(`${CASH_PATH}/history`)}>
-          <History size={15} /> Historial
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {canAssign && (
+            <Button variant="outline" onClick={() => router.push(CASHIERS_PATH)}>
+              <UserCog size={15} /> Cajeros
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => router.push(`${CASH_PATH}/history`)}>
+            <History size={15} /> Historial
+          </Button>
+        </div>
       </div>
 
       {canConfirmDeposits && <PendingDepositsNotice />}
@@ -81,6 +100,27 @@ export default function CashRegistersPage() {
             </p>
           </div>
           <Button onClick={() => router.push(`${CASH_PATH}/sessions/${mine.id}`)}>Ver mi caja</Button>
+        </Card>
+      )}
+
+      {canOperate && !mine && myRegister && !myRegister.owner && !myRegister.account && (
+        <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm text-foreground">
+          No tenés una caja asignada. Pedile a tu supervisor que te asigne la caja en la que vas a operar.
+        </div>
+      )}
+
+      {canOperate && !mine && assigned && (
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tu caja</p>
+            <p className="mt-1 text-base font-semibold text-foreground">{assigned.name}</p>
+            <p className="text-sm text-muted-foreground">
+              {assigned.session ? `La tiene abierta ${personName(assigned.session.openedBy)}` : 'Cerrada'}
+            </p>
+          </div>
+          {!assigned.session && (
+            <Button onClick={() => router.push(`${CASH_PATH}/open?account=${assigned.id}`)}>Abrir mi caja</Button>
+          )}
         </Card>
       )}
 
@@ -111,6 +151,7 @@ export default function CashRegistersPage() {
                 <tr>
                   <SortableHeader label="Caja" sortKey="name" sort={sort} onSort={toggle} />
                   <SortableHeader label="Sucursal" sortKey="branch" sort={sort} onSort={toggle} />
+                  <SortableHeader label="Cajeros" sortKey="cashiers" sort={sort} onSort={toggle} />
                   <SortableHeader label="Saldo" sortKey="balance" sort={sort} onSort={toggle} align="right" />
                   <SortableHeader label="Estado" sortKey="status" sort={sort} onSort={toggle} />
                   <SortableHeader label="Responsable" sortKey="openedBy" sort={sort} onSort={toggle} />
@@ -125,6 +166,7 @@ export default function CashRegistersPage() {
                   <tr key={r.id} className="transition-colors hover:bg-muted/20">
                     <td className="px-4 py-3 font-medium text-foreground">{r.name}</td>
                     <td className="px-4 py-3 text-muted-foreground">{r.branch?.name ?? 'Todas'}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{cashierNames(r.cashiers ?? [])}</td>
                     <td className="px-4 py-3 text-right tabular-nums text-foreground">{formatAmount(r.balance, r.currency)}</td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {r.session ? (r.session.openedFromPos ? 'Abierta en el POS' : 'Abierta') : 'Cerrada'}
@@ -140,7 +182,8 @@ export default function CashRegistersPage() {
                         )
                       ) : (
                         canOperate &&
-                        !mine && (
+                        !mine &&
+                        canOpenRegister(r.id, myRegister) && (
                           <Link href={`${CASH_PATH}/open?account=${r.id}`} className="font-medium text-primary hover:underline">
                             Abrir
                           </Link>

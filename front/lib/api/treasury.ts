@@ -94,12 +94,40 @@ export interface CashRegister {
   currency: string;
   balance: string;
   branch: { id: string; name: string } | null;
+  /** Cajeros que tienen asignada esta caja (varios, por turnos). */
+  cashiers: Person[];
   session: {
     id: string;
     openedAt: string;
     openedFromPos: boolean;
     openedBy: Person | null;
   } | null;
+}
+
+export interface AssignedRegister {
+  id: string;
+  name: string;
+  currency: string;
+  branch: { id: string; name: string } | null;
+}
+
+/** La caja del usuario; el Owner puede abrir cualquiera. */
+export interface MyCashRegister {
+  owner: boolean;
+  account: AssignedRegister | null;
+}
+
+export interface Cashier {
+  id: string;
+  firstName: string;
+  lastName: string;
+  branch: { id: string; name: string } | null;
+  assignment: {
+    account: AssignedRegister;
+    assignedAt: string;
+    assignedBy: Person | null;
+  } | null;
+  openSession: { id: string; account: { id: string; name: string } } | null;
 }
 
 export interface CashCountLine {
@@ -365,6 +393,17 @@ export const treasuryApi = {
 
   cashRegisters: (): Promise<CashRegister[]> =>
     apiClient.get('/treasury/cash/registers').then((r) => r.data),
+
+  myCashRegister: (): Promise<MyCashRegister> =>
+    apiClient.get('/treasury/cash/cashiers/me').then((r) => r.data),
+
+  cashiers: (): Promise<Cashier[]> => apiClient.get('/treasury/cash/cashiers').then((r) => r.data),
+
+  assignCashier: (userId: string, accountId: string): Promise<unknown> =>
+    apiClient.put(`/treasury/cash/cashiers/${userId}`, { accountId }).then((r) => r.data),
+
+  unassignCashier: (userId: string): Promise<unknown> =>
+    apiClient.delete(`/treasury/cash/cashiers/${userId}`).then((r) => r.data),
 
   myCashSession: (): Promise<CashSessionSummary | null> =>
     apiClient.get('/treasury/cash/sessions/mine').then((r) => (r.data === '' ? null : r.data)),

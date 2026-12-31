@@ -8,7 +8,7 @@ import { apiErrorMessage } from '@/lib/api/api-error';
 import { treasuryApi, type CashCountInput, type CashFundInput } from '@/lib/api/treasury';
 import { EMPTY_FUND, fundAmount, fundPayload, fundProblem, type FundForm } from '@/lib/cash-count';
 import { money } from '@/lib/money';
-import { CASH_PATH, formatAmount } from '@/lib/treasury';
+import { canOpenRegister, CASH_PATH, formatAmount } from '@/lib/treasury';
 import { CashCountForm } from '@/components/treasury/cash/cash-count-form';
 import { CashFundFields } from '@/components/treasury/cash/cash-fund-fields';
 import { Button } from '@/components/ui/button';
@@ -28,12 +28,15 @@ function OpenCashSession() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const back = () => router.push(CASH_PATH);
-  const [accountId, setAccountId] = useState<string | null>(useSearchParams().get('account'));
+  const [picked, setAccountId] = useState<string | null>(useSearchParams().get('account'));
   const [error, setError] = useState('');
   const [fund, setFund] = useState<FundForm>(EMPTY_FUND);
 
   const registersQuery = useQuery({ queryKey: ['cash-registers'], queryFn: treasuryApi.cashRegisters });
-  const free = (registersQuery.data ?? []).filter((r) => !r.session);
+  const myRegisterQuery = useQuery({ queryKey: ['cash-register-mine'], queryFn: treasuryApi.myCashRegister });
+  const myRegister = myRegisterQuery.data;
+  const free = (registersQuery.data ?? []).filter((r) => !r.session && canOpenRegister(r.id, myRegister));
+  const accountId = picked ?? myRegister?.account?.id ?? null;
   const register = free.find((r) => r.id === accountId);
 
   const open = useMutation({
@@ -89,8 +92,14 @@ function OpenCashSession() {
               ))}
             </SelectContent>
           </Select>
-          {!registersQuery.isLoading && free.length === 0 && (
-            <p className="text-xs text-muted-foreground">Todas las cajas están abiertas.</p>
+          {!registersQuery.isLoading && !myRegisterQuery.isLoading && free.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              {myRegister && !myRegister.owner && !myRegister.account
+                ? 'No tenés una caja asignada: pedile a tu supervisor que te asigne una.'
+                : myRegister?.owner
+                  ? 'Todas las cajas están abiertas.'
+                  : 'Tu caja ya está abierta.'}
+            </p>
           )}
         </div>
       </Card>
